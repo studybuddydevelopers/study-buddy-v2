@@ -88,7 +88,7 @@ describe("account lifecycle", () => {
   it("records an email confirmation request without locking the active account", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-10T12:00:00.000Z"));
-    db.userFindUnique.mockResolvedValue({ accountStatus: "ACTIVE" });
+    db.userUpdateMany.mockResolvedValue({ count: 1 });
     db.requestUpsert.mockResolvedValue({ id: "request-1" });
 
     const result = await preparePermanentDeletionConfirmation({
@@ -98,7 +98,10 @@ describe("account lifecycle", () => {
     });
 
     expect(result).toEqual({ id: "request-1" });
-    expect(db.userUpdateMany).not.toHaveBeenCalled();
+    expect(db.userUpdateMany).toHaveBeenCalledWith({
+      where: { id: "user-1", accountStatus: "ACTIVE" },
+      data: { accountStatus: "ACTIVE" },
+    });
     expect(db.requestUpsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
@@ -161,6 +164,13 @@ describe("account lifecycle", () => {
       AccountLifecycleConflictError
     );
     expect(db.userUpdate).not.toHaveBeenCalled();
+  });
+
+  it("cannot use the learner cancellation path for a withdrawn account", async () => {
+    db.userUpdateMany.mockResolvedValue({ count: 0 });
+    await expect(cancelPermanentDeletion("withdrawn")).rejects.toBeInstanceOf(AccountLifecycleConflictError);
+    expect(db.userUpdateMany.mock.calls[0][0].where).toEqual({ id: "withdrawn", accountStatus: "DELETION_PENDING" });
+    expect(db.requestUpdateMany).not.toHaveBeenCalled();
   });
 
   it("calculates 36 calendar months without overflowing month-end dates", () => {
