@@ -28,7 +28,7 @@ describe("navbar authentication state", () => {
   });
 
   it.each([
-    "components/NavBar.tsx",
+    "components/SignOutButton.tsx",
     "components/AccountLifecycleStatus.tsx",
     "app/settings/account/AccountSettingsClient.tsx",
     "app/account-deletion/confirm/AccountDeletionConfirmationClient.tsx",
