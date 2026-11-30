@@ -78,7 +78,7 @@ async function handleRequest(request, response) {
       return sendJson(response, 400, { error: "Invalid synthetic email" });
     }
     if (failedDeliveries.delete(recipient)) return sendJson(response, 503, { error: "Simulated delivery failure" });
-    outbox.push({ to: recipient, subject: body.subject, html: body.html });
+    outbox.push({ to: recipient, subject: body.subject, html: body.html, text: body.text });
     return sendJson(response, 200, { id: randomUUID() });
   }
   if (method === "POST" && pathname === "/openai/fail-next-completion" && typeof body.prompt === "string") {
