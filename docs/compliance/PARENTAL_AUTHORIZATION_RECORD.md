@@ -102,6 +102,22 @@ privacy settings harder to reject than accept.
   permanent-deletion decision.
 - Escalate safeguarding conflicts to the appointed privacy/safeguarding owner.
 
+### Decisions after withdrawal
+
+Match the verified guardian request to the original withdrawal in the
+restricted privacy register. Keep the account restricted until the decision is
+verified and recorded. Record the outcome and notify the learner and guardian.
+
+- **Reauthorisation.** Record a fresh guardian approval against the current
+  notices before restoring ordinary study access. Keep the original withdrawal
+  in the history and require a new sign-in. AI and WhatsApp remain unavailable
+  to under-18s.
+- **Permanent deletion.** Record the verified confirmation and check whether
+  a documented retention exception applies. Keep the account restricted during
+  the cancellation window. If a verified guardian cancels deletion, return the
+  case to the withdrawal hold. Restoring study access requires a fresh approval.
+  Apply the [retention and deletion schedule](./DATA_RETENTION_AND_DELETION_SCHEDULE.md).
+
 ## Access control
 
 - Students may see whether an authorisation is active and its feature scope.
@@ -132,8 +148,13 @@ approved Data Retention and Deletion Schedule and legal holds.
   the account is restricted and existing Auth sessions are revoked. The action
   records each notice separately so a failed notice can be retried. Saved
   work is held for a decision through the verified privacy process.
-- [ ] Record live acceptance and the operating evidence for verified
-  reauthorisation and deletion requests after a withdrawal.
+- [x] Authorised operators can send a fresh decision link for a verified
+  reauthorisation or deletion request. Issuing a link preserves the withdrawal
+  hold. An older link cannot decide a replacement request.
+- [x] Authorised operators can record verified deletion cancellation during the
+  cancellation window. The account returns to awaiting fresh guardian approval.
+- [ ] Record live acceptance of both follow-up journeys in the restricted
+  privacy register.
 - [ ] Support cannot disclose child data without verifying authority.
 - [x] School staff cannot authorise or view learners because no school-facing
   account or access role is currently provided.
