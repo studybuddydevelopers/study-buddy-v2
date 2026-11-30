@@ -9,7 +9,7 @@ const PASSWORD = "Lifecycle-original-password-42!";
 const NEW_PASSWORD = "Lifecycle-recovered-password-42!";
 const CRON_SECRET = "e2e-account-deletion-cron-secret-only";
 
-type Mail = { subject: string; link?: string; html?: string };
+type Mail = { subject: string; link?: string; html?: string; text?: string };
 
 async function mail(request: APIRequestContext, to: string, subject: RegExp, count = 1) {
   let matching: Mail[] = [];
@@ -24,7 +24,7 @@ async function mail(request: APIRequestContext, to: string, subject: RegExp, cou
 }
 
 function emailLink(message: Mail, pathname: string) {
-  const value = message.link ?? message.html?.match(/href="(http[^"\s]+)"/)?.[1];
+  const value = message.link ?? message.html?.match(/href="(http[^"\s]+)"/)?.[1] ?? message.text?.match(/https?:\/\/\S+/)?.[0];
   expect(value, `Email should include a link to ${pathname}`).toBeTruthy();
   const url = new URL(value!);
   expect(url.origin).toBe(APP_ORIGIN);
@@ -291,6 +291,78 @@ test("a verified guardian withdrawal revokes sessions, holds saved work and retr
     });
   } finally {
     await Promise.all([guardian.close(), operator.dispose(), secondDevice.dispose()]);
+  }
+});
+
+test("guardian follow-up confirms fresh access or deletion without lifting the withdrawal hold early", async ({ page, browser, request, playwright }) => {
+  test.setTimeout(90_000);
+  const studentEmail = "follow-up-student@example.test";
+  const guardianEmail = "follow-up-guardian@example.test";
+  await verifyEmail(page, await signUp(page, request, studentEmail, guardianEmail));
+  const guardian = await browser.newPage();
+  const operator = await playwright.request.newContext({ baseURL: APP_ORIGIN });
+  try {
+    const initial = emailLink(await mail(request, guardianEmail, /^Approve /), "/guardian-authorization");
+    await openEmail(guardian, initial);
+    await guardian.getByRole("checkbox", { name: /I confirm I am this student/ }).check();
+    await guardian.getByRole("checkbox", { name: /I reviewed/ }).check();
+    await guardian.getByRole("button", { name: "Approve account" }).click();
+    await expect(guardian.getByText(/Your decision has been recorded/)).toBeVisible();
+    await login(page, studentEmail);
+    await expect(page).toHaveURL(/\/dashboard$/);
+    const studentId = await getUserId(page);
+    const grant = await withDatabase(async (database) => {
+      await database.aiChat.create({ data: { userId: studentId, title: "Saved study history" } });
+      return database.guardianAuthorization.findFirstOrThrow({ where: { studentUserId: studentId, status: "GRANTED" } });
+    });
+    expect((await operator.post("/api/v1/login", {
+      headers: { Origin: APP_ORIGIN }, data: { identifier: fixtureUsers.learner.email, password: fixtureUsers.learner.password },
+    })).status()).toBe(200);
+    const operate = (action: string, authorizationId = grant.id) =>
+      operator.post("/api/v1/support/guardian-withdrawals", {
+        headers: { Origin: APP_ORIGIN }, data: { action, authorizationId, caseReference: "follow-up-case-001", verified: true },
+      });
+    const invite = async (count: number) => emailLink(await mail(request, guardianEmail, /^Review your Study Buddy privacy request$/, count), "/guardian-withdrawal-decision");
+    expect((await operate("WITHDRAW")).status()).toBe(200);
+    expect(await (await operate("REAUTHORISE")).json()).toMatchObject({ restricted: true, guardianNotified: true });
+    const supersededLink = await invite(1);
+    expect(await (await operate("DELETE")).json()).toMatchObject({ restricted: true, guardianNotified: true });
+    await openEmail(guardian, supersededLink);
+    await expect(guardian.getByText(/This link is invalid/)).toBeVisible();
+    const deletionLink = await invite(2);
+    await openEmail(guardian, deletionLink);
+    expect(await withDatabase((database) => database.accountDeletionRequest.count({ where: { userId: studentId } }))).toBe(0);
+    await guardian.getByRole("checkbox", { name: /I am the parent/ }).check();
+    await guardian.getByRole("checkbox", { name: /I confirm permanent deletion/ }).check();
+    await guardian.getByRole("button", { name: "Confirm permanent deletion" }).click();
+    await expect(guardian.getByText("Your decision was recorded.")).toBeVisible();
+    const scheduled = await withDatabase((database) => database.accountDeletionRequest.findUniqueOrThrow({ where: { userId: studentId } }));
+    expect(scheduled.status).toBe("PENDING");
+    expect(scheduled.scheduledFor!.getTime() - scheduled.confirmedAt!.getTime()).toBe(15 * 24 * 60 * 60 * 1000);
+    expect((await operate("REAUTHORISE")).status()).toBe(409);
+    expect((await operate("CANCEL_DELETION")).status()).toBe(200);
+    await openEmail(guardian, deletionLink);
+    await expect(guardian.getByText(/This link is invalid/)).toBeVisible();
+    expect((await page.request.get("/api/v1/me")).status()).toBe(403);
+    expect((await operate("REAUTHORISE")).status()).toBe(200);
+    await openEmail(guardian, await invite(3));
+    await guardian.getByRole("checkbox", { name: /I am the parent/ }).check();
+    await guardian.getByRole("checkbox", { name: /I approve ordinary study/ }).check();
+    await guardian.getByRole("button", { name: "Restore study access" }).click();
+    await expect(guardian.getByText("Your decision was recorded.")).toBeVisible();
+    await page.context().clearCookies();
+    await login(page, studentEmail);
+    await expect(page).toHaveURL(/\/dashboard$/);
+    expect((await page.request.get("/api/v1/ai/chats")).status()).toBe(403);
+    await withDatabase(async (database) => {
+      expect(await database.aiChat.count({ where: { userId: studentId } })).toBe(1);
+      expect(await database.guardianAuthorization.findUnique({ where: { id: grant.id } })).toMatchObject({ status: "WITHDRAWN" });
+      expect(await database.guardianAuthorizationEvent.findMany({ where: { authorizationId: grant.id }, select: { eventType: true } })).toEqual(
+        expect.arrayContaining([{ eventType: "DELETION_CONFIRMED" }, { eventType: "DELETION_CANCELLED" }, { eventType: "REAUTHORISED" }]),
+      );
+    });
+  } finally {
+    await Promise.all([guardian.close(), operator.dispose()]);
   }
 });
 
