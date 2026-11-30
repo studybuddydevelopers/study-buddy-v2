@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import Image from "@/components/Image";
+import SignOutButton from "@/components/SignOutButton";
 import StudyBuddyIcon, {
   type StudyBuddyIconName,
 } from "@/components/StudyBuddyIcon";
@@ -173,16 +174,21 @@ export default async function ProfilePage() {
       </header>
 
       <section aria-labelledby="account-overview-heading">
-        <div className="mb-4">
-          <h2
-            id="account-overview-heading"
-            className="text-xl font-bold text-gray-950"
-          >
-            Account overview
-          </h2>
-          <p className="mt-1 text-sm text-gray-600">
-            The essentials for your current Study Buddy account.
-          </p>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2
+              id="account-overview-heading"
+              className="text-xl font-bold text-gray-950"
+            >
+              Account overview
+            </h2>
+            <p className="mt-1 text-sm text-gray-600">
+              The essentials for your current Study Buddy account.
+            </p>
+          </div>
+          <div className="min-[1110px]:hidden">
+            <SignOutButton />
+          </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
