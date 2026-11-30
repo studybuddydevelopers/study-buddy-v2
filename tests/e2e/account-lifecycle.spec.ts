@@ -339,6 +339,9 @@ test("guardian follow-up confirms fresh access or deletion without lifting the w
     const scheduled = await withDatabase((database) => database.accountDeletionRequest.findUniqueOrThrow({ where: { userId: studentId } }));
     expect(scheduled.status).toBe("PENDING");
     expect(scheduled.scheduledFor!.getTime() - scheduled.confirmedAt!.getTime()).toBe(15 * 24 * 60 * 60 * 1000);
+    expect((await page.request.post("/api/v1/account/lifecycle", {
+      headers: { Origin: APP_ORIGIN }, data: { action: "CANCEL_DELETION" },
+    })).status()).toBe(403);
     expect((await operate("REAUTHORISE")).status()).toBe(409);
     expect((await operate("CANCEL_DELETION")).status()).toBe(200);
     await openEmail(guardian, deletionLink);
@@ -360,6 +363,30 @@ test("guardian follow-up confirms fresh access or deletion without lifting the w
       expect(await database.guardianAuthorizationEvent.findMany({ where: { authorizationId: grant.id }, select: { eventType: true } })).toEqual(
         expect.arrayContaining([{ eventType: "DELETION_CONFIRMED" }, { eventType: "DELETION_CANCELLED" }, { eventType: "REAUTHORISED" }]),
       );
+    });
+
+    const renewedGrant = await withDatabase((database) => database.guardianAuthorization.findFirstOrThrow({
+      where: { studentUserId: studentId, status: "GRANTED" },
+    }));
+    expect((await operate("WITHDRAW", renewedGrant.id)).status()).toBe(200);
+    expect((await operate("DELETE", renewedGrant.id)).status()).toBe(200);
+    await openEmail(guardian, await invite(4));
+    await guardian.getByRole("checkbox", { name: /I am the parent/ }).check();
+    await guardian.getByRole("checkbox", { name: /I confirm permanent deletion/ }).check();
+    await guardian.getByRole("button", { name: "Confirm permanent deletion" }).click();
+    await expect(guardian.getByText("Your decision was recorded.")).toBeVisible();
+    await withDatabase((database) => database.accountDeletionRequest.update({
+      where: { id: scheduled.id }, data: { scheduledFor: new Date(Date.now() - 1_000) },
+    }));
+    const run = await operator.post("/api/v1/account/deletion/cron", { headers: { "x-cron-secret": CRON_SECRET } });
+    expect(run.status()).toBe(200);
+    expect((await run.json()).deletions).toEqual({ examined: 1, completed: 1, failed: 0 });
+    await withDatabase(async (database) => {
+      expect(await database.user.count({ where: { id: studentId } })).toBe(0);
+      expect(await database.aiChat.count({ where: { userId: studentId } })).toBe(0);
+      expect(await database.accountDeletionRequest.findUnique({ where: { id: scheduled.id } })).toMatchObject({
+        status: "COMPLETED", userId: null, authUserId: null,
+      });
     });
   } finally {
     await Promise.all([guardian.close(), operator.dispose()]);
