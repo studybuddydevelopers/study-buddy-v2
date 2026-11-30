@@ -184,6 +184,21 @@ enum GuardianAuthorizationEventType {
   WITHDRAWN
   EXPIRED
   SUPERSEDED
+  FOLLOW_UP_REQUESTED
+  REAUTHORISED
+  DELETION_CONFIRMED
+  DELETION_CANCELLED
+}
+
+enum GuardianFollowUpAction {
+  REAUTHORISE
+  DELETE
+}
+
+enum GuardianFollowUpStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
 }
 
 enum PasswordResetSecurityEventType {
@@ -461,10 +476,25 @@ model GuardianAuthorization {
 
   student User                         @relation(fields: [studentUserId], references: [id], onDelete: Cascade)
   events  GuardianAuthorizationEvent[]
+  followUp GuardianWithdrawalFollowUp?
 
   @@index([studentUserId, status, createdAt], map: "GuardianAuthorization_student_status_idx")
   @@index([guardianEmail, status], map: "GuardianAuthorization_guardian_status_idx")
   @@index([tokenExpiresAt], map: "GuardianAuthorization_token_expiry_idx")
+}
+
+model GuardianWithdrawalFollowUp {
+  authorizationId   String                 @id
+  action            GuardianFollowUpAction
+  status            GuardianFollowUpStatus @default(PENDING)
+  tokenHash         String                 @unique @db.VarChar(64)
+  expiresAt         DateTime
+  caseReference     String                 @db.VarChar(80)
+  noticeVersion     String                 @db.VarChar(32)
+  termsVersion      String                 @db.VarChar(32)
+  deletionRequestId String?
+
+  authorization GuardianAuthorization @relation(fields: [authorizationId], references: [id], onDelete: Cascade)
 }
 
 model GuardianAuthorizationEvent {

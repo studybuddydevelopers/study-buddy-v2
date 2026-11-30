@@ -16,6 +16,10 @@ const DELETION_DELAY_MS = DELETION_CANCELLATION_DAYS * 24 * 60 * 60 * 1_000;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const PROCESSING_LEASE_MS = 15 * 60 * 1_000;
 
+export function permanentDeletionSchedule(confirmedAt: Date) {
+  return new Date(confirmedAt.getTime() + DELETION_DELAY_MS);
+}
+
 export class AccountLifecycleConflictError extends Error {
   constructor(message: string) {
     super(message);
@@ -69,15 +73,11 @@ export async function preparePermanentDeletionConfirmation(input: {
   const now = new Date();
 
   return prisma.$transaction(async (tx) => {
-    const current = await tx.user.findUnique({
-      where: { id: input.userId },
-      select: { accountStatus: true },
+    const active = await tx.user.updateMany({
+      where: { id: input.userId, accountStatus: AccountStatus.ACTIVE },
+      data: { accountStatus: AccountStatus.ACTIVE },
     });
-    if (!current) {
-      throw new AccountLifecycleConflictError("Account not found.");
-    }
-
-    if (current.accountStatus !== AccountStatus.ACTIVE) {
+    if (active.count !== 1) {
       throw new AccountLifecycleConflictError(
         "Only an active account can request permanent deletion."
       );
@@ -157,7 +157,7 @@ export async function abandonDeletionConfirmation(
 
 export async function confirmPermanentDeletion(tokenHash: string) {
   const now = new Date();
-  const scheduledFor = new Date(now.getTime() + DELETION_DELAY_MS);
+  const scheduledFor = permanentDeletionSchedule(now);
 
   return prisma.$transaction(async (tx) => {
     const request = await tx.accountDeletionRequest.findUnique({
@@ -257,6 +257,21 @@ export async function reactivateAccount(userId: string) {
 
 export async function cancelPermanentDeletion(userId: string) {
   await prisma.$transaction(async (tx) => {
+    const user = await tx.user.updateMany({
+      where: { id: userId, accountStatus: AccountStatus.DELETION_PENDING },
+      data: {
+        accountStatus: AccountStatus.ACTIVE,
+        deactivatedAt: null,
+        inactiveDeletionAt: null,
+        inactiveWarning90SentAt: null,
+        inactiveWarning60SentAt: null,
+        inactiveWarning15SentAt: null,
+        inactiveWarning1SentAt: null,
+      },
+    });
+    if (user.count !== 1) {
+      throw new AccountLifecycleConflictError("This deletion request can no longer be cancelled.");
+    }
     const updated = await tx.accountDeletionRequest.updateMany({
       where: {
         userId,
@@ -281,18 +296,6 @@ export async function cancelPermanentDeletion(userId: string) {
       );
     }
 
-    await tx.user.update({
-      where: { id: userId },
-      data: {
-        accountStatus: AccountStatus.ACTIVE,
-        deactivatedAt: null,
-        inactiveDeletionAt: null,
-        inactiveWarning90SentAt: null,
-        inactiveWarning60SentAt: null,
-        inactiveWarning15SentAt: null,
-        inactiveWarning1SentAt: null,
-      },
-    });
   });
 }
 
@@ -590,6 +593,7 @@ export async function processDueAccountDeletions(batchSize = 25) {
     const claimed = await prisma.accountDeletionRequest.updateMany({
       where: {
         id: candidate.id,
+        scheduledFor: { lte: now },
         OR: [
           {
             status: {

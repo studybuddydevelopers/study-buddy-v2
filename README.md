@@ -128,6 +128,16 @@ automated suite uses simulated email, so the live delivery checks remain open.
 
 See the [protected staging smoke checklist](./docs/testing/REAL_NEXT_E2E_HARNESS.md#protected-staging-smoke).
 
+### Deferred production checks
+
+- [ ] Restore a recent production database backup into an isolated environment.
+  Verify that the restored data is usable and that previously deleted data stays
+  out of live use. Record the result in the restricted operations register.
+  This check remains required before inviting beta users and before deploying
+  production database changes. See the
+  [beta readiness checklist](./docs/BETA_READINESS.md#required-before-inviting-beta-users)
+  and [database release procedure](./docs/DEPLOYMENT.md#database-changes).
+
 ## Legal And Compliance Status
 
 The repository contains a practical compliance draft for the current product,
