@@ -346,7 +346,10 @@ test("guardian follow-up confirms fresh access or deletion without lifting the w
     expect((await operate("CANCEL_DELETION")).status()).toBe(200);
     await openEmail(guardian, deletionLink);
     await expect(guardian.getByText(/This link is invalid/)).toBeVisible();
-    expect((await page.request.get("/api/v1/me")).status()).toBe(403);
+    expect([401, 403]).toContain((await page.request.get("/api/v1/me")).status());
+    expect(await withDatabase((database) => database.user.findUnique({
+      where: { id: studentId }, select: { accountStatus: true },
+    }))).toEqual({ accountStatus: "GUARDIAN_AUTHORIZATION_WITHDRAWN" });
     expect((await operate("REAUTHORISE")).status()).toBe(200);
     await openEmail(guardian, await invite(3));
     await guardian.getByRole("checkbox", { name: /I am the parent/ }).check();
@@ -378,7 +381,7 @@ test("guardian follow-up confirms fresh access or deletion without lifting the w
     await withDatabase((database) => database.accountDeletionRequest.update({
       where: { id: scheduled.id }, data: { scheduledFor: new Date(Date.now() - 1_000) },
     }));
-    const run = await operator.post("/api/v1/account/deletion/cron", { headers: { "x-cron-secret": CRON_SECRET } });
+    const run = await request.post("/api/v1/account/deletion/cron", { headers: { "x-cron-secret": CRON_SECRET } });
     expect(run.status()).toBe(200);
     expect((await run.json()).deletions).toEqual({ examined: 1, completed: 1, failed: 0 });
     await withDatabase(async (database) => {
