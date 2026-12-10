@@ -114,6 +114,8 @@ review before a large public or paid launch.
   method outside source control.
 - Test provider searches, exports, identity verification, refusals, complaints,
   and appeal/human-review routes.
+- Enable guardian-case staff access for the designated company sign-ins after
+  verifying the accounts and completing the production release checks.
 - Add self-service privacy tooling only after the email-first process is proven.
 
 ## P1 — Incident readiness
