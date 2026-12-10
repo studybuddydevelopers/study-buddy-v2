@@ -6,6 +6,87 @@ This repository is public. Report vulnerabilities privately through
 [`SECURITY.md`](./SECURITY.md); do not open a public issue containing security
 details, credentials, personal data, or production evidence.
 
+## Start here
+
+Study Buddy helps learners prepare for exams. A typical journey is to sign in,
+pick a subject under **Materials**, answer practice questions, and check
+**Progress**. Use the [website walkthrough](./docs/WEBSITE_GUIDE.md#page-map-and-behaviour)
+to try the app and the [codebase map](./CODEBASE_BREAKDOWN.md) to find the code.
+
+If this is your first day in the repository:
+
+1. **Run a development copy.** Follow [Local Setup](#local-setup) using a
+   development database and Supabase project, never production data. The
+   [website guide](./docs/WEBSITE_GUIDE.md) shows what to click; the
+   [codebase map](./CODEBASE_BREAKDOWN.md) shows where each feature lives.
+2. **Find the current task.** Read [Where to pick up](#where-to-pick-up) below.
+   `main` is the production release branch; `staging` is the protected test
+   branch. After `git fetch origin`, compare them with
+   `git log --oneline origin/main..origin/staging`. Check open pull requests and
+   the restricted company tracker before assuming a task is unclaimed or done.
+3. **Work in a scoped branch.** Start application work from `origin/main`, or
+   from `origin/staging` when it depends on an unreleased change. Dedicated
+   testing work follows the [testing branch rule](./docs/testing/README.md#branch-rule)
+   instead. Run the applicable [local checks](./docs/testing/README.md#current-local-commands)
+   and use the [promotion process](./docs/DEPLOYMENT.md#continuous-integration-and-promotion)
+   for review, staging verification, and release. A local pass is not a
+   production release.
+
+Here, a **branch** is a separate line of code changes; a **PR** (pull request)
+asks someone to review and merge one. **Staging** is the protected rehearsal
+site, **CI** is the automated check run on a PR, and a database **migration**
+changes database structure. None of these words means a feature is live.
+
+## Where to pick up
+
+This is a handoff snapshot checked on 10 December 2026, not a live task board.
+Confirm the branch, open PRs, and private tracker status before starting. Record
+live results and approvals in the restricted company tracker; keep credentials
+in the secret manager.
+
+1. **Resume with the physical-phone check when a device is available.** The
+   mobile sign-in and sign-out fixes are on `staging`. Once the phone check
+   passes, prepare a separate release branch from `origin/main` containing
+   the mobile fixes only. Run CI and verify that scoped candidate in a protected
+   test environment before merging its PR to `main`. [Phone steps](#deferred-staging-checks)
+2. **Finish the beta checks.** Verify real account emails, monitoring alerts,
+   keyboard navigation and the slow-connection experience on the release
+   candidate. Complete the isolated backup restore before inviting beta
+   users or releasing production database changes.
+   [Deferred staging checks](#deferred-staging-checks) ·
+   [Deferred production checks](#deferred-production-checks) ·
+   [Beta readiness checklist](./docs/BETA_READINESS.md#required-before-inviting-beta-users)
+3. **Keep guardian withdrawal on staging until its release checks pass.**
+   This lets a guardian withdraw permission and choose whether to reauthorise
+   study or request deletion. The production release needs a verified backup
+   restore, the database migrations and approved company operator access.
+   [Guardian authorisation workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md) ·
+   [Database release procedure](./docs/DEPLOYMENT.md#database-changes)
+4. **Continue testing and content work.** Use the testing roadmap to
+   choose the next coverage gap, or work on obtaining and verifying rights for
+   contractor material and genuine past papers. When the deferred privacy work
+   resumes, use the private tracker for the request workflow and secure export
+   delivery. Keep AI and WhatsApp unavailable to under-18s until the assessment
+   and approvals are complete.
+   [Compliance work queue](./docs/compliance/NEXT_IMPLEMENTATION_TODOS.md)
+
+The phone check blocks promotion of the mobile fixes, not unrelated work. If
+no device is available, choose an independent testing or content-rights task;
+do not mark the mobile release check as passed without exercising a real phone.
+
+**If you are working on AI:** `/chat` is saved general chat, not a grounded
+tutor. Grounded chat remains **DO_NOT_ENABLE**; do not flip its flag or reuse
+consumed holdouts. Start with the [AI change process](./docs/AI_CHANGE_PROCESS.md)
+and [Stage 4 status](./docs/GROUNDED_CHAT_STAGE_4.md). The public docs describe
+the boundary; detailed evaluation evidence and approvals stay in the restricted
+tracker.
+
+**When you finish a task:** add a focused regression test where behavior changed,
+run the relevant checks, update the affected guide, and submit a PR with the
+scope, result, and remaining gaps. Changes to deployment, security, AI, or
+personal data have additional review gates in their linked process guides.
+Do not mark an item complete solely because code was merged.
+
 ## Frontend documentation
 
 Frontend documentation was checked against the working tree on **1 November
@@ -23,9 +104,9 @@ The [UI colour guide](docs/UI_COLOUR_GUIDE.md) lists colour names, hex values,
 predominant locations and purposes, including theme tokens and SVG palettes.
 
 These describe code, not deployment or accessibility certification.
-Notifications still await staging migration and live checks. Temporary icon
-audits/design-preview routes are not product features; the approved icon rollout
-is not an open replacement programme. Public examples and screenshots must use
+Verify the notifications migration and learner inbox behaviour in the target
+environment when touching that feature. Temporary icon audits and design
+previews are internal. Public examples and screenshots must use
 synthetic data and omit recovery URLs, credentials and operational evidence.
 
 ## Stack
@@ -85,7 +166,7 @@ Deployment requirements:
 
 - AI Study Buddy Tutor/chat safeguards: message-specific reporting and support review are implemented in source ([release prerequisites](docs/CHAT_RESPONSE_REPORTS.md)). Misuse detection and decisions about repeated unresolved misuse remain separate work.
 - AI Study Buddy Tutor/chat relevance: stop the AI from answering unrelated questions and keep responses focused on supported study/tutoring use cases.
-- AI Study Buddy Tutor/chat UI: the ChatGPT-inspired conversation workspace is implemented locally, with a collapsible history, mobile drawer, growing composer and long-thread browser coverage. Staging review and physical mobile-keyboard checks remain; see [the chat UI guide](docs/WEBSITE_GUIDE.md#chat).
+- AI Study Buddy Tutor/chat UI: the conversation workspace is in `main`, with a collapsible history, mobile drawer, growing composer and long-thread browser coverage. Exercise the chat composer on a real phone and on a slow connection when checking a release candidate. [Chat UI guide](docs/WEBSITE_GUIDE.md#chat)
 - AI Study Buddy Tutor visual identity: change/update the AI Study Buddy Tutor image.
 - AI activity: verify counters across persistent chats and legacy threads before reporting an unresolved counting bug.
 - Progress follow-up: validate the implemented separate metrics, daily trends, filters, mobile carousels and compact mock results against learner feedback.
@@ -125,6 +206,14 @@ automated suite uses simulated email, so the live delivery checks remain open.
   off. Confirm the learner can study and AI access remains restricted.
 - [ ] Request permanent deletion, follow the confirmation email, check that
   the pending-deletion email arrives, then sign in and cancel the request.
+- [ ] Verify that staging alerts for a simulated scheduled-job failure and
+  authentication rate limiting reach the designated company inbox.
+- [ ] On a physical phone, open **Log In** from the staging homepage, submit
+  with the phone keyboard, then sign out from **Profile**. Confirm the
+  dashboard requires sign-in before promoting the mobile fixes.
+- [ ] On the beta release candidate, use a desktop keyboard to navigate through
+  sign-in and a study session. Repeat on a slow connection and confirm that
+  loading, failure and retry states let the learner continue.
 
 See the [protected staging smoke checklist](./docs/testing/REAL_NEXT_E2E_HARNESS.md#protected-staging-smoke).
 
@@ -552,26 +641,32 @@ remain outstanding; these local results are not site-wide certification.
 
 ## Local Setup
 
-Use local or disposable development services. Do not point seed commands,
-experiments, or ordinary local development at the production database.
+Use local or disposable development services for development and seed data.
+Copy [`.env.example`](./.env.example) to `.env` if you do not already have one.
+Set the development database URLs, Supabase URL and keys, and the local
+application origin. Add development credentials for any optional provider the
+feature you are testing uses. Keep `.env` out of source control.
 
-Install dependencies:
-
-```bash
-npm install
-```
-
-Run the app:
+With NVM installed, use the Node.js version pinned in `.nvmrc` and install the
+locked dependencies. `npm ci` generates the Prisma client on install.
 
 ```bash
-npm run dev
+nvm install
+nvm use
+npm ci
 ```
 
-Apply migrations:
+Apply the migrations to your development database and start the app.
 
 ```bash
 npx prisma migrate deploy
+npm run dev
 ```
+
+Open `http://localhost:3000` or the URL printed by Next.js and try **Log In**
+or **Sign Up** with a disposable account. For an isolated walkthrough with
+synthetic accounts and simulated email delivery, use the
+[end-to-end test harness](./docs/testing/REAL_NEXT_E2E_HARNESS.md).
 
 Generate Prisma client if the schema has changed:
 
@@ -624,7 +719,7 @@ addresses, alert routing, and access lists in the restricted operations record.
 
 The app expects environment variables for:
 
-- Supabase URL and anon key
+- Supabase URL and publishable key (a valid legacy anon key is supported where configured)
 - database connection strings
 - OpenAI API key
 - Stage 1 AI chat config:
