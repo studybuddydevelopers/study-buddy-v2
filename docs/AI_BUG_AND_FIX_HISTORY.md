@@ -1,8 +1,8 @@
 # AI Bug and Fix History
 
-Last updated: 23 November 2026 (chat completion, reporting and development-client
-cache additions; older entries retain their recorded verification scope). This
-is a public-safe record of AI-related defects and corrections found in the
+Last updated: 11 December 2026 (Stage 4.1 validation handoff; older entries
+retain their recorded verification scope). This is a public-safe record of
+AI-related defects and corrections found in the
 tracked history of this checkout, plus
 previously accepted review outcomes supplied for this project. Related commits
 are grouped into incidents; this is not a claim that every past chat, test run,
@@ -27,7 +27,8 @@ The [deployment/security register](DEPLOYMENT_SECURITY_FIX_HISTORY.md) covers
 cross-cutting security incidents; this document does not repeat private
 operational evidence or instructions for reproducing abuse.
 Use the [AI change process](AI_CHANGE_PROCESS.md) when adding a fix or changing
-an AI release decision.
+an AI release decision. The [AI continuation checkpoint](AI_CONTINUATION.md)
+separates this branch's source from later, isolated validation evidence.
 
 ## Chat, access, and lifecycle
 
@@ -70,7 +71,7 @@ an AI release decision.
 | AI-020 | A retrieval SQL operator was incompatible with the intended repository query. | The repository query was corrected (`f7ed085`); [search repository tests](../lib/resources/retrieval/postgres-resource-search-repository.test.ts). | Fixed in HEAD |
 | AI-021 | Evaluation splits could include resources outside the selected case scope. | Resource selection and split filtering were tightened (`7e50d89`, `c1a31d5`); [runtime runner tests](../lib/ai/grounding/evaluation/runtime-runner.test.ts). This is evaluator isolation, not a change to student chat access. | Fixed in HEAD for covered splits |
 | AI-022 | Evaluation setup did not always represent valid case metadata independently from selected resources. | Metadata/topology handling was added (`8be5f39`); [runner tests](../lib/ai/grounding/evaluation/runtime-runner.test.ts) cover setup without provider calls. Historical one-shot results stay consumed. | Fixed in HEAD for covered topology |
-| AI-023 | A live database campaign was blocked by preflight/permission compatibility checks rather than completed AI-quality measurement. | Separate validation branches contain runner and database-access corrections (`92ba1af`, `dfddba4`, `6bec22b`). They are **not in this branch's HEAD**. No completed campaign result is recorded here. | Other branch; campaign open |
+| AI-023 | Early live-database campaign attempts were blocked by preflight/permission compatibility checks. | Separate validation branches contain runner and database-access corrections (`92ba1af`, `dfddba4`, `6bec22b`). Previously accepted reviews later recorded a completed but **failed** database-backed property campaign and an inconclusive provider-free diagnostic. Those candidate trees and detailed artifacts are **not in this branch's HEAD**. | Historical failure; no accepted passing gate |
 
 ## Grounded answers and model quality
 
@@ -85,7 +86,8 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-026 | Multi-part/comparison requests could be answered from incomplete evidence. | Missing-side handling and scoped semantic rules were strengthened (`e5ceae7`, `2367e9e`); [answerability tests](../lib/ai/grounding/answerability/answerability-decider.test.ts). | Improved in HEAD; feature disabled |
 | AI-027 | Numeric roles, units, formula symbols and method selection caused repeated false refusals or misleading calculations in development reviews. | Typed capability, requirement and calculation modules with tests were added across Stage 4.1 (representative commits `366003d`, `94784ca`, `4c9c469`). Later formula/discount corrections exist only on validation branches (`d099ffa`, `d655bef`, `2db6e42`). | Improved in HEAD; later fixes other branch; acceptance open |
 | AI-028 | Disclosed suites repeatedly looked stronger than fresh synthetic holdouts. Previously accepted project reviews record failed/consumed holdouts through v8; the detailed reports are not all in this checkout and cannot be reused as fresh acceptance evidence. | The capability redesign, broader property tests and post-v8 remediation addressed classes of false refusals and unsafe acceptance. The current [Stage 4 guide](GROUNDED_CHAT_STAGE_4.md) records the gate. No fix is accepted merely because a disclosed suite passes. | Open: **DO_NOT_ENABLE** |
-| AI-029 | A provider-free test pass did not establish answer quality, citation relevance or safe behavior against changed wording. | The evaluation harness includes separate runtime, adversarial and human-review paths under [evaluation](../lib/ai/grounding/evaluation/). The database-backed campaign and fresh acceptance gates remain incomplete for the current candidate. | Open validation gap |
+| AI-029 | A provider-free test pass did not establish answer quality, citation relevance or safe behavior against changed wording. | The evaluation harness includes separate runtime, adversarial and human-review paths under [evaluation](../lib/ai/grounding/evaluation/). Historical database-backed work did not pass, and no fresh acceptance result authorizes this candidate. | Open validation gap |
+| AI-038 | A separate provider-free diagnostic found that conflict and supported-answer controls still need a policy and implementation decision. Its automated summary was not sufficient to close the required-field review. | The final adjudication is **inconclusive**; source, cases and detailed evidence remain outside this checkout. See the [public-safe handoff](AI_CONTINUATION.md) and obtain the restricted record before changing behavior or claiming a pass. | Open; no product-semantic fix or enablement authorized |
 
 ## AI-assisted written marking
 
@@ -98,7 +100,8 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 ## Remaining follow-up
 
 1. Keep grounded chat disabled until the current candidate passes its required
-   database-backed, adversarial, human-quality and fresh-holdout gates. Do not
+   database-backed, adversarial, human-quality and fresh-holdout gates. Start
+   from the [AI continuation checkpoint](AI_CONTINUATION.md). Do not
    reinterpret a historical consumed holdout as a new pass.
 2. Reconcile validation-branch-only changes before treating them as part of a
    release candidate. A clean test run on a different tree is not equivalence.
