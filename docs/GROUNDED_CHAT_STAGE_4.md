@@ -1,5 +1,7 @@
 # Grounded Chat Stage 4
 
+Public status checked: 11 December 2026.
+
 Status: **DO_NOT_ENABLE**. This document describes implemented code, not an
 approved student-facing feature. The persistent general chatbot remains the
 supported `/chat` experience. Do not market its answers as grounded in Study
@@ -47,9 +49,16 @@ variables alone is not sufficient. Keep provider credentials server-side.
 Disclosed suites and synthetic manual reviews have produced useful development
 evidence, but they are not a substitute for fresh holdout and live-database
 validation. Historical holdouts through v8 are consumed; v8 failed. Do not
-repeat consumed splits as fresh acceptance runs or tune against them. The
-separate Stage 4.1 database-backed property campaign has not executed and
-requires further validation before it can count as acceptance evidence.
+repeat consumed splits as fresh acceptance runs or tune against them.
+Previously accepted project reviews also record a **failed** Stage 4.1
+database-backed property campaign. A later isolated, provider-free diagnostic
+reproduced unresolved safety and false-refusal findings, but its final
+required-field adjudication was **inconclusive**. Neither is a passing gate for
+this checkout or a reason to enable the feature. The diagnostic source and
+case-level artifacts are not part of this branch; verify candidate identity
+and the restricted record before drawing conclusions from them. See the
+[AI continuation checkpoint](AI_CONTINUATION.md) for the next decision and
+safe resume steps.
 
 The implementation must remain disabled until the relevant development,
 adversarial, manual-quality, database-backed, and fresh-holdout gates pass and
@@ -59,8 +68,8 @@ one-shot records; do not overwrite them. Use synthetic, authorised material
 for evaluations, never real student chats or unapproved documents.
 
 The evaluation harness lives under `lib/ai/grounding/evaluation/` and is
-disabled in production. The separate database campaign and runner live on a
-validation branch, not in the deployed application. Evaluation commands can
+disabled in production. Separate database diagnostics and their runner live
+outside this checkout, not in the deployed application. Evaluation commands can
 write to the configured database and, with real providers, incur cost; they
 must be run only under an approved, bounded protocol against an approved
 target. This public guide intentionally does not contain instructions for
