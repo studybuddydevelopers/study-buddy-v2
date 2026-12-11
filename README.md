@@ -15,6 +15,9 @@ to try the app and the [codebase map](./CODEBASE_BREAKDOWN.md) to find the code.
 
 If this is your first day in the repository:
 
+Read [AGENTS.md](./AGENTS.md) and run `git status --short --branch` before
+editing so you can preserve work already in the checkout.
+
 1. **Run a development copy.** Follow [Local Setup](#local-setup) using a
    development database and Supabase project, never production data. The
    [website guide](./docs/WEBSITE_GUIDE.md) shows what to click; the
@@ -45,7 +48,9 @@ live results and approvals in the restricted company tracker; keep credentials
 in the secret manager.
 
 1. **Resume with the physical-phone check when a device is available.** The
-   mobile sign-in and sign-out fixes are on `staging`. Once the phone check
+   mobile sign-in and sign-out fixes landed on `staging` in PR #88. Get the
+   staging URL from the team deployment record and sign in through Cloudflare
+   Access with an approved account. Once the phone check
    passes, prepare a separate release branch from `origin/main` containing
    the mobile fixes only. Run CI and verify that scoped candidate in a protected
    test environment before merging its PR to `main`. [Phone steps](#deferred-staging-checks)
@@ -57,9 +62,10 @@ in the secret manager.
    [Deferred production checks](#deferred-production-checks) ·
    [Beta readiness checklist](./docs/BETA_READINESS.md#required-before-inviting-beta-users)
 3. **Keep guardian withdrawal on staging until its release checks pass.**
-   This lets a guardian withdraw permission and choose whether to reauthorise
-   study or request deletion. The production release needs a verified backup
-   restore, the database migrations and approved company operator access.
+   PRs #82 and #83 let a guardian withdraw permission and choose whether to
+   reauthorise study or request deletion. The production release needs a
+   verified backup restore, the database migrations and approved company
+   operator access.
    [Guardian authorisation workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md) ·
    [Database release procedure](./docs/DEPLOYMENT.md#database-changes)
 4. **Continue testing and content work.** Use the testing roadmap to
@@ -70,22 +76,29 @@ in the secret manager.
    and approvals are complete.
    [Compliance work queue](./docs/compliance/NEXT_IMPLEMENTATION_TODOS.md)
 
-The phone check blocks promotion of the mobile fixes, not unrelated work. If
-no device is available, choose an independent testing or content-rights task;
-do not mark the mobile release check as passed without exercising a real phone.
+**If you can only work locally:** run the disposable end-to-end harness and
+check **Materials → Practice Questions by Topic → answer a question →
+Progress** with the keyboard. Confirm focus stays visible, every step works
+without a mouse, and the answer is reflected in progress. Start from the
+existing student-journey test and add a regression case if you find a bug.
+Record this as local evidence and leave the physical-phone and live-provider
+checks open for a maintainer with access.
+[Harness setup](./docs/testing/REAL_NEXT_E2E_HARNESS.md) ·
+[Student journey test](./tests/e2e/student-journeys.spec.ts)
 
 **If you are working on AI:** `/chat` is saved general chat, not a grounded
-tutor. Grounded chat remains **DO_NOT_ENABLE**; do not flip its flag or reuse
-consumed holdouts. Start with the [AI change process](./docs/AI_CHANGE_PROCESS.md)
-and [Stage 4 status](./docs/GROUNDED_CHAT_STAGE_4.md). The public docs describe
-the boundary; detailed evaluation evidence and approvals stay in the restricted
-tracker.
+tutor. Start with the [AI continuation checkpoint](./docs/AI_CONTINUATION.md),
+then the [AI change process](./docs/AI_CHANGE_PROCESS.md). Grounded chat remains
+**DO_NOT_ENABLE**; do not flip its flag, reuse consumed holdouts, or treat a
+result from another branch as validation of this checkout. Case-level evidence
+and approvals stay in the restricted tracker.
 
 **When you finish a task:** add a focused regression test where behavior changed,
-run the relevant checks, update the affected guide, and submit a PR with the
-scope, result, and remaining gaps. Changes to deployment, security, AI, or
-personal data have additional review gates in their linked process guides.
-Do not mark an item complete solely because code was merged.
+run the relevant checks and update the affected guide. Record the branch or PR,
+tested revision, environment, test commands or manual steps, results, and the
+next unfinished step. For a blocked step, say what access or approval is
+needed. Changes to deployment, security, AI, or personal data have additional
+review gates in their linked process guides.
 
 ## Frontend documentation
 
@@ -576,9 +589,14 @@ Implemented behind `AI_GROUNDED_CHAT_ENABLED=false` by default:
 
 Stage 4 still does not add HINT, SOLVE, MARK, public web search, external browsing, unrestricted fallback, or official WAEC marking claims.
 
-Current status: **DO_NOT_ENABLE**. Earlier synthetic holdouts, including v8, are consumed and cannot be reused as fresh acceptance evidence. Stage 4.1's capability pipeline is under separate evaluation; it is not wired into ordinary `/chat` requests. The database-backed evaluation campaign remains incomplete. Passing disclosed tests or a schema inspection does not authorize enablement.
+Current status: **DO_NOT_ENABLE**. Earlier synthetic holdouts, including v8,
+are consumed and cannot be reused as fresh acceptance evidence. Stage 4.1's
+capability pipeline is under separate evaluation; it is not wired into ordinary
+`/chat` requests. Historical database-backed work has not produced an accepted
+passing gate, and a later isolated diagnostic remains inconclusive. Passing
+disclosed tests or a schema inspection does not authorize enablement.
 
-Keep `AI_GROUNDED_CHAT_ENABLED=false` and `AI_GROUNDING_PIPELINE=legacy` in deployed environments. Do not describe general-chat answers as citation-backed or based on approved Study Buddy resources. Grounded launch requires a separately approved evaluation, human answer review, security review, and deployment decision. See [`docs/GROUNDED_CHAT_STAGE_4.md`](docs/GROUNDED_CHAT_STAGE_4.md) for the architecture and current gate; do not run consumed holdout splits again.
+Keep `AI_GROUNDED_CHAT_ENABLED=false` and `AI_GROUNDING_PIPELINE=legacy` in deployed environments. Do not describe general-chat answers as citation-backed or based on approved Study Buddy resources. Grounded launch requires a separately approved evaluation, human answer review, security review, and deployment decision. See the [AI continuation checkpoint](docs/AI_CONTINUATION.md) for the current public-safe handoff and [`docs/GROUNDED_CHAT_STAGE_4.md`](docs/GROUNDED_CHAT_STAGE_4.md) for the architecture; do not run consumed holdout splits again.
 
 ## Database And Query Optimizations
 
@@ -770,6 +788,7 @@ README, screenshot, or commit.
 - [`docs/QUY_TRINH_CURSOR.md`](./docs/QUY_TRINH_CURSOR.md): scoped frontend contributor workflow and prompt template
 - [`docs/PERFORMANCE_AND_LOW_DATA_RULEBOOK.md`](./docs/PERFORMANCE_AND_LOW_DATA_RULEBOOK.md): mandatory performance, bandwidth, low-data, and resilience rules for future LLM/code changes
 - [`docs/AI_CHAT_STAGE_1_MIGRATION.md`](./docs/AI_CHAT_STAGE_1_MIGRATION.md): persistent chat migration, lifecycle, retry, and rollback notes
+- [`docs/AI_CONTINUATION.md`](./docs/AI_CONTINUATION.md): current public-safe AI checkpoint, next decision, and safe resume steps
 - [`docs/AI_BUG_AND_FIX_HISTORY.md`](./docs/AI_BUG_AND_FIX_HISTORY.md): public-safe AI issue history, fixes and open validation gaps
 - [`docs/AI_CHANGE_PROCESS.md`](./docs/AI_CHANGE_PROCESS.md): required process for changing AI behavior, providers, resources, evaluation or release claims
 - [`docs/RESOURCE_INGESTION_STAGE_2.md`](./docs/RESOURCE_INGESTION_STAGE_2.md): resource ingestion, extraction, approval, and migration notes
