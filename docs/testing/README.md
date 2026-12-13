@@ -35,11 +35,11 @@ creating a workstream that depends on it. Independent workstreams may proceed
 in parallel, but must be refreshed from the latest testing baseline before
 approval.
 
-The current CI workflow runs automatically only for pull requests into `main`
-or `staging`. Therefore the first implementation workstream is the CI bootstrap
-described in the roadmap. Until that change is merged into the testing baseline,
-run the complete workflow manually on the exact branch revision and record the
-run privately; a green check from an unrelated revision is not evidence.
+The CI workflow runs automatically for pull requests into `main`, `staging`,
+and `docs/testing-baseline-and-roadmap`. Confirm the baseline contains the code
+under test before starting a test branch. Verify CI on the exact revision under
+review and record the result in the restricted test register.
+[CI workflow](../../.github/workflows/ci.yml)
 
 When a coherent testing batch is complete:
 
@@ -177,6 +177,7 @@ need an owner, reason and expiry; they cannot silently satisfy a release gate.
 - [API authorization and input validation matrix](./API_AUTHORIZATION_MATRIX.md)
 - [Deployment and security change process](../DEPLOYMENT_SECURITY_CHANGE_PROCESS.md)
 - [Frontend change process](../FRONTEND_CHANGE_PROCESS.md)
+- [AI continuation checkpoint](../AI_CONTINUATION.md)
 - [AI change process](../AI_CHANGE_PROCESS.md)
 - [Beta readiness](../BETA_READINESS.md)
 - [Independent security review](../INDEPENDENT_SECURITY_REVIEW.md)

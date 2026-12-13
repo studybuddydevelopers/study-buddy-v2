@@ -70,6 +70,10 @@ application data required by server routes, but it must not own schemas or
 tables and must not have superuser, database/role creation, replication, or DDL
 authority. Migration authority is isolated from normal runtime.
 
+Before a database release, use the [migration runbook](./DEPLOYMENT.md#database-changes)
+to match the Railway environment to its Supabase project, select the migration
+credentials, and check the pending set from the approved revision.
+
 After every migration or role change:
 
 1. verify the effective identity and privileges without exposing connection

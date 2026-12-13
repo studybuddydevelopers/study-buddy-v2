@@ -1,10 +1,246 @@
 # Study Buddy v2
 
-Study Buddy v2 is a Next.js learning platform for exam preparation. It combines practice questions, mock exams, progress tracking, AI-assisted study support, and subscriptions in a single app. It does not provide school, teacher, or administrator accounts.
+Study Buddy v2 is a Next.js learning platform for exam preparation. Learners
+can practise questions, take mock exams, track progress, and use saved general
+AI chat. Billing integrations exist in the code, but paid launch has separate
+release gates. The app does not provide school, teacher, or general
+administrator accounts.
 
 This repository is public. Report vulnerabilities privately through
 [`SECURITY.md`](./SECURITY.md); do not open a public issue containing security
 details, credentials, personal data, or production evidence.
+
+**Quick navigation:** [Start here](#start-here) ·
+[Resume a task](#resume-an-unfinished-task) ·
+[Next work](#where-to-pick-up) · [Code entry points](#where-to-make-a-change) ·
+[Local setup](#local-setup) · [Verification](#choose-the-right-verification) ·
+[Operations guides](#operate-and-support-the-site) ·
+[Handoff template](#leave-a-handoff) · [All guides](#recommended-docs)
+
+## Start here
+
+Study Buddy helps learners prepare for exams. A typical journey is to sign in,
+pick a subject under **Materials**, answer practice questions, and check
+**Progress**. Use the [website walkthrough](./docs/WEBSITE_GUIDE.md#page-map-and-behaviour)
+to try the app and the [codebase map](./CODEBASE_BREAKDOWN.md) to find the code.
+
+For a new contributor or an agent without the earlier conversation:
+
+1. **Identify the checkout before editing.** Read [AGENTS.md](./AGENTS.md),
+   then run the commands below. Preserve existing edits and inspect worktrees
+   so you do not switch a shared checkout underneath another task.
+
+   ```bash
+   git status --short --branch
+   git log -1 --oneline
+   git worktree list
+   ```
+
+2. **Find the task and its acceptance criteria.** Read [Where to pick up](#where-to-pick-up)
+   and the relevant [feature guide](#where-to-make-a-change). Check open PRs and
+   the restricted company tracker for the current owner, remaining step and
+   evidence. For unfinished work, use the [resume checklist](#resume-an-unfinished-task).
+   With repository access, refresh the normal remote references:
+
+   ```bash
+   git fetch origin
+   git log --oneline origin/main..origin/staging
+   ```
+
+   `main` is the production release branch; `staging` is the protected test
+   branch. Use the repository's GitHub **Pull requests** tab, or
+   `gh pr list --state open` if GitHub CLI is authenticated. If access is
+   unavailable, label the status as a local snapshot. A remote branch's commit
+   does not prove which revision the running website has deployed.
+
+3. **Choose a scoped branch and working mode.** Start application work from
+   `origin/main`, or `origin/staging` when it depends on an unreleased change.
+   Use `feature/`, `fix/` or `docs/` names appropriate to the task. Dedicated
+   testing work uses the [testing branch rule](./docs/testing/README.md#branch-rule)
+   instead. For example, in a clean, unshared checkout,
+   `git switch -c fix/short-task origin/main` creates a new fix branch. Continue
+   an agreed in-progress branch when that is the task; check its existing work
+   first. The maintainer handles staging and commits unless they delegate them.
+
+4. **Reproduce, change, verify, hand off.** Choose a local mode below, reproduce
+   the issue or agree an observable result, and use the installed Next.js
+   guides required by `AGENTS.md` before changing framework code. Run checks
+   appropriate to the affected boundary and leave a [handoff](#leave-a-handoff).
+   Application releases follow the [staging-first promotion process](./docs/DEPLOYMENT.md#continuous-integration-and-promotion).
+   Permission to edit does not itself authorize a migration, push, merge or
+   deployment.
+
+### Resume an unfinished task
+
+Use this checklist for any inherited task, including a handoff received in
+chat. Start with the relevant issue, PR, feature guide or restricted task
+record. Ask the owner for the current handoff if the available record is vague.
+
+1. **Find the exact candidate.** Match the handoff's branch or PR and revision
+   to your checkout. Check for required changes or new files that still live in
+   another worktree. If the candidate is only on the original machine, ask
+   for that worktree, a reviewed branch, or a scoped patch before relying on
+   its test results.
+2. **Check what travelled with it.** Identify dependencies, generated assets,
+   migration files, test fixtures, and any service configuration that the
+   feature needs. Use the feature guide or the task owner's approved source
+   for assets held outside Git. Verify that a new runner can reproduce the
+   next check from those instructions.
+3. **Confirm the state and the next action.** Tie each result to its revision
+   and its environment. A local test, a merged PR, and a live check answer
+   different questions. Pick the first unfinished action that matches the
+   user's request and available access. For Railway and Supabase work, confirm
+   the target and approval using the [migration runbook](./docs/DEPLOYMENT.md#database-changes).
+   If a shared step is blocked, say which mapping, access, asset or approval
+   is missing and continue with safe local checks where possible.
+4. **Save the continuation.** Update the issue, PR or existing feature guide
+   using the [handoff template](#leave-a-handoff). Record where the next person
+   can obtain the exact candidate and its prerequisites, plus the command or
+   manual steps for the next check. Keep live credentials and evidence in the
+   restricted record.
+
+### Choose a local working mode
+
+| What you have | Start with | What it lets you verify |
+| --- | --- | --- |
+| Source and Node.js, without provider accounts | [Install dependencies](#install-dependencies), then use unit tests or the [fixture browser suite](#choose-the-right-verification) | Logic and isolated UI with synthetic dependencies; no real login or database journey |
+| Docker and Node.js, without provider accounts | Follow the [real Next.js harness setup](./docs/testing/REAL_NEXT_E2E_HARNESS.md#local-execution) | Built app, disposable PostgreSQL and synthetic accounts with local provider fakes |
+| Approved development Supabase/database access | Follow [Local Setup](#local-setup) | Interactive app on port 3000 with disposable accounts; optional features need their own development provider configuration |
+
+The harness is the route to use when you need an assembled app but have no live
+credentials. Its setup recreates its disposable database: follow that guide in
+a separate terminal or worktree, and keep its environment separate from normal
+development. Credentials and live access come from the maintainer through the
+approved private channel; never infer the database environment from a filename
+such as `.env` or `.env.staging.local`.
+
+Here, a **branch** is a separate line of code changes; a **PR** (pull request)
+asks someone to review and merge one. **Staging** is the protected rehearsal
+site, **CI** is the automated check run on a PR, and a database **migration**
+changes database structure. None of these words means a feature is live.
+
+## Where to pick up
+
+Repository guidance and the referenced PR merge states were checked on
+**11 December 2026**. GitHub `main` was `e39bed7` and `staging` was `2c79cc1`.
+This is a dated handoff, not a live task board or a fresh deployment check.
+The manual acceptance items below remain open in this documentation; consult
+the restricted tracker before repeating checks that another maintainer may
+have completed. Record live results and approvals there; keep credentials in
+the secret manager.
+
+1. **Resume with the physical-phone check when a device is available.** The
+   mobile sign-in and sign-out fixes landed on `staging` in PR #88. Get the
+   staging URL from the team deployment record and sign in through Cloudflare
+   Access with an approved account. Once the phone check
+   passes, prepare a separate release branch from `origin/main` containing
+   the mobile fixes only. Run CI and verify that scoped candidate in a protected
+   test environment before merging its PR to `main`. Do not promote all of
+   `staging` just to release this fix: it also contains the separately gated
+   guardian work below. [Phone steps](#deferred-staging-checks)
+2. **Finish the beta checks.** Verify real account emails, monitoring alerts,
+   keyboard navigation and the slow-connection experience on the release
+   candidate. Complete the isolated backup restore before inviting beta
+   users or releasing production database changes.
+   [Deferred staging checks](#deferred-staging-checks) ·
+   [Deferred production checks](#deferred-production-checks) ·
+   [Beta readiness checklist](./docs/BETA_READINESS.md#required-before-inviting-beta-users)
+3. **Keep guardian withdrawal on staging until its release checks pass.**
+   PRs #82 and #83 let a guardian withdraw permission and choose whether to
+   reauthorise study or request deletion. The production release needs a
+   verified backup restore, the database migrations and approved company
+   operator access.
+   [Guardian authorisation workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md) ·
+   [Database release procedure](./docs/DEPLOYMENT.md#database-changes)
+4. **Continue testing and content work.** Use the testing roadmap to
+   choose the next coverage gap, or work on obtaining and verifying rights for
+   contractor material and genuine past papers. When the deferred privacy work
+   resumes, use the private tracker for the request workflow and secure export
+   delivery. Keep AI and WhatsApp unavailable to under-18s until the assessment
+   and approvals are complete.
+   [Compliance work queue](./docs/compliance/NEXT_IMPLEMENTATION_TODOS.md)
+
+**If you can only work locally:** run the disposable end-to-end harness and
+check **Materials → Practice Questions by Topic → answer a question →
+Progress** with the keyboard. Confirm focus stays visible, every step works
+without a mouse, and the answer is reflected in progress. Start from the
+existing student-journey test and add a regression case if you find a bug.
+Record this as local evidence and leave the physical-phone and live-provider
+checks open for a maintainer with access.
+[Harness setup](./docs/testing/REAL_NEXT_E2E_HARNESS.md) ·
+[Student journey test](./tests/e2e/student-journeys.spec.ts)
+
+**If you are working on AI:** `/chat` is saved general chat, not a grounded
+tutor. Start with the [AI continuation checkpoint](./docs/AI_CONTINUATION.md),
+including the [Nigerian read-aloud handoff](./docs/AI_CONTINUATION.md#nigerian-read-aloud-handoff)
+if you are picking up that feature. Then follow the
+[AI change process](./docs/AI_CHANGE_PROCESS.md). Grounded chat remains
+**DO_NOT_ENABLE**; do not flip its flag, reuse consumed holdouts, or treat a
+result from another branch as validation of this checkout. Case-level evidence
+and approvals stay in the restricted tracker.
+
+### Where to make a change
+
+Use this as an entry map, then follow the imports and API calls for the specific
+journey. A change to a shared component can affect every page that uses it.
+
+| Work area | Code to open first | Guide and verification starting point |
+| --- | --- | --- |
+| Page layout, navigation, icons and responsive UI | [Shared shell](./app/ClientLayoutWrapper.tsx), [components](./components), and the affected route under [app](./app) | [Frontend process](./docs/FRONTEND_CHANGE_PROCESS.md), [UI checklist](./docs/DMCTN_UI_TASTE_GATE.md), [colour guide](./docs/UI_COLOUR_GUIDE.md) |
+| Materials, practice, dashboard and progress | [Materials](./app/materials), [dashboard](./app/dashboard), [progress UI](./app/progress/ProgressClient.tsx), [progress calculations](./lib/progress/report.ts) | [Website walkthrough](./docs/WEBSITE_GUIDE.md), [student journey tests](./tests/e2e/student-journeys.spec.ts) |
+| Saved chat, titles, rendering and response reports | [Chat UI](./app/chat/ChatClient.tsx), [chat service](./lib/ai/chats/chat-service.ts), [Markdown renderer](./components/ChatMarkdown.tsx), [report service](./lib/ai/chat-report-service.ts) | [AI continuation](./docs/AI_CONTINUATION.md), [report workflow](./docs/CHAT_RESPONSE_REPORTS.md), [chat browser tests](./tests/browser/chat-report-loading.spec.ts) |
+| Mock exams, marking, reviews and notifications | [Exam UI](./app/exams), [exam API](./app/api/v1/mock-exams), [review service](./lib/marking-review.ts), [notifications](./lib/notifications.ts) | [AI experience guide](./AI_FEATURES_GUIDE.md), [review operations](./docs/MARKING_REVIEW_OPERATIONS.md), [student journey tests](./tests/e2e/student-journeys.spec.ts) |
+| Sign-in, guardian decisions and account lifecycle | [Login](./app/login), [profile](./app/profile), [account lifecycle](./lib/account-lifecycle.ts), [guardian follow-up](./lib/guardian-withdrawal-follow-up.ts) | [Guardian workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md), [account lifecycle tests](./tests/e2e/account-lifecycle.spec.ts), [email contract tests](./tests/e2e/provider-email.spec.ts) |
+| APIs, database changes and test infrastructure | [API reference](./app/api/v1/README.md), [Prisma schema](./prisma/schema.prisma), [migrations](./prisma/migrations), [CI workflow](./.github/workflows/ci.yml) | [Testing programme](./docs/testing/README.md), [database verification](./docs/testing/DATABASE_MIGRATIONS_ROLES_RLS.md), [deployment process](./docs/DEPLOYMENT.md) |
+
+The source and tests explain what this checkout implements. The feature guides
+explain intended behaviour, while GitHub and the restricted release record
+establish review and deployment status. Older bug histories and roadmap entries
+are dated evidence; check their revision before treating an item as missing or
+finished. If those records disagree, record the uncertainty and verify the
+affected boundary rather than declaring the feature complete.
+
+### Operate and support the site
+
+Start with the guide for the task. Ask a maintainer for access to the matching
+restricted record when you need live environment details, approval, or a named
+owner. Confirm the target environment before using provider access.
+
+| Task | Where to start |
+| --- | --- |
+| Release to staging or production, or roll back a release | [Promotion procedure](./docs/DEPLOYMENT.md#continuous-integration-and-promotion) and [rollback conditions](./docs/DEPLOYMENT_SECURITY_CHANGE_PROCESS.md#stop-and-rollback-conditions) |
+| Apply a migration or plan a database recovery | [Database release procedure](./docs/DEPLOYMENT.md#database-changes), [isolated migration checks](./docs/testing/DATABASE_MIGRATIONS_ROLES_RLS.md) and [restore acceptance](#deferred-production-checks) |
+| Change a secret, domain, provider, or email configuration | [Secret rotation process](./docs/DEPLOYMENT_SECURITY_CHANGE_PROCESS.md#secret-creation-or-rotation) and [provider change process](./docs/DEPLOYMENT_SECURITY_CHANGE_PROCESS.md#provider-dns-domain-or-transactional-email) |
+| Triage a failed scheduled job, alert, or monthly report | [Railway monitoring and incident response](./docs/RAILWAY_SECURITY_OPERATIONS.md#monitoring-and-incident-response) and [security reporting guide](./docs/RAILWAY_SECURITY_OPERATIONS.md#security-operations-reporting) |
+| Handle a privacy request, suspected breach, or vulnerability report | [Privacy request procedure](./docs/compliance/DATA_SUBJECT_RIGHTS_REQUEST_PROCEDURE.md), [breach response plan](./docs/compliance/PERSONAL_DATA_BREACH_RESPONSE_PLAN.md) and [vulnerability reporting](./SECURITY.md#report-a-vulnerability) |
+| Add exam material or prepare for beta | [Content rights register](./docs/compliance/LEARNING_CONTENT_RIGHTS_REGISTER.md) and [beta readiness checklist](./docs/BETA_READINESS.md) |
+
+### Leave a handoff
+
+Update the affected guide and bug history when behaviour changes. For a code
+fix, add focused regression coverage where it verifies a meaningful failure.
+For documentation-only work, validate links, commands and status claims; do
+not claim an application test run that did not happen. Use this template in
+the task handoff so the next contributor does not need the chat history:
+
+```text
+Task and expected result:
+Branch / PR / tested commit (include any uncommitted changes):
+Files or artifacts the next checkout needs and where to obtain them:
+Implemented changes and relevant files:
+Checks run, environment and results:
+Checks not run, and why:
+Release state: local / PR / merged to staging / verified on staging / production
+For an environment change, approved target and private configuration reference:
+Next concrete action and how to verify it:
+Dependencies, owner or access needed:
+Documentation updated:
+```
+
+Keep live test identities, logs, private findings and evidence links in the
+restricted tracker. For a blocked step, identify the missing input and continue
+independent work where possible. Deployment, security, AI and personal-data
+changes retain the review gates in their linked process guides.
 
 ## Frontend documentation
 
@@ -23,9 +259,9 @@ The [UI colour guide](docs/UI_COLOUR_GUIDE.md) lists colour names, hex values,
 predominant locations and purposes, including theme tokens and SVG palettes.
 
 These describe code, not deployment or accessibility certification.
-Notifications still await staging migration and live checks. Temporary icon
-audits/design-preview routes are not product features; the approved icon rollout
-is not an open replacement programme. Public examples and screenshots must use
+Verify the notifications migration and learner inbox behaviour in the target
+environment when touching that feature. Temporary icon audits and design
+previews are internal. Public examples and screenshots must use
 synthetic data and omit recovery URLs, credentials and operational evidence.
 
 ## Stack
@@ -85,7 +321,7 @@ Deployment requirements:
 
 - AI Study Buddy Tutor/chat safeguards: message-specific reporting and support review are implemented in source ([release prerequisites](docs/CHAT_RESPONSE_REPORTS.md)). Misuse detection and decisions about repeated unresolved misuse remain separate work.
 - AI Study Buddy Tutor/chat relevance: stop the AI from answering unrelated questions and keep responses focused on supported study/tutoring use cases.
-- AI Study Buddy Tutor/chat UI: the ChatGPT-inspired conversation workspace is implemented locally, with a collapsible history, mobile drawer, growing composer and long-thread browser coverage. Staging review and physical mobile-keyboard checks remain; see [the chat UI guide](docs/WEBSITE_GUIDE.md#chat).
+- AI Study Buddy Tutor/chat UI: the conversation workspace is in `main`, with a collapsible history, mobile drawer, growing composer and long-thread browser coverage. Exercise the chat composer on a real phone and on a slow connection when checking a release candidate. [Chat UI guide](docs/WEBSITE_GUIDE.md#chat)
 - AI Study Buddy Tutor visual identity: change/update the AI Study Buddy Tutor image.
 - AI activity: verify counters across persistent chats and legacy threads before reporting an unresolved counting bug.
 - Progress follow-up: validate the implemented separate metrics, daily trends, filters, mobile carousels and compact mock results against learner feedback.
@@ -125,6 +361,14 @@ automated suite uses simulated email, so the live delivery checks remain open.
   off. Confirm the learner can study and AI access remains restricted.
 - [ ] Request permanent deletion, follow the confirmation email, check that
   the pending-deletion email arrives, then sign in and cancel the request.
+- [ ] Verify that staging alerts for a simulated scheduled-job failure and
+  authentication rate limiting reach the designated company inbox.
+- [ ] On a physical phone, open **Log In** from the staging homepage, submit
+  with the phone keyboard, then sign out from **Profile**. Confirm the
+  dashboard requires sign-in before promoting the mobile fixes.
+- [ ] On the beta release candidate, use a desktop keyboard to navigate through
+  sign-in and a study session. Repeat on a slow connection and confirm that
+  loading, failure and retry states let the learner continue.
 
 See the [protected staging smoke checklist](./docs/testing/REAL_NEXT_E2E_HARNESS.md#protected-staging-smoke).
 
@@ -388,6 +632,12 @@ See [`app/api/v1/README.md`](app/api/v1/README.md) for the route-level reference
 
 The schema is defined in [`prisma/schema.prisma`](prisma/schema.prisma).
 
+For any migration, first match the Railway environment to the correct
+Supabase project. Use the migration runner's credentials and check the pending
+set before applying. The runbook shows where to find each environment's
+configuration, how to load an explicit staging env file, and what to verify
+after release. [Database migration runbook](./docs/DEPLOYMENT.md#database-changes)
+
 Key models:
 
 - `User`, `UserProfile`
@@ -487,9 +737,14 @@ Implemented behind `AI_GROUNDED_CHAT_ENABLED=false` by default:
 
 Stage 4 still does not add HINT, SOLVE, MARK, public web search, external browsing, unrestricted fallback, or official WAEC marking claims.
 
-Current status: **DO_NOT_ENABLE**. Earlier synthetic holdouts, including v8, are consumed and cannot be reused as fresh acceptance evidence. Stage 4.1's capability pipeline is under separate evaluation; it is not wired into ordinary `/chat` requests. The database-backed evaluation campaign remains incomplete. Passing disclosed tests or a schema inspection does not authorize enablement.
+Current status: **DO_NOT_ENABLE**. Earlier synthetic holdouts, including v8,
+are consumed and cannot be reused as fresh acceptance evidence. Stage 4.1's
+capability pipeline is under separate evaluation; it is not wired into ordinary
+`/chat` requests. Historical database-backed work has not produced an accepted
+passing gate, and a later isolated diagnostic remains inconclusive. Passing
+disclosed tests or a schema inspection does not authorize enablement.
 
-Keep `AI_GROUNDED_CHAT_ENABLED=false` and `AI_GROUNDING_PIPELINE=legacy` in deployed environments. Do not describe general-chat answers as citation-backed or based on approved Study Buddy resources. Grounded launch requires a separately approved evaluation, human answer review, security review, and deployment decision. See [`docs/GROUNDED_CHAT_STAGE_4.md`](docs/GROUNDED_CHAT_STAGE_4.md) for the architecture and current gate; do not run consumed holdout splits again.
+Keep `AI_GROUNDED_CHAT_ENABLED=false` and `AI_GROUNDING_PIPELINE=legacy` in deployed environments. Do not describe general-chat answers as citation-backed or based on approved Study Buddy resources. Grounded launch requires a separately approved evaluation, human answer review, security review, and deployment decision. See the [AI continuation checkpoint](docs/AI_CONTINUATION.md) for the current public-safe handoff and [`docs/GROUNDED_CHAT_STAGE_4.md`](docs/GROUNDED_CHAT_STAGE_4.md) for the architecture; do not run consumed holdout splits again.
 
 ## Database And Query Optimizations
 
@@ -552,26 +807,50 @@ remain outstanding; these local results are not site-wide certification.
 
 ## Local Setup
 
-Use local or disposable development services. Do not point seed commands,
-experiments, or ordinary local development at the production database.
+### Install dependencies
 
-Install dependencies:
-
-```bash
-npm install
-```
-
-Run the app:
+With NVM installed, use the Node.js version pinned in `.nvmrc` and install the
+locked dependencies. `npm ci` generates the Prisma client on install.
 
 ```bash
-npm run dev
+nvm install
+nvm use
+npm ci
 ```
 
-Apply migrations:
+### Connect a development database and sign-in provider
+
+Copy [`.env.example`](./.env.example) to `.env` if you do not already have one.
+Use a disposable PostgreSQL database with pgvector and a development Supabase
+project. Set these values before trying to sign in.
+
+| Setting | Development value |
+| --- | --- |
+| `DATABASE_URL`, `DIRECT_URL` | The development runtime and migration connections for the same database |
+| `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL` | The development Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_PUBLISHABLE_KEY` | The publishable key for that project |
+| `APP_ORIGIN` | The browser origin you use for the local app, usually `http://localhost:3000` |
+
+Keep `.env` out of source control. Configure server-only credentials and any
+optional provider keys only for the development features you need. Use the
+[isolated harness](./docs/testing/REAL_NEXT_E2E_HARNESS.md#local-execution) if
+you lack a development project or need synthetic email delivery.
+
+Confirm both the database URL in your shell and any existing env files point
+to the intended disposable development database before running Prisma or
+seeding. Next.js and the Prisma CLI load env files differently. For a shared
+environment, use the [database migration runbook](./docs/DEPLOYMENT.md#database-changes).
+Apply the migrations and start the app only after confirming the local target.
 
 ```bash
 npx prisma migrate deploy
+npm run dev
 ```
+
+Open `http://localhost:3000` or the URL printed by Next.js and try **Log In**
+or **Sign Up** with a disposable account. For an isolated walkthrough with
+synthetic accounts and simulated email delivery, use the
+[end-to-end test harness](./docs/testing/REAL_NEXT_E2E_HARNESS.md).
 
 Generate Prisma client if the schema has changed:
 
@@ -584,11 +863,51 @@ routes load the updated generated code. The development client cache also checks
 the generated schema before reusing a connection. An applied migration alone
 does not refresh an already-running application's Prisma client.
 
-Seed the database:
+Seed only your disposable development database:
 
 ```bash
 npx prisma db seed
 ```
+
+## Choose the right verification
+
+Use the pinned Node.js version and locked dependencies from [Local Setup](#local-setup).
+Start with the smallest check that reproduces the affected behaviour, then run
+the applicable wider checks. The [testing programme](./docs/testing/README.md)
+defines the evidence required for each layer.
+
+| Change or question | Starting command or procedure | What a pass establishes |
+| --- | --- | --- |
+| Documentation only | `git diff --check`; check changed relative links, headings, script names and dated claims against their sources | The edited documentation is consistent; no application behaviour was exercised |
+| Logic, service, component or route handler | `npm test -- path/to/file.test.ts` using the affected existing test file; `npm test` for the full suite | The cases covered by those tests; many replace Auth, Prisma or providers |
+| Operational scripts | `npm run test:scripts` | Script tests, with the dependencies described in each test |
+| Interactive UI, focus, responsive layout or dialogs | `npm run test:browser` | Real components in Chromium/WebKit fixture browsers, with synthetic requests; it does not start Next.js |
+| Cookies, routing, persistence or a whole student journey | Follow the [harness setup](./docs/testing/REAL_NEXT_E2E_HARNESS.md#local-execution), then `npm run test:e2e -- student-journeys.spec.ts` or the relevant spec | The built Next.js app and disposable database work together; external providers are faked |
+| Migrations, grants or database isolation | Follow the [database gate setup](./docs/testing/DATABASE_MIGRATIONS_ROLES_RLS.md) | Actual disposable database checks, with the roles and limitations stated in that guide |
+| Email delivery, physical-device behaviour or a release | [Deferred staging checks](#deferred-staging-checks) and the [promotion procedure](./docs/DEPLOYMENT.md#continuous-integration-and-promotion) | Evidence for the exact deployed candidate and tested provider/device |
+
+For the fixture browser suite, install its browsers once with
+`npx --no-install playwright install chromium webkit`. It starts its own server
+on port 3105; the real Next.js E2E harness uses port 3200. Neither uses the
+ordinary development server on port 3000. Stop your own conflicting test server
+or coordinate with its owner before rerunning a suite.
+
+For application changes, the common static/build checks are:
+
+```bash
+npm run verify:node-runtime
+npm run lint
+npx --no-install next typegen
+npx --no-install tsc --noEmit --pretty false
+npm run build
+git diff --check
+```
+
+Generate the Next.js route types before TypeScript on a fresh checkout. Run
+builds with the intended development or isolated test configuration. The
+[CI workflow](./.github/workflows/ci.yml) additionally enforces dependency,
+test-policy, coverage, browser and database-backed journey checks. Report
+exactly what ran; an isolated test pass does not close live acceptance.
 
 ## Dependency Notes
 
@@ -624,7 +943,7 @@ addresses, alert routing, and access lists in the restricted operations record.
 
 The app expects environment variables for:
 
-- Supabase URL and anon key
+- Supabase URL and publishable key (a valid legacy anon key is supported where configured)
 - database connection strings
 - OpenAI API key
 - Stage 1 AI chat config:
@@ -675,6 +994,7 @@ README, screenshot, or commit.
 - [`docs/QUY_TRINH_CURSOR.md`](./docs/QUY_TRINH_CURSOR.md): scoped frontend contributor workflow and prompt template
 - [`docs/PERFORMANCE_AND_LOW_DATA_RULEBOOK.md`](./docs/PERFORMANCE_AND_LOW_DATA_RULEBOOK.md): mandatory performance, bandwidth, low-data, and resilience rules for future LLM/code changes
 - [`docs/AI_CHAT_STAGE_1_MIGRATION.md`](./docs/AI_CHAT_STAGE_1_MIGRATION.md): persistent chat migration, lifecycle, retry, and rollback notes
+- [`docs/AI_CONTINUATION.md`](./docs/AI_CONTINUATION.md): current public-safe AI checkpoint, next decision, and safe resume steps
 - [`docs/AI_BUG_AND_FIX_HISTORY.md`](./docs/AI_BUG_AND_FIX_HISTORY.md): public-safe AI issue history, fixes and open validation gaps
 - [`docs/AI_CHANGE_PROCESS.md`](./docs/AI_CHANGE_PROCESS.md): required process for changing AI behavior, providers, resources, evaluation or release claims
 - [`docs/RESOURCE_INGESTION_STAGE_2.md`](./docs/RESOURCE_INGESTION_STAGE_2.md): resource ingestion, extraction, approval, and migration notes

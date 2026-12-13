@@ -1,6 +1,7 @@
 # Testing baseline and roadmap
 
-Last reviewed: 24 November 2026
+Last reviewed: 24 November 2026. AI evaluation checkpoint updated:
+11 December 2026.
 
 Source revision reviewed: `45fbb9d60279c0265dcaea1eb73de23fd376041b`
 
@@ -74,7 +75,7 @@ only a triage signal.
 | Reliability/resilience | Timeouts/retries have unit coverage in places | Add fault injection for provider/database/network failure, duplicate jobs/webhooks, restart behavior and graceful recovery |
 | Security SAST/DAST | Dependency, secret and anonymous ZAP baseline present | Evaluate CodeQL or equivalent SAST; add authenticated, authorised staging DAST and manual business-logic testing under rules of engagement |
 | Fuzz/property/mutation | Not systematic | Add schema/body/parser/property tests to security-critical pure functions; trial mutation testing on a bounded module before wider use |
-| AI/RAG evaluation | Extensive deterministic fixtures, adversarial cases, versioned/consumed holdouts and disabled grounding gates | Add fresh governed benchmarks, approved real-provider runs, human educational review, cost/latency/drift gates and Nigerian-context relevance scoring |
+| AI/RAG evaluation | Extensive deterministic fixtures and historical failed/consumed acceptance work; grounding remains disabled | Start from the [AI continuation checkpoint](../AI_CONTINUATION.md) and restricted record. Resolve the open policy/validation gate before planning another fresh benchmark or provider run |
 | Academic/content quality | Seed and content logic tests exist | Add duplicate/provenance/licence/syllabus/answer/rubric validation and qualified teacher sampling before publishing real learning material |
 | Privacy/compliance | Policies and lifecycle controls exist; selected automated tests present | Prove guardian/withdrawal, DSAR/export, retention, deletion propagation, log redaction and backup behavior in controlled end-to-end checks |
 | Operations/observability/DR | Health, cron scripts, monitoring guidance and manual evidence process exists | Test alert delivery, missed-job detection, rollback, backup restoration, recovery objectives and deletion non-resurrection |
@@ -228,6 +229,10 @@ scope and never target production.
 
 #### 10. `test/ai-rag-quality-safety-cost`
 
+- Check the [AI continuation checkpoint](../AI_CONTINUATION.md) first. This
+  roadmap is not approval to rerun a consumed split, start a provider job, or
+  enable grounded chat; candidate identity and the current decision live in
+  the restricted record.
 - Preserve consumed-holdout rules and create fresh versioned evaluation sets.
 - Score retrieval coverage/quality, answerability, faithfulness, citation
   validity, conflicting evidence, prompt injection and refusal behavior.
