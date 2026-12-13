@@ -5,7 +5,16 @@ Last reviewed: 24 November 2026. AI evaluation checkpoint updated:
 
 Source revision reviewed: `45fbb9d60279c0265dcaea1eb73de23fd376041b`
 
-## Executive finding
+## Current test lanes and historical baseline
+
+Full CI, the built-app E2E harness and the disposable database migration and
+role gate are now implemented. Read [the testing programme](README.md) for
+current commands and [the CI baseline](CI_BASELINE.md#what-the-gate-covers) for
+the job breakdown. The counts and gaps below describe the original November
+scan. Use the dated workstream notes and current workflow for changes since
+that revision.
+
+### Original finding at the baseline revision
 
 Study Buddy has a substantial deterministic test suite, especially around AI
 grounding, security helpers, chat behavior, authentication handlers and
