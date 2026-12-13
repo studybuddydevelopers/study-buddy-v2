@@ -138,12 +138,11 @@ approved immutable revision, run narrow production smoke checks, and monitor
 the affected signals. Do not broaden permissions or disable controls to make a
 release pass.
 
-Protected-branch requirements are release controls, not optional friction. A
-passing author-owned change still requires the configured independent review.
-Do not use administrator bypass to avoid that review. Promote the reviewed
-revision to staging, verify the deployed staging application and affected
-services, then rerun the complete checks against the production pull request
-before merging to the default branch.
+Follow the current protected-branch requirements shown on the GitHub pull
+request and record the additional review for security-sensitive changes. Promote
+the reviewed revision to staging, verify the deployed staging application and
+affected services, then rerun the complete checks against the production pull
+request before merging to the default branch.
 
 ### 6. Close the change
 
