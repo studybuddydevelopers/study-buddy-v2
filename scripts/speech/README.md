@@ -24,6 +24,17 @@ generation time, peak memory, and model provenance privately.
 
 ## Local verification
 
+On 13 December 2026, revision `1bd131a` passed the speech E2E spec in
+Next.js development mode on the original Mac. It used the local voice runtime,
+a newly created disposable Docker PostgreSQL database with all migrations,
+and synthetic local authentication. Both voices produced WAV audio, browser
+and server cache reuse passed, and the Idera preference persisted after a
+refresh. This did not test a shared development, staging or production
+environment, and does not replace human listening review. The temporary
+Playwright configuration used the standard E2E harness with its app command
+changed to `npm run dev`; obtain the runtime as described above and follow
+the isolated harness before repeating the check.
+
 Use the fixture browser case for playback controls and preference handling
 with simulated audio.
 
