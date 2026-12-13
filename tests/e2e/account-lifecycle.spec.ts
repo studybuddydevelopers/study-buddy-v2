@@ -150,6 +150,41 @@ test("sign-up checks age, verifies email once and signs out across tabs", async 
   expect(await getUserId(page)).toBe(userId);
 });
 
+test("a mobile learner can reach login, submit with Enter and sign out from Profile", async ({ browser }) => {
+  const mobile = await browser.newContext({
+    baseURL: APP_ORIGIN, viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true,
+  });
+  try {
+    const page = await mobile.newPage();
+    await page.goto("/");
+    await page.getByRole("banner").getByRole("link", { name: "Log In", exact: true }).tap();
+    await expect(page).toHaveURL(/\/login$/);
+
+    const email = page.getByLabel(/Email or Phone Number/);
+    const password = page.getByLabel(/^Password/);
+    await email.fill("invalid");
+    await password.fill(fixtureUsers.learner.password);
+    await password.press("Enter");
+    await expect(page.getByText("Enter a valid email or phone number")).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await email.fill(fixtureUsers.learner.email);
+    await password.press("Enter");
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    await page.getByRole("navigation", { name: "Primary mobile navigation" })
+      .getByRole("link", { name: "Profile", exact: true }).tap();
+    await expect(page).toHaveURL(/\/profile$/);
+    await page.getByRole("main").getByRole("button", { name: "Log Out", exact: true }).tap();
+    await expect(page).toHaveURL(/\/login$/);
+    expect((await page.request.get("/api/v1/me")).status()).toBe(401);
+    await page.goto("/dashboard");
+    await expect(page).toHaveURL(/\/unauthorized$/);
+  } finally {
+    await mobile.close();
+  }
+});
+
 for (const approval of [true, false]) {
   test(`a guardian can ${approval ? "approve learning without AI" : "deny the account"}`, async ({ page, browser, request }) => {
     const variant = approval ? "approval" : "denial";

@@ -46,6 +46,7 @@ cleanup; a source regression test guards ownership. This is not site-wide certif
 
 - [NavBar](../components/NavBar.tsx) shows desktop product links at **1110px and wider**.
 - Below 1110px, authenticated learners use the six-tab [BottomNav](../components/BottomNav.tsx): Home, Materials, Exams, Progress, Chat and Profile. Do not restore the legacy mobile menu.
+- The mobile homepage offers a direct **Log In** link. Signed-in learners can use **Log Out** in Profile on mobile or in the header on desktop.
 - The approved profile SVG remains in both navigation variants. Settings is reached through Profile, not an extra bottom-nav tab.
 - [NotificationBell](../components/NotificationBell.tsx) preserves the existing bell and opens the inbox on mobile and desktop. Unknown counts must not be presented as zero.
 - The mobile bar includes the device safe area; the shell reserves footer clearance.
@@ -144,6 +145,8 @@ guaranteed grades or licensed content solely because a route or illustration exi
 Login/signup use inline errors, not browser `alert()` popups. Account journeys
 include email verification, age/guardian decisions, password reset, security
 alert/recovery, deletion confirmation, deactivation and deletion-pending views.
+The login form submits through the same validation when the learner presses
+Enter or activates the **Log In** button.
 Provide distinct checking, incomplete-link, working, success and failure states.
 Never include a real recovery URL or token in screenshots or public examples.
 
