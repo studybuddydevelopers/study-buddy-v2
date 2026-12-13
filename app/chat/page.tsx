@@ -3,6 +3,8 @@
 import { createPageMetadata } from "@/lib/site-metadata";
 import ChatClient from "./ChatClient";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = createPageMetadata({
   title: "AI Study Chat",
   description:
@@ -11,5 +13,7 @@ export const metadata = createPageMetadata({
 });
 
 export default function ChatPage() {
-  return <ChatClient />;
+  return (
+    <ChatClient speechEnabled={process.env.STUDY_BUDDY_CHAT_SPEECH_ENABLED === "true"} />
+  );
 }
