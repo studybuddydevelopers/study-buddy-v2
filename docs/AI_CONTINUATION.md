@@ -24,12 +24,11 @@ resource-grounded or citation-backed.
 
 ## Nigerian read-aloud handoff
 
-Checked on 12 December 2026. The read-aloud work is a local prototype in a
-working tree with uncommitted source, tests and migration files. A contributor
-starting from GitHub needs a reviewed feature snapshot before they can reproduce
-it. On the feature checkout, open `scripts/speech/README.md` for setup and test
-commands. Review and publish that snapshot separately from unrelated docs work
-when authorised. Keep the local model cache and generated audio outside Git.
+Checked on 13 December 2026. GitHub branch `feature/nigerian-chat-voices`
+at `33be701` contains the source, tests and migration. It is a candidate for
+review and protected staging. Open `scripts/speech/README.md` on that feature
+branch for setup and test commands. Keep the local model cache and generated
+audio outside Git.
 
 The supplied handover reports a passing run against disposable PostgreSQL and
 the Mac's local speech runtime. That run generated WAVs for **Jude** and
@@ -41,8 +40,8 @@ database's current status before an apply. Human listening review is open.
 The selected scope is general Nigerian English with two voices. Community
 accent experiments remain deferred.
 
-On 13 December, `.gitignore` was updated to keep the entire local
-`output/nigerian-voices/` collection out of Git. It still exists on the
+The voice branch's `.gitignore` keeps the local `output/nigerian-voices/`
+collection out of Git. It still exists on the
 original Mac, but will not travel with the source: it contains the runtime,
 models, environments, samples and prototype materials. Obtain the assets
 through the task owner and consult the setup notes; ignoring them does not
