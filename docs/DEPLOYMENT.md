@@ -24,6 +24,26 @@ development, staging, and production.
 The current hosting provider is Railway, but these boundaries apply on any
 platform.
 
+### Set up a Railway environment
+
+1. Start from the approved environment and provider mapping. Select the GitHub
+   source branch for the Railway web service and the separate Supabase project
+   for that environment. Keep staging access restricted before using it for
+   any test. [Provider ownership and configuration](MAINTAINER_REFERENCE.md#environment-and-provider-ownership)
+2. Use [`railpack.json`](../railpack.json) for the checked-in system package
+   settings. Confirm Node, the build and start commands, the listener port and
+   the variables on the intended Railway service. The framework build generates
+   the Prisma client. Run the database procedure separately from the web build.
+3. Set the canonical HTTPS origin and match the project's Supabase Auth Site
+   URL, allowed redirects, email templates and CAPTCHA settings. Rebuild after
+   changing browser-exposed `NEXT_PUBLIC_*` settings. [Email and callback configuration](../README.md#email-delivery-notes)
+4. Use `GET /api/health` as the process health check. HTTP 200 confirms that the
+   process responds. Verify login and the affected database read/write flow
+   separately on the deployed revision. [Staging smoke tests](testing/REAL_NEXT_E2E_HARNESS.md#protected-staging-smoke)
+5. Configure any approved jobs, scanning services and external providers in
+   their own service scopes. Record the web revision, migration result, provider
+   delivery checks and rollback target privately before considering promotion.
+
 ## Build and start
 
 Install the locked dependencies and build the production application:
@@ -57,14 +77,15 @@ file or inject secrets into the client bundle.
 The protected pull-request workflow installs locked dependencies, audits the
 resolved dependency graph, lints, generates framework route types, type-checks,
 runs the application and operational-script suites, and builds the production
-application. Secret scanning remains a separate required check. Tests that use
+application. Secret scanning runs in a separate workflow. Tests that use
 a non-Node command must declare and install that command in CI rather than rely
 on a maintainer workstation or a mutable runner image.
 
 Changes move through protected branches in this order:
 
 1. Run the complete pull-request checks for the staging candidate.
-2. Obtain the required review from a collaborator other than the author.
+2. Satisfy the review and status-check requirements shown on the GitHub PR.
+   Obtain any separate approval required for the change and record it privately.
 3. Merge the exact passing revision into staging and wait for deployment.
 4. Exercise the affected staging journeys and record evidence privately.
 5. Rerun the complete checks on the staging-to-production pull request.
@@ -253,6 +274,18 @@ Each service receives only the variables needed for its job and has no public
 domain. The private operations record contains the schedule, destination,
 authentication value, timeout, retry policy, failure alert, and last successful
 test.
+
+| Job | Start command and configuration boundary |
+| --- | --- |
+| Account lifecycle | `npm run cron:account-lifecycle`. The scheduler calls the web service using the matching `ACCOUNT_DELETION_CRON_SECRET`. For a Railway private origin, set `ACCOUNT_LIFECYCLE_CRON_ORIGIN` to the approved same-environment private HTTP origin and include the web service's listener port. `APP_ORIGIN` remains the public browser origin. |
+| Monthly security report | `npm run cron:security-operations-report`. Give the runner the reporting database connection, Resend configuration and recipients. Add the organisation cost key and project filter only when authorised for the report. [Reporting and evidence](RAILWAY_SECURITY_OPERATIONS.md#security-operations-reporting) |
+| Recommendations callback | The separate server callback uses `RECOMMENDATIONS_CRON_SECRET`. Check the private deployment record for whether this job is configured and for its approved scheduler. |
+
+For a failed lifecycle invocation, confirm the Railway environment, private
+service destination and listener port before retrying. Verify the matching web
+deployment responds, then check the job's success event and the expected staged
+outcome on synthetic data. Keep the job authentication isolated and the live
+network address private.
 
 Do not document those live values in GitHub. A successful process exit is not
 enough: verify the intended database or email outcome and record privacy-safe
