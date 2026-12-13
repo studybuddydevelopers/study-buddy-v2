@@ -12,6 +12,12 @@ type Context = { params: Promise<{ chatId: string; messageId: string }> };
 export async function POST(request: Request, context: Context) {
   const auth = await requireAiUser();
   if ("errorResponse" in auth) return auth.errorResponse;
+  if (process.env.STUDY_BUDDY_CHAT_SPEECH_ENABLED !== "true") {
+    return NextResponse.json(
+      { error: "Read-aloud is unavailable." },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   const { chatId, messageId } = await context.params;
   const parsed = await parseJsonObjectRequest(request, 1024);
   if (!parsed.ok) return parsed.response;
