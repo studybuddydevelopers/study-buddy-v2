@@ -14,7 +14,8 @@ Start with the [README](./README.md#start-here). When inheriting unfinished
 work, follow the [resume checklist](./README.md#resume-an-unfinished-task)
 before editing. Verify the candidate branch, commit and any uncommitted files
 against the handoff. Confirm which checks ran on that candidate and identify
-the first unfinished action.
+the first unfinished action. Use the [maintainer reference](./docs/MAINTAINER_REFERENCE.md)
+to find the command, owner or release checkpoint.
 
 For Railway or database work, use the
 [migration and environment runbook](./docs/DEPLOYMENT.md#database-changes).

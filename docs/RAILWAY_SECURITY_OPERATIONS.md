@@ -137,6 +137,11 @@ monitoring failure, not proof that the month was uneventful. Backup restoration
 and provider-access review require controlled human verification; a cron job
 must not claim to have performed them automatically.
 
+Use the [recovery and access checklist](MAINTAINER_REFERENCE.md#recovery-and-access-reviews)
+for those human checks. The evidence recorder accepts the actual verification
+time and a private case reference once the check is complete. A report's
+delivery and its evidence statuses are separate items to verify.
+
 ## File-processing security
 
 The malware scanner is reachable only from authorised private services and has
