@@ -1,3 +1,4 @@
+import path from "node:path";
 import { defineConfig } from "@playwright/test";
 import fixtureUsers from "./tests/e2e/support/fixture-users.json";
 
@@ -58,6 +59,9 @@ export default defineConfig({
         OPENAI_API_KEY: "e2e-fake-openai",
         OPENAI_BASE_URL: "http://127.0.0.1:55431/openai/v1",
         AI_GROUNDED_CHAT_ENABLED: "false",
+        STUDY_BUDDY_CHAT_SPEECH_ENABLED: "true",
+        STUDY_BUDDY_VOICE_PYTHON: process.env.STUDY_BUDDY_VOICE_PYTHON
+          || path.resolve("tests/e2e/support/fixture-speech-generator.mjs"),
       },
       reuseExistingServer: false,
       timeout: 120_000,

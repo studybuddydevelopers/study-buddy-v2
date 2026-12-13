@@ -200,6 +200,7 @@ function buildContentSecurityPolicy(nonce: string) {
     // blocks. Remove this after those attributes have moved to CSS classes.
     "style-src-attr 'unsafe-inline'",
     `img-src ${imageSources.join(" ")}`,
+    "media-src 'self' blob:",
     "font-src 'self' data:",
     `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com https://*.hcaptcha.com${testAuthOrigin ? ` ${testAuthOrigin}` : ""}`,
     "frame-src https://challenges.cloudflare.com https://*.hcaptcha.com",

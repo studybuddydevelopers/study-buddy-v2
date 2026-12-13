@@ -9,12 +9,15 @@
 !.yarn/plugins
 !.yarn/releases
 !.yarn/versions
+# Local Python environments and bytecode used by the speech tooling.
+.venv/
+__pycache__/
+*.py[cod]
 
 # testing
 /coverage
-/output/playwright/
-/output/playwright-e2e/
-/output/test-results/
+# Generated reports, local voice assets, and other workspace outputs.
+/output/
 .playwright-mcp/
 .grounded-evaluation-reports/
 
@@ -27,6 +30,7 @@
 
 # misc
 .DS_Store
+.vscode/
 *.pem
 
 # debug

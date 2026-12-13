@@ -6,16 +6,19 @@ import { parseJsonObjectRequest } from "@/lib/security/request-body";
 const DEFAULT_SETTINGS = {
   cloudPracticeDraftsEnabled: false,
   lowDataModeEnabled: false,
+  chatVoice: "jude",
 };
 
 function serializeSettings(settings: {
   cloudPracticeDraftsEnabled: boolean;
   lowDataModeEnabled: boolean;
+  chatVoice: string;
   updatedAt?: Date | null;
 }) {
   return {
     cloudPracticeDraftsEnabled: settings.cloudPracticeDraftsEnabled,
     lowDataModeEnabled: settings.lowDataModeEnabled,
+    chatVoice: settings.chatVoice,
     updatedAt: settings.updatedAt?.toISOString() ?? null,
   };
 }
@@ -67,6 +70,13 @@ export async function PATCH(req: Request) {
       );
     }
     patch.lowDataModeEnabled = maybeSettings.lowDataModeEnabled;
+  }
+
+  if (maybeSettings.chatVoice !== undefined) {
+    if (maybeSettings.chatVoice !== "jude" && maybeSettings.chatVoice !== "idera") {
+      return NextResponse.json({ error: "Invalid chat voice" }, { status: 400 });
+    }
+    patch.chatVoice = maybeSettings.chatVoice;
   }
 
   if (Object.keys(patch).length === 0) {
