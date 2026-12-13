@@ -10,8 +10,8 @@ import { usePathname, useRouter } from "next/navigation";
 import StudyBuddyIcon, {
   type StudyBuddyIconName,
 } from "./StudyBuddyIcon";
-import { useAuthState } from "./AuthStateProvider";
 import NotificationBell from "./NotificationBell";
+import SignOutButton from "./SignOutButton";
 
 interface NavLink {
   label: string;
@@ -48,35 +48,14 @@ export default function NavBar({
 }: Readonly<NavBarProps>) {
   const pathname = usePathname();
   const router = useRouter();
-  const { setIsAuthenticated } = useAuthState();
   const [loadingLogin, setLoadingLogin] = useState(false);
   const [loadingSignup, setLoadingSignup] = useState(false);
-  const [loadingLogOut, setLoadingLogOut] = useState(false);
 
   const linkBase =
     "text-gray-700 hover:text-primary-500 font-medium transition-colors content-center";
 
   const linkActive =
     "text-primary-500 font-semibold bg-accent-100 px-3 py-1 rounded-lg";
-
-  const handleLogout = async () => {
-    setLoadingLogOut(true);
-    try {
-      const response = await fetch("/api/v1/logout", {
-        method: "POST",
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        setLoadingLogOut(false);
-        return;
-      }
-      setIsAuthenticated(false);
-      router.replace("/login");
-      router.refresh();
-    } catch {
-      setLoadingLogOut(false);
-    }
-  };
 
   const handleLogin = () => {
     setLoadingLogin(true);
@@ -134,6 +113,11 @@ export default function NavBar({
 
       <div className="flex shrink-0 items-center gap-3">
         {isAuthenticated && showNotifications && <NotificationBell />}
+        {!isAuthenticated && pathname === "/" && (
+          <Button href={signInLink ?? "/login"} size="sm" className="min-h-11 min-[1110px]:hidden">
+            Log In
+          </Button>
+        )}
         <div className="hidden min-[1110px]:flex items-center space-x-3">
           {!isAuthenticated && (
             <>
@@ -159,19 +143,7 @@ export default function NavBar({
             </>
           )}
 
-          {isAuthenticated && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                loading={loadingLogOut}
-                disabled={loadingLogOut}
-                onClick={handleLogout}
-              >
-                Log Out
-              </Button>
-            </>
-          )}
+          {isAuthenticated && <SignOutButton />}
         </div>
 
       </div>

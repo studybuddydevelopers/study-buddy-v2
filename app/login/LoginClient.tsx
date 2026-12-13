@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Heading2 from "@/components/Heading2";
 import TextField from "@/components/TextField";
@@ -46,7 +46,8 @@ export default function LoginClient() {
   const identifierError = touchedIdentifier ? getIdentifierError(identifier) : "";
   const passwordError = touchedPassword ? getPasswordError(password) : "";
 
-  const handleLogin = async () => {
+  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (loading) return;
 
     setTouchedIdentifier(true);
@@ -141,9 +142,11 @@ export default function LoginClient() {
           />
         </div>
 
-        <div className="flex flex-col gap-4">
+        <form className="flex flex-col gap-4" method="post" onSubmit={handleLogin}>
           <TextField
             label="Email or Phone Number"
+            name="identifier"
+            autoComplete="username"
             placeholder="Enter your email or phone number"
             value={identifier}
             onFocus={() => setTouchedIdentifier(true)}
@@ -158,6 +161,8 @@ export default function LoginClient() {
           <TextField
             label="Password"
             type="password"
+            name="password"
+            autoComplete="current-password"
             placeholder="Enter your password"
             value={password}
             onFocus={() => setTouchedPassword(true)}
@@ -187,12 +192,12 @@ export default function LoginClient() {
           <FormErrorMessage id="login-form-error" message={formError} />
 
           <Button
+            type="submit"
             variant="primary"
             size="lg"
             className="w-full rounded-xl mt-1"
             loading={loading}
             disabled={isLoginDisabled}
-            onClick={handleLogin}
           >
             Log In
           </Button>
@@ -206,7 +211,7 @@ export default function LoginClient() {
               Create an account
             </a>
           </p>
-        </div>
+        </form>
       </div>
     </div>
   );
