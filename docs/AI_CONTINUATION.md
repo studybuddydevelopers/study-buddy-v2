@@ -41,6 +41,13 @@ database's current status before an apply. Human listening review is open.
 The selected scope is general Nigerian English with two voices. Community
 accent experiments remain deferred.
 
+On 13 December, `.gitignore` was updated to keep the entire local
+`output/nigerian-voices/` collection out of Git. It still exists on the
+original Mac, but will not travel with the source: it contains the runtime,
+models, environments, samples and prototype materials. Obtain the assets
+through the task owner and consult the setup notes; ignoring them does not
+provision another machine.
+
 1. **Locate the feature candidate.** Match the source, migration and test files
    to the working-tree evidence or a reviewed commit. Ask the previous operator
    for the runtime artifact and its provenance if the local collection is
