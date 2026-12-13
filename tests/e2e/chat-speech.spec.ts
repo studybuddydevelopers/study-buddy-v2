@@ -1,10 +1,9 @@
 import { PrismaClient } from "@prisma/client";
 import { test, expect } from "@playwright/test";
-import { writeFile } from "node:fs/promises";
 import fixtureUsers from "./support/fixture-users.json";
 
 const origin = "http://127.0.0.1:3200";
-test("a signed-in learner hears both voices and reuses cached audio", async ({ page }) => {
+test("a signed-in learner hears both voices and reuses cached audio", async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   const database = new PrismaClient({ datasourceUrl: process.env.E2E_DATABASE_URL });
   await database.userSettings.update({ where: { userId: fixtureUsers.learner.id }, data: { chatVoice: "jude" } });
@@ -24,7 +23,7 @@ test("a signed-in learner hears both voices and reuses cached audio", async ({ p
     expect(firstResponse.headers()["content-type"]).toContain("audio/wav");
     const jude = await firstResponse.body();
     expect(jude.toString("ascii", 0, 4)).toBe("RIFF");
-    await writeFile("/private/tmp/study-buddy-e2e-jude.wav", jude);
+    await testInfo.attach("jude", { body: jude, contentType: "audio/wav" });
     const cached = await page.request.post(`/api/v1/ai/chats/${chat.id}/messages/${chat.messages[0].id}/speech`, { headers: { Origin: origin }, data: { voice: "jude" }, timeout: 10_000 });
     expect(cached.status()).toBe(200);
     expect(await cached.body()).toEqual(jude);
@@ -42,7 +41,8 @@ test("a signed-in learner hears both voices and reuses cached audio", async ({ p
     expect(secondResponse.status()).toBe(200);
     const idera = await secondResponse.body();
     expect(idera.toString("ascii", 0, 4)).toBe("RIFF");
-    await writeFile("/private/tmp/study-buddy-e2e-idera.wav", idera);
+    expect(idera.equals(jude)).toBe(false);
+    await testInfo.attach("idera", { body: idera, contentType: "audio/wav" });
     expect(count).toBe(2);
     await page.reload();
     await page.getByRole("button", { name: "Chat settings", exact: true }).click();
