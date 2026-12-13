@@ -26,9 +26,14 @@ The workflow checks:
    results; and
 8. the production application build.
 
-This remains a deterministic repository gate. It does not create PostgreSQL,
-start the real Next.js application for browser E2E, call providers, or prove a
-staging deployment. Those are separate roadmap workstreams.
+The checks above are the **Full CI** job. Two additional jobs run in the same
+[workflow](../../.github/workflows/ci.yml). **Real Next.js E2E** uses disposable
+PostgreSQL, builds and starts the app, and exercises browser journeys with
+synthetic provider services. **Database migrations, roles and RLS** applies the
+migration chain and checks privileges in a disposable database. See the
+[E2E harness](REAL_NEXT_E2E_HARNESS.md#ci-execution) and
+[database gate](DATABASE_MIGRATIONS_ROLES_RLS.md#ci-and-local-command).
+Protected staging acceptance has separate provider and human evidence.
 
 ## Coverage baseline
 
