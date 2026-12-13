@@ -2,11 +2,11 @@
 
 ## Resume this feature
 
-The feature branch contains the source and browser checks. The original model
-test used a disposable database and the Mac's installed runtime. Linux
-provisioning and shared-environment audio still need their own evidence. Keep
-the model files, generated audio, and local env files outside Git. See the
-[feature checkpoint](../../docs/AI_CONTINUATION.md#nigerian-read-aloud-handoff).
+PR #99 merged the read-aloud source and browser checks into protected staging
+on 13 December 2026. Local model tests used disposable PostgreSQL and the
+Mac's provisioned runtime. Linux provisioning and staging playback still need
+their own evidence. Keep model files, generated audio and local env files
+outside Git. [Feature checkpoint](../../docs/AI_CONTINUATION.md#nigerian-read-aloud-handoff)
 
 ## Runtime setup
 
@@ -60,9 +60,10 @@ export STUDY_BUDDY_VOICE_PYTHON="$STUDY_BUDDY_VOICE_DIR/.yarn-venv/bin/python"
 npm run test:e2e -- chat-speech.spec.ts
 ```
 
-The spec attaches each clip to the Playwright report. Use the real model's
-attachments to compare the spoken words with the source before signing off
-either voice.
+The spec attaches both clips to the Playwright report. Compare the actual model
+clips with their source text before signing off either voice. The original
+test machine also has an archived listening page under the ignored
+`output/nigerian-voices/` collection.
 
 ## Shared release
 
