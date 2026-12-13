@@ -27,16 +27,18 @@ export function speechText(markdown: string): string {
 async function runGenerator(text: string, voice: SpeechVoice, timeoutMs: number): Promise<Buffer> {
   const voiceDir = process.env.STUDY_BUDDY_VOICE_DIR || path.join(process.cwd(), "output/nigerian-voices");
   const python = process.env.STUDY_BUDDY_VOICE_PYTHON || path.join(voiceDir, ".yarn-venv/bin/python");
-  const output = path.join(tmpdir(), `study-buddy-speech-${randomUUID()}.wav`);
+  const workingDirectory = tmpdir();
+  const output = path.join(workingDirectory, `study-buddy-speech-${randomUUID()}.wav`);
   try {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(python, [path.join(process.cwd(), "scripts/speech/generate.py")], {
-        cwd: tmpdir(),
+        cwd: workingDirectory,
         stdio: ["pipe", "ignore", "pipe"],
         env: {
           NODE_ENV: process.env.NODE_ENV,
           PATH: process.env.PATH,
           HOME: process.env.HOME,
+          TMPDIR: workingDirectory,
           STUDY_BUDDY_VOICE_DIR: voiceDir,
           STUDY_BUDDY_E2E_TEST_MODE: process.env.STUDY_BUDDY_E2E_TEST_MODE,
         },
