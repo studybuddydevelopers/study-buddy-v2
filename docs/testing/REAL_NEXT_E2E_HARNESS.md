@@ -135,17 +135,31 @@ tests for fulfilment, renewal, cancellation and refunds.
 
 ## Local execution
 
-Use Node `24.22.3`, Docker and the repository's locked dependencies. The values
-below are synthetic and local-only.
+Start Docker and [install the repository's locked dependencies](../../README.md#install-dependencies).
+Run the following in a dedicated test terminal. The connection values are
+synthetic and local-only.
+
+### Start the disposable database
 
 ```bash
-docker run --rm --name study-buddy-e2e-postgres \
+docker run --detach --rm --name study-buddy-e2e-postgres \
   -e POSTGRES_PASSWORD=e2e-only-password-not-a-secret-12345 \
   -e POSTGRES_DB=postgres \
   -p 127.0.0.1:55432:5432 \
   pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+```
 
+Wait until `docker exec study-buddy-e2e-postgres pg_isready -h 127.0.0.1 -U postgres`
+reports that it is accepting connections. Set the database URL in the same test
+terminal.
+
+```bash
 export E2E_DATABASE_URL='postgresql://postgres:e2e-only-password-not-a-secret-12345@127.0.0.1:55432/studybuddy_e2e'
+```
+
+### Run the browser tests
+
+```bash
 export DATABASE_URL="$E2E_DATABASE_URL"
 export DIRECT_URL="$E2E_DATABASE_URL"
 export APP_ORIGIN='http://127.0.0.1:3200'
