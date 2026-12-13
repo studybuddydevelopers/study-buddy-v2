@@ -14,7 +14,7 @@ details, credentials, personal data, or production evidence.
 [Resume a task](#resume-an-unfinished-task) ·
 [Next work](#where-to-pick-up) · [Code entry points](#where-to-make-a-change) ·
 [Local setup](#local-setup) · [Verification](#choose-the-right-verification) ·
-[Operations guides](#operate-and-support-the-site) ·
+[Operations guides](#operate-and-support-the-site) · [Maintainer reference](./docs/MAINTAINER_REFERENCE.md) ·
 [Handoff template](#leave-a-handoff) · [All guides](#recommended-docs)
 
 ## Start here
@@ -121,8 +121,8 @@ changes database structure. None of these words means a feature is live.
 
 ## Where to pick up
 
-Repository guidance and the referenced PR merge states were checked on
-**11 December 2026**. GitHub `main` was `e39bed7` and `staging` was `2c79cc1`.
+GitHub branch states were checked on **13 December 2026**. `main` was
+`e918168` and `staging` was `b2702f9` after merging the voice feature.
 This is a dated handoff, not a live task board or a fresh deployment check.
 The manual acceptance items below remain open in this documentation; consult
 the restricted tracker before repeating checks that another maintainer may
@@ -159,6 +159,10 @@ the secret manager.
    delivery. Keep AI and WhatsApp unavailable to under-18s until the assessment
    and approvals are complete.
    [Compliance work queue](./docs/compliance/NEXT_IMPLEMENTATION_TODOS.md)
+5. **Prepare the staging read-aloud trial.** The code and voice migration are
+   on staging. Provision and verify the Linux speech runtime before enabling
+   read-aloud, then test both voices with a disposable account.
+   [Read-aloud handoff](./docs/AI_CONTINUATION.md#nigerian-read-aloud-handoff)
 
 **If you can only work locally:** run the disposable end-to-end harness and
 check **Materials → Practice Questions by Topic → answer a question →
@@ -612,7 +616,8 @@ age/guardian, account-security and deletion-state screens.
 
 ## API Surface
 
-All app APIs live under [`app/api/v1`](app/api/v1).
+Versioned endpoints live under [`app/api/v1`](app/api/v1). The process health
+check is `/api/health`, and the browser email callbacks live under `/auth`.
 
 Main domains:
 
@@ -624,7 +629,8 @@ Main domains:
 - progress
 - subscriptions
 - payments
-- admin content
+- case-specific support for marking, chat reports and guardian withdrawal
+- scheduled lifecycle and recommendation callbacks and provider webhooks
 
 See [`app/api/v1/README.md`](app/api/v1/README.md) for the route-level reference.
 
@@ -820,9 +826,19 @@ npm ci
 
 ### Connect a development database and sign-in provider
 
+- **Normal development (`npm run dev`).** The app runs on your computer and
+  connects to the database selected by `DATABASE_URL`. In a Supabase-backed
+  checkout, `.env` can point to hosted PostgreSQL through the session pooler.
+  Use `.env.staging.local` only when explicitly selecting the separate staging
+  environment. [Database target and migration runbook](./docs/DEPLOYMENT.md#choose-the-database-and-find-its-configuration)
+- **Isolated end-to-end tests.** The harness runs a disposable Docker
+  PostgreSQL database with pgvector named `studybuddy_e2e` at
+  `127.0.0.1:55432`. [Start the test database](./docs/testing/REAL_NEXT_E2E_HARNESS.md#start-the-disposable-database)
+
 Copy [`.env.example`](./.env.example) to `.env` if you do not already have one.
 Use a disposable PostgreSQL database with pgvector and a development Supabase
-project. Set these values before trying to sign in.
+project for a new development configuration. Set these values before trying
+to sign in.
 
 | Setting | Development value |
 | --- | --- |
@@ -863,7 +879,9 @@ routes load the updated generated code. The development client cache also checks
 the generated schema before reusing a connection. An applied migration alone
 does not refresh an already-running application's Prisma client.
 
-Seed only your disposable development database:
+Seed only your disposable development database. The current seed also cleans
+up legacy catalogue data, so treat seeding as a write operation separate from a
+schema migration. [What the seed changes](./docs/MAINTAINER_REFERENCE.md#database-and-operational-commands)
 
 ```bash
 npx prisma db seed
@@ -940,6 +958,8 @@ Use [`.env.example`](./.env.example) as the configuration schema. Its values are
 placeholders or development examples, not production recommendations. Store real
 values in the deployment secret manager and keep production limits, internal
 addresses, alert routing, and access lists in the restricted operations record.
+Use the [environment and provider map](./docs/MAINTAINER_REFERENCE.md#environment-and-provider-ownership)
+to identify the owner and service for a setting.
 
 The app expects environment variables for:
 
@@ -977,6 +997,7 @@ README, screenshot, or commit.
 
 ## Recommended Docs
 
+- [`MAINTAINER_REFERENCE.md`](./docs/MAINTAINER_REFERENCE.md): command inventory, provider ownership, recovery and release checkpoints
 - [`SECURITY.md`](./SECURITY.md): vulnerability reporting and public-repository safety
 - [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md): public-safe deployment process and release gates
 - [`docs/DEPLOYMENT_SECURITY_CHANGE_PROCESS.md`](./docs/DEPLOYMENT_SECURITY_CHANGE_PROCESS.md): required process for changing deployment, security, infrastructure, providers, configuration, and recovery controls

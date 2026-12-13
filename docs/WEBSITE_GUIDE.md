@@ -319,6 +319,22 @@ code and tables readable on small screens. Handling incomplete Markdown does
 not imply token-streamed transport: the current renderer uses static mode and
 the client waits for message responses. See the [AI guide](../AI_FEATURES_GUIDE.md).
 
+### Read-aloud and restricted support
+
+When Nigerian read-aloud is enabled, a completed tutor reply exposes
+**Read response aloud** and a stop control. Select **Jude** or **Idera** in
+**Chat settings → Read-aloud voice**. The preference is saved per account.
+Exercise loading, stopping, retry, repeat playback and preference persistence
+in the fixture suite. For real audio, use the provisioned local harness and
+human listening checks in the [speech guide](../scripts/speech/README.md#local-verification).
+
+Learners open their own marking decisions from the review page or inbox and
+report a chat answer from its response controls. Authorised staff use the
+separate support workspaces for [marking decisions](MARKING_REVIEW_OPERATIONS.md),
+[chat reports](CHAT_RESPONSE_REPORTS.md) and
+[verified guardian withdrawal](compliance/PARENTAL_AUTHORIZATION_RECORD.md#withdrawal-and-disputes).
+The workflows use their own server-side access checks and private case records.
+
 ### Notifications
 
 The source [inbox](../app/notifications/NotificationsClient.tsx)

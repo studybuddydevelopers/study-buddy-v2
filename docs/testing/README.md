@@ -101,6 +101,22 @@ and free of live secrets. Malware/CDR tests must use controlled inert fixtures
 inside an isolated scanner environment; public upload routes remain disabled
 until their separate launch gate passes.
 
+### Test-only configuration
+
+Synthetic AI providers have controls for responses, delays and failure cases.
+Use these settings only in disposable runners.
+
+- `AI_FAKE_CHAT_MODE`, `AI_FAKE_STRUCTURED_CHAT_MODE`, `AI_FAKE_CHAT_DELAY_MS`,
+  `AI_FAKE_CHAT_FAILURE_CODE` and `AI_FAKE_CHAT_CONTROL_FILE` configure the
+  [chat fake](../../lib/ai/chat/fake-provider.ts).
+- `AI_FAKE_EMBEDDING_MODE` configures the
+  [embedding fake](../../lib/ai/embeddings/provider.ts).
+- `SECURITY_EVENT_LOGGING` can enable console event output in tests. See
+  [audit logging](../../lib/security/audit-log.ts) for the persistence rules.
+
+Use the configuration supplied by the affected test or its harness. Keep test
+provider configuration separate from live provider credentials.
+
 ## Current local commands
 
 Run with the repository-pinned Node.js version from `package.json`.

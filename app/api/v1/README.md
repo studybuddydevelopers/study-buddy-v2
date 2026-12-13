@@ -1,8 +1,8 @@
 API v1 Reference
 ================
 
-Frontend contracts checked against source on 23 November 2026. This is not a
-deployment record or a guarantee that every feature is enabled. See the
+Frontend contracts checked against the feature-branch source on 13 December
+2026. Check the release record for the revision deployed to each environment. See the
 [website guide](../../../docs/WEBSITE_GUIDE.md) for page behaviour and the
 [security policy](../../../SECURITY.md) for safe reporting. Examples must use
 synthetic data; do not publish session cookies, recovery links or live identifiers.
@@ -14,6 +14,10 @@ Conventions
 - Browser mutations must follow the application's same-origin and JSON request requirements. Reuse existing clients rather than bypassing validation.
 - Marking-review support is restricted to authorised staff; there is no general administrator dashboard.
 - Paths are shown relative to `/api/v1`.
+- [The route contract registry](../../../tests/api-route-contracts.ts) covers
+  the explicit methods and access requirements. The app also has a public
+  `GET /api/health` process check and the `/auth/confirm` and
+  `/auth/password-reset` browser email callbacks outside `/api/v1`.
 
 Auth & Account
 --------------
@@ -32,6 +36,7 @@ Auth & Account
 - POST `/guardian-authorizations/lookup` — Body: `token`. Returns the bounded guardian/student display details, request status and expiry state needed to render the decision page. Responses are not cacheable; never put the token in logs, screenshots or analytics.
 - POST `/guardian-authorizations/decision` — Body: `token`, `decision` (`GRANT` or `DENY`). Granting also requires `confirmsAuthority: true` and `acceptsNotices: true`. Approval enables ordinary study features. A request can be decided only once.
 - POST `/guardian-authorizations/resend` (auth, restricted account allowed) — Reissues the current learner's pending/expired guardian request and returns the masked guardian email. It does not let the learner change the guardian details.
+- POST `/guardian-authorizations/follow-up` (guardian email link) — `step: "review"` shows the bounded decision details. `step: "confirm"` records a confirmed `REAUTHORISE` or `DELETE` decision with the guardian's explicit authority and decision confirmations. Review leaves the decision untouched. Use the existing guardian decision page. [Guardian workflow](../../../docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md#decisions-after-withdrawal)
 - GET `/me` (auth) — Returns user basics, profile, and latest subscription `{ id, createdAt, profile, subscription }`; 404 if no DB user record.
 
 Public contact
@@ -45,8 +50,8 @@ Profile
 
 Settings and summaries
 ----------------------
-- GET `/settings` (auth) — Returns `{ settings }` with `cloudPracticeDraftsEnabled`, `lowDataModeEnabled` and `updatedAt`.
-- PATCH `/settings` (auth) — Partial update of the two boolean preferences. Returns `{ success: true, settings }`. Keep local preference state in sync through the existing provider.
+- GET `/settings` (auth) — Returns `{ settings }` with `cloudPracticeDraftsEnabled`, `lowDataModeEnabled` and `updatedAt`. The settings include `chatVoice`, which defaults to `jude`.
+- PATCH `/settings` (auth) — Partial update of the boolean preferences. The `chatVoice` preference accepts `jude` or `idera`. Returns `{ success: true, settings }`. Keep local preference state in sync through the existing provider.
 - GET `/dashboard/stats` (auth) — Supplies dashboard activity, continuation and topic-insight summaries. This is not an AI-generation request.
 - GET `/materials/overview` (auth) — Supplies subject/topic availability and learner activity for the materials screen. Empty results must render a useful empty state.
 
@@ -71,6 +76,7 @@ AI
 - GET `/ai/chats/:chatId/messages` (auth) — Query: `page?=1`, `pageSize?=50` (max 100). Lists messages ordered by `createdAt ASC, id ASC`.
 - GET `/ai/chats/:chatId/messages/:messageId/report` (auth) — Returns the owned completed tutor response's report receipt/status, or `null` when none exists.
 - POST `/ai/chats/:chatId/messages/:messageId/report` (auth) — Body: `reason` (`INCORRECT`, `INCOMPLETE`, `UNSAFE`, `OTHER`), optional `details` (max 2000 characters). Creates or returns the response's existing report; the server attaches the owned message and question. Requires the chat-report migration.
+- POST `/ai/chats/:chatId/messages/:messageId/speech` (read-aloud enabled, AI access required) — Body `{ voice }` accepts `jude` or `idera`. Generates `audio/wav` for the authenticated learner's own completed tutor response in an active chat. The response uses private, no-store caching headers. Handle validation, unavailable runtime and rate-limit responses as JSON errors. [Runtime and release requirements](../../../scripts/speech/README.md#shared-release)
 - POST `/ai/chats/:chatId/messages` (auth) — Body: `message` (1–4000 chars), `clientRequestId` (req). Creates/persists one user message, one empty pending assistant message, and one generation request. Duplicate completed/pending requests return existing state. Duplicate failed requests return failed state with `retryRequired`; use retry endpoint.
 - POST `/ai/chats/:chatId/requests/:requestId/retry` (auth) — Atomically retries a failed generation request without duplicating the user or assistant message.
 - GET `/ai/chats/:chatId/citations/:citationId` (auth) — Stage 4 citation preview. Verifies chat ownership and citation/message/attempt relationships, then returns bounded historical excerpt metadata. Does not expose private storage bucket/path or full original files.
@@ -106,9 +112,10 @@ Mock Exams
 - GET `/mock-exams/marking-reviews` (auth) — Lists up to 50 marking-review cases owned by the learner, including reference, status and decision.
 - POST `/mock-exams/marking-reviews` (auth) — Body: `answerId`, `reason`. Creates one tracked review case per AI-marked written answer and snapshots the exam, question, learner answer, model answer, marking guide, AI rationale and original score.
 
-Marking Review Support
-----------------------
+Case-specific support
+---------------------
 - GET `/support/marking-reviews` (authorised support) — Query: `status=PENDING|RESOLVED|ALL`. Returns the restricted review queue with case evidence and audit events.
+- PATCH `/support/chat-reports/:id` (authorised support) — Body `{ resolutionNote }` marks an open report reviewed and returns the learner-visible report receipt. The first saved resolution wins. The review queue is rendered by the restricted support page. [Chat report workflow](../../../docs/CHAT_RESPONSE_REPORTS.md)
 - POST `/support/guardian-withdrawals` (authorised privacy operator) — Records a verified withdrawal, revokes the learner's existing sessions, and reports both notice outcomes. Use the same private case reference to retry an incomplete notice.
 - Verified guardian follow-ups use the same operator workspace. The guardian
   confirms through a one-time link. Cancellation of verified guardian deletion
@@ -133,6 +140,9 @@ Payments
 
 WhatsApp webhook
 ----------------
+The production proxy currently disables this route. Treat its handlers as
+integration source until the separate WhatsApp launch checks pass.
+
 - GET `/whatsapp/webhook` — Provider verification handshake. It is a provider callback, not a browser or learner action.
 - POST `/whatsapp/webhook` — Signed inbound WhatsApp delivery. The handler validates the raw request before parsing it, acknowledges accepted deliveries, and processes supported text messages asynchronously. Do not expose callback credentials or copy provider payloads containing phone numbers/messages into public logs or documentation.
 

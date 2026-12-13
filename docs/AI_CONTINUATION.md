@@ -24,19 +24,19 @@ resource-grounded or citation-backed.
 
 ## Nigerian read-aloud handoff
 
-Checked on 13 December 2026. GitHub branch `feature/nigerian-chat-voices`
-at `33be701` contains the source, tests and migration. It is a candidate for
-review and protected staging. Open `scripts/speech/README.md` on that feature
-branch for setup and test commands. Keep the local model cache and generated
-audio outside Git.
+Checked on 13 December 2026. PR #99 merged the voice source, tests and migration
+into protected staging at `b2702f9`. Read-aloud stays disabled on Railway until
+the Linux speech runtime is provisioned and verified. Use the
+[speech guide](../scripts/speech/README.md) for setup and test commands. Keep
+the local model cache and generated audio outside Git.
 
 The supplied handover reports a passing run against disposable PostgreSQL and
 the Mac's local speech runtime. That run generated WAVs for **Jude** and
 **Idera**, exercised browser and server cache reuse, and confirmed the saved
 voice preference after refresh. The `20261211090000_chat_voice` migration adds
-`UserSettings.chatVoice` with Jude as the default. The handover reports that
-neither Supabase database had received the migration. Verify the chosen
-database's current status before an apply. Human listening review is open.
+`UserSettings.chatVoice` with Jude as the default. Staging Supabase has this
+migration. Verify the chosen database's status before any future apply.
+Human listening review is open.
 The selected scope is general Nigerian English with two voices. Community
 accent experiments remain deferred.
 
@@ -47,8 +47,8 @@ models, environments, samples and prototype materials. Obtain the assets
 through the task owner and consult the setup notes; ignoring them does not
 provision another machine.
 
-1. **Locate the feature candidate.** Match the source, migration and test files
-   to the working-tree evidence or a reviewed commit. Ask the previous operator
+1. **Locate the feature candidate.** Use the feature branch and match its commit
+   to the test evidence before relying on the results. Ask the previous operator
    for the runtime artifact and its provenance if the local collection is
    unavailable. Install the speech runtime separately from the npm dependencies.
 2. **Continue locally while staging is blocked.** Use the fixture browser test
@@ -56,14 +56,12 @@ provision another machine.
    the assets, use disposable PostgreSQL and the real speech E2E test. Get a
    listener to compare both generated clips with their source text, including
    missed words, numbers and maths. Record results privately.
-3. **Prepare an approved staging trial.** The first shared target is the
-   Supabase project that serves protected Railway staging. Confirm the project
-   and migration credentials from the private deployment record. A file called
-   `.env` or a target called “default” gives no environment approval. Provision
-   and smoke-test the Linux speech runtime, confirm the candidate and pending
-   migration set, then use the [migration runbook](DEPLOYMENT.md#database-changes)
-   for an authorised apply. If the mapping or runtime is missing, record the
-   blocker and continue local verification.
+3. **Prepare a staging playback trial.** Verify the intended staging service
+   and deployment through the private deployment record. Provision and
+   smoke-test the Linux speech runtime before enabling read-aloud. The
+   default E2E job uses synthetic audio and a provisioned runner can use
+   the real model. See the [speech test commands](../scripts/speech/README.md#local-verification)
+   and the [migration runbook](DEPLOYMENT.md#database-changes).
 4. **Verify the feature on staging.** Use a disposable account to play both
    voices from a completed chat response and confirm the preference survives
    refresh. Check cold and cached playback and validate wording, numbers, and
