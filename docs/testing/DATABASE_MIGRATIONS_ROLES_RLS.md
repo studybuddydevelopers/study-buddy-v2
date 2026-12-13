@@ -47,10 +47,14 @@ starts disposable pgvector PostgreSQL and runs:
 npm run test:database-security
 ```
 
-For a local run, start a disposable pgvector container on a loopback port and
-set `E2E_DATABASE_URL` to a database ending in `_e2e`. Stop the container after
-the command completes. The command drops its target and shadow databases even
-when an assertion fails.
+For a local run, install the PostgreSQL command-line client and check that
+`psql --version` works in your terminal. Follow the harness's [local prerequisites](./REAL_NEXT_E2E_HARNESS.md#local-execution)
+and [database startup](./REAL_NEXT_E2E_HARNESS.md#start-the-disposable-database)
+to start the disposable container and set `E2E_DATABASE_URL`. Run
+`npm run test:database-security`, then stop the container with
+`docker stop study-buddy-e2e-postgres`. Run the browser harness separately
+because the database gate drops its target and shadow databases even when an
+assertion fails.
 
 ## Evidence and failure handling
 
