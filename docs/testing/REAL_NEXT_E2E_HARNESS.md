@@ -67,6 +67,11 @@ The `Real Next.js E2E` job in `.github/workflows/ci.yml`:
 The job is independent of the existing full CI job, so a failure in either
 layer blocks the pull request when both checks are required.
 
+The Nigerian read-aloud feature branch adds a real-model spec to the default
+discovery set. It requires a provisioned speech runtime and a portable output
+path before running on the standard CI runner. The fixture browser test does
+not need those assets. [Read-aloud verification](../../scripts/speech/README.md#local-verification)
+
 ## Student journeys
 
 The [student journey suite](../../tests/e2e/student-journeys.spec.ts) follows
@@ -106,6 +111,9 @@ After local setup and a fresh seed, run just this suite with
   deletion state and that the user can still cancel.
 
 Run `npm test -- lib/email-provider-contract.test.ts` for the Resend tests.
+The suite needs permission to listen on a loopback socket. If the runner reports
+`listen EPERM` for `127.0.0.1`, rerun in an environment that permits the local
+fixture server. Keep its traffic on loopback with synthetic settings.
 After the local harness setup below, run
 `npm run test:e2e -- provider-email.spec.ts account-lifecycle.spec.ts` for the
 browser cases. These cases use synthetic inboxes. Live delivery and callback
