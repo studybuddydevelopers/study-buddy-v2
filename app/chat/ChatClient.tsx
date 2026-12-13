@@ -194,7 +194,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export default function ChatClient() {
+export default function ChatClient({ speechEnabled = false }: { speechEnabled?: boolean }) {
   const [chats, setChats] = useState<ApiChat[]>([]);
   const [openedChats, setOpenedChats] = useState<OpenedChat[]>([]);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
@@ -252,6 +252,7 @@ export default function ChatClient() {
   const followLatestRef = useRef(true);
 
   useEffect(() => {
+    if (!speechEnabled) return;
     const abort = new AbortController();
     void fetch("/api/v1/settings", { cache: "no-store", signal: abort.signal })
       .then((response) => response.ok ? response.json() : null)
@@ -266,7 +267,7 @@ export default function ChatClient() {
       cache.forEach((url) => URL.revokeObjectURL(url));
       cache.clear();
     };
-  }, []);
+  }, [speechEnabled]);
 
   function stopSpeech() {
     speechAbortRef.current?.abort();
@@ -1151,13 +1152,13 @@ export default function ChatClient() {
                 </select>
               </label>
             </div>
-            <label className="flex max-w-sm flex-col gap-1 text-sm font-medium text-gray-900">
+            {speechEnabled && <label className="flex max-w-sm flex-col gap-1 text-sm font-medium text-gray-900">
               Read-aloud voice
               <select value={chatVoice} disabled={voiceLoading || voiceSaving} onChange={(event) => void changeVoice(event.target.value as "jude" | "idera")} className="min-h-11 rounded-xl border border-accent-800 bg-white px-3 py-2 font-normal disabled:opacity-60">
                 <option value="jude">Jude</option>
                 <option value="idera">Idera</option>
               </select>
-            </label>
+            </label>}
             {selectedChatStarted && <p className="text-xs text-gray-600">Subject and topic are fixed after your first message. Start a new chat to change them.</p>}
             {!selectedChat && <p className="text-xs text-gray-600">This chat is saved when you send your first message.</p>}
           </div>
@@ -1192,7 +1193,7 @@ export default function ChatClient() {
                   <p className="mt-3 text-sm leading-relaxed text-gray-600">A tricky topic, a practice question, or a little revision. Let’s work through it.</p>
                 </div>
               ) : (
-                <ChatMessageContainer messages={messages} onRetry={handleRetry} onCitationClick={handleCitationClick} onReport={setReportedMessage} onSpeak={(message) => void speakMessage(message)} speechMessageId={speechMessageId} speechState={speechState} />
+                <ChatMessageContainer messages={messages} onRetry={handleRetry} onCitationClick={handleCitationClick} onReport={setReportedMessage} onSpeak={speechEnabled ? (message) => void speakMessage(message) : undefined} speechMessageId={speechMessageId} speechState={speechState} />
               )}
           {(citationPreview || loadingCitationId) && (
             <div ref={citationPreviewRef} role="region" aria-label="Source preview" className="mt-6 rounded-2xl border border-accent-700 bg-primary-50 p-4">
