@@ -218,6 +218,15 @@ export default function ChatClient() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chatVoice, setChatVoice] = useState<"jude" | "idera">("jude");
+  const [voiceSaving, setVoiceSaving] = useState(false);
+  const [voiceLoading, setVoiceLoading] = useState(true);
+  const [speechMessageId, setSpeechMessageId] = useState<string | number | null>(null);
+  const [speechState, setSpeechState] = useState<"idle" | "loading" | "playing">("idle");
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const speechAbortRef = useRef<AbortController | null>(null);
+  const speechCacheRef = useRef(new Map<string, string>());
   const [reportedMessage, setReportedMessage] = useState<ChatMessageData | null>(null);
   const [searchMode, setSearchMode] = useState<"inline" | "dialog" | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -241,6 +250,90 @@ export default function ChatClient() {
   const citationPreviewRef = useRef<HTMLDivElement | null>(null);
   const newChatIdRef = useRef<string | null>(null);
   const followLatestRef = useRef(true);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    void fetch("/api/v1/settings", { cache: "no-store", signal: abort.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => { if (data?.settings?.chatVoice === "idera") setChatVoice("idera"); })
+      .catch(() => {})
+      .finally(() => { if (!abort.signal.aborted) setVoiceLoading(false); });
+    const cache = speechCacheRef.current;
+    return () => {
+      abort.abort();
+      speechAbortRef.current?.abort();
+      audioRef.current?.pause();
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
+    };
+  }, []);
+
+  function stopSpeech() {
+    speechAbortRef.current?.abort();
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setSpeechMessageId(null);
+    setSpeechState("idle");
+  }
+
+  async function changeVoice(voice: "jude" | "idera") {
+    stopSpeech();
+    const previous = chatVoice;
+    setChatVoice(voice);
+    setVoiceSaving(true);
+    setSpeechError(null);
+    try {
+      const response = await fetch("/api/v1/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatVoice: voice }) });
+      if (!response.ok) throw new Error();
+    } catch {
+      setChatVoice(previous);
+      setSpeechError("Could not save your voice preference. Please try again.");
+    } finally { setVoiceSaving(false); }
+  }
+
+  async function speakMessage(message: ChatMessageData) {
+    if (!selectedChatId || typeof message.id !== "string") return;
+    speechAbortRef.current?.abort();
+    audioRef.current?.pause();
+    audioRef.current = null;
+    if (speechMessageId === message.id && speechState !== "idle") {
+      setSpeechMessageId(null);
+      setSpeechState("idle");
+      return;
+    }
+    const controller = new AbortController();
+    speechAbortRef.current = controller;
+    setSpeechMessageId(message.id);
+    setSpeechState("loading");
+    setSpeechError(null);
+    try {
+      const key = JSON.stringify([selectedChatId, message.id, chatVoice, message.text]);
+      let url = speechCacheRef.current.get(key);
+      if (!url) {
+        const response = await fetch(`/api/v1/ai/chats/${encodeURIComponent(selectedChatId)}/messages/${encodeURIComponent(message.id)}/speech`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice: chatVoice }), signal: controller.signal });
+        if (!response.ok) {
+          const data = await response.json().catch(() => null);
+          throw new Error(typeof data?.error === "string" ? data.error : "Could not read this response aloud. Please try again.");
+        }
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        speechCacheRef.current.set(key, url);
+        if (speechCacheRef.current.size > 12) {
+          const oldest = speechCacheRef.current.keys().next().value;
+          if (oldest) { URL.revokeObjectURL(speechCacheRef.current.get(oldest)!); speechCacheRef.current.delete(oldest); }
+        }
+      }
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => { setSpeechState("idle"); setSpeechMessageId(null); audioRef.current = null; };
+      audio.onerror = () => { setSpeechState("idle"); setSpeechMessageId(null); setSpeechError("Could not play this response. Please try again."); };
+      await audio.play();
+      if (!controller.signal.aborted) setSpeechState("playing");
+    } catch (error) {
+      if (!controller.signal.aborted) { setSpeechState("idle"); setSpeechMessageId(null); setSpeechError(error instanceof Error ? error.message : "Could not read this response aloud. Please try again."); }
+    }
+  }
 
   const selectedChat = useMemo(
     () => chats.find((chat) => chat.id === selectedChatId) ?? null,
@@ -549,6 +642,7 @@ export default function ChatClient() {
     setInput("");
     setChatDraft(EMPTY_CHAT_DRAFT);
     setCitationPreview(null);
+    stopSpeech();
     setSelectedChatId(chatId);
   };
 
@@ -559,6 +653,7 @@ export default function ChatClient() {
 
   const startNewChat = () => {
     if (busy || loadingChats) return;
+    stopSpeech();
     setSearchMode(null);
     resetSearch();
     setSelectedChatId(null);
@@ -653,6 +748,7 @@ export default function ChatClient() {
       await fetchJson<{ success: boolean }>(`/api/v1/ai/chats/${chatId}`, {
         method: "DELETE",
       });
+      stopSpeech();
       setOpenedChats((previous) => previous.filter((entry) => entry.id !== chatId));
       setChats((prev) => {
         const remaining = prev.filter((chat) => chat.id !== chatId);
@@ -1055,10 +1151,20 @@ export default function ChatClient() {
                 </select>
               </label>
             </div>
+            <label className="flex max-w-sm flex-col gap-1 text-sm font-medium text-gray-900">
+              Read-aloud voice
+              <select value={chatVoice} disabled={voiceLoading || voiceSaving} onChange={(event) => void changeVoice(event.target.value as "jude" | "idera")} className="min-h-11 rounded-xl border border-accent-800 bg-white px-3 py-2 font-normal disabled:opacity-60">
+                <option value="jude">Jude</option>
+                <option value="idera">Idera</option>
+              </select>
+            </label>
             {selectedChatStarted && <p className="text-xs text-gray-600">Subject and topic are fixed after your first message. Start a new chat to change them.</p>}
             {!selectedChat && <p className="text-xs text-gray-600">This chat is saved when you send your first message.</p>}
           </div>
         </section>
+
+        {speechError && <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">{speechError}</p>}
+        {speechState === "loading" && <p role="status" className="px-4 py-2 text-sm text-gray-600">Preparing audio…</p>}
 
         <div className={"flex min-h-0 flex-1 flex-col " + (emptyConversation ? "justify-center" : "")}>
           <div
@@ -1086,7 +1192,7 @@ export default function ChatClient() {
                   <p className="mt-3 text-sm leading-relaxed text-gray-600">A tricky topic, a practice question, or a little revision. Let’s work through it.</p>
                 </div>
               ) : (
-                <ChatMessageContainer messages={messages} onRetry={handleRetry} onCitationClick={handleCitationClick} onReport={setReportedMessage} />
+                <ChatMessageContainer messages={messages} onRetry={handleRetry} onCitationClick={handleCitationClick} onReport={setReportedMessage} onSpeak={(message) => void speakMessage(message)} speechMessageId={speechMessageId} speechState={speechState} />
               )}
           {(citationPreview || loadingCitationId) && (
             <div ref={citationPreviewRef} role="region" aria-label="Source preview" className="mt-6 rounded-2xl border border-accent-700 bg-primary-50 p-4">
