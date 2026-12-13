@@ -22,6 +22,48 @@ same revision, or approved for learners. Keep `AI_GROUNDED_CHAT_ENABLED=false`;
 the normal deployed pipeline remains `legacy`. Do not describe general chat as
 resource-grounded or citation-backed.
 
+## Nigerian read-aloud handoff
+
+Checked on 12 December 2026. The read-aloud work is a local prototype in a
+working tree with uncommitted source, tests and migration files. A contributor
+starting from GitHub needs a reviewed feature snapshot before they can reproduce
+it. On the feature checkout, open `scripts/speech/README.md` for setup and test
+commands. Review and publish that snapshot separately from unrelated docs work
+when authorised. Keep the local model cache and generated audio outside Git.
+
+The supplied handover reports a passing run against disposable PostgreSQL and
+the Mac's local speech runtime. That run generated WAVs for **Jude** and
+**Idera**, exercised browser and server cache reuse, and confirmed the saved
+voice preference after refresh. The `20261211090000_chat_voice` migration adds
+`UserSettings.chatVoice` with Jude as the default. The handover reports that
+neither Supabase database had received the migration. Verify the chosen
+database's current status before an apply. Human listening review is open.
+The selected scope is general Nigerian English with two voices. Community
+accent experiments remain deferred.
+
+1. **Locate the feature candidate.** Match the source, migration and test files
+   to the working-tree evidence or a reviewed commit. Ask the previous operator
+   for the runtime artifact and its provenance if the local collection is
+   unavailable. Install the speech runtime separately from the npm dependencies.
+2. **Continue locally while staging is blocked.** Use the fixture browser test
+   for playback controls when model assets are unavailable. On a host with
+   the assets, use disposable PostgreSQL and the real speech E2E test. Get a
+   listener to compare both generated clips with their source text, including
+   missed words, numbers and maths. Record results privately.
+3. **Prepare an approved staging trial.** The first shared target is the
+   Supabase project that serves protected Railway staging. Confirm the project
+   and migration credentials from the private deployment record. A file called
+   `.env` or a target called “default” gives no environment approval. Provision
+   and smoke-test the Linux speech runtime, confirm the candidate and pending
+   migration set, then use the [migration runbook](DEPLOYMENT.md#database-changes)
+   for an authorised apply. If the mapping or runtime is missing, record the
+   blocker and continue local verification.
+4. **Verify the feature on staging.** Use a disposable account to play both
+   voices from a completed chat response and confirm the preference survives
+   refresh. Check cold and cached playback and validate wording, numbers, and
+   longer answers with a human listener. Record the deployed revision and
+   separate approval before any production release.
+
 ## Current Stage 4.1 checkpoint
 
 Previously accepted project reviews record failed, permanently consumed
