@@ -40,6 +40,9 @@ interface ChatMessageContainerProps {
   onRetry?: (message: ChatMessageData) => void;
   onReport?: (message: ChatMessageData) => void;
   onCitationClick?: (citation: ChatCitationData) => void;
+  onSpeak?: (message: ChatMessageData) => void;
+  speechMessageId?: string | number | null;
+  speechState?: "loading" | "playing" | "idle";
 }
 
 export default function ChatMessageContainer({
@@ -47,6 +50,9 @@ export default function ChatMessageContainer({
   onRetry,
   onReport,
   onCitationClick,
+  onSpeak,
+  speechMessageId,
+  speechState,
 }: Readonly<ChatMessageContainerProps>) {
   return (
     <div className="flex w-full min-w-0 flex-col gap-8 sm:gap-10">
@@ -69,6 +75,8 @@ export default function ChatMessageContainer({
           }
           onCitationClick={onCitationClick}
           onReport={onReport ? () => onReport(msg) : undefined}
+          onSpeak={onSpeak && msg.sender === "ai" ? () => onSpeak(msg) : undefined}
+          speechState={speechMessageId === msg.id ? speechState : "idle"}
         />
       ))}
     </div>
