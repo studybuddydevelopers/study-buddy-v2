@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { setTimeout as delay } from "node:timers/promises";
 import { getAiAccessRestriction } from "@/lib/ai-access";
 import {
-  isSpeechVoice,
   SPEECH_CACHE_LIFETIME_MS,
   speechJobId,
   speechText,
 } from "@/lib/ai/speech/jobs";
+import { isSpeechVoice, SPEECH_VOICE_IDS } from "@/lib/ai/speech/voices";
 import { prisma } from "@/lib/prisma";
 import { createSpeechRenderer } from "./renderer";
 
@@ -30,6 +31,7 @@ async function claimJob() {
       SELECT id
       FROM "AiSpeechJob"
       WHERE "expiresAt" > CURRENT_TIMESTAMP
+        AND voice IN (${Prisma.join(SPEECH_VOICE_IDS)})
         AND attempts < ${MAX_ATTEMPTS}
         AND (status = 'QUEUED' OR (status = 'RUNNING' AND "leaseUntil" <= CURRENT_TIMESTAMP))
       ORDER BY "createdAt", id
