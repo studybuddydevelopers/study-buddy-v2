@@ -4,52 +4,54 @@
 
 PR #99 merged the read-aloud source and browser checks into protected staging
 on 13 December 2026. Local model tests used disposable PostgreSQL and the
-Mac's provisioned runtime. Linux provisioning and staging playback still need
-their own evidence. Keep model files, generated audio and local env files
+Mac's provisioned runtime. PR #102 adds a private queue and separate Linux
+worker. Live staging playback still needs its own evidence. Keep model files, generated audio and local env files
 outside Git. [Feature checkpoint](../../docs/AI_CONTINUATION.md#nigerian-read-aloud-handoff)
 
 ## Runtime setup
 
-Chat speech uses YarnGPT2 and its WavTokenizer decoder on the application server. It does not call a paid speech API. The model files, Python environment and upstream runtime are not checked into the application: install them on the machine that runs the Next.js server. The existing local voice collection is under `output/nigerian-voices` on the development Mac. This folder contains `.yarn-venv`, `yarn-runtime` and `models/huggingface` from the voice experiments; it is not a portable dependency bundle.
+Chat speech uses YarnGPT2 and its WavTokenizer decoder in a separate worker
+process. The original Mac has a provisioned collection in
+`output/nigerian-voices` with `.yarn-venv`, `yarn-runtime` and
+`models/huggingface`. Install those dependencies separately from npm.
 
-Set `STUDY_BUDDY_VOICE_DIR` to the installed voice collection directory. The default is `output/nigerian-voices` relative to the application root. Set `STUDY_BUDDY_VOICE_PYTHON` to the Python interpreter containing PyTorch, Transformers, SciPy and the YarnGPT runtime dependencies if it is not `<voice directory>/.yarn-venv/bin/python`. The runtime and checkpoint layout expected by `generate.py` matches the existing local collection. YarnGPT2 model and tokenizer, the WavTokenizer large checkpoint and the medium tokenizer YAML must be installed in the collection's Hugging Face cache. Model generation is configured offline. These resources are not installed by `npm install` and must be provisioned separately on each host; the local Mac installation does not automatically exist in a deployed server or serverless function.
+Set `STUDY_BUDDY_VOICE_DIR` on the worker to the provisioned collection. The
+default is `output/nigerian-voices`. Set `STUDY_BUDDY_VOICE_PYTHON` to the
+interpreter if it differs from `<voice directory>/.yarn-venv/bin/python`.
+The generator uses Apple MPS when available and CPU otherwise. The Railway
+image provisions its own pinned Python and model files.
 
-Set `STUDY_BUDDY_CHAT_SPEECH_ENABLED=true` on the server after verifying that it
-can generate audio. With the setting off, chat hides the voice controls and the
-speech endpoint returns an unavailable response.
+Set `STUDY_BUDDY_CHAT_SPEECH_ENABLED=true` on the web service only after
+verifying the worker. With the setting off, chat hides the voice controls and
+the speech endpoint reports that read-aloud is unavailable.
 
-The local interpreter inspection found Python 3.11.15, PyTorch 2.15.0,
-Transformers 4.47.1, SciPy 1.17.1 and NumPy 2.4.6. Treat these as evidence
-about the existing Mac environment. For a Railway trial, the next owner needs
-to pin the upstream runtime and model revisions, recreate the environment on
-Linux, and test generation there with the intended memory and timeout settings.
-The generator uses Apple MPS when available and CPU otherwise. Record cold
-generation time, peak memory, and model provenance privately.
+### Private Railway worker
 
-### Optional Railway image
-
-Build the app and its Linux speech runtime with the same Dockerfile locally
-before selecting it on a Railway service. From the repository root, run:
+Build the standalone Linux speech worker image before selecting it on a
+Railway service. From the repository root, run:
 
 ```bash
 docker build -f scripts/speech/Dockerfile.railway -t study-buddy-speech .
 ```
 
-On the protected staging **web** service, set
-`RAILWAY_DOCKERFILE_PATH=scripts/speech/Dockerfile.railway` to select this
-image. The image includes Ghostscript and accepts the existing browser-safe
-Supabase and CAPTCHA build arguments. It installs the model from pinned
-upstream revisions and checks its weights, decoder, configuration and speaker
-files before bundling them. Inference uses the bundled files offline.
+Use a separate private staging service with one replica and the start command
+`node speech-worker.mjs`. Set `RAILWAY_DOCKERFILE_PATH=scripts/speech/Dockerfile.railway`
+on that service and give it the verified staging runtime database URL.
+The worker does not listen on a public port or need an Auth or email API key.
+The image installs the model from pinned upstream revisions and verifies its
+weights, decoder, configuration and speaker files. Inference runs offline and
+keeps one model process warm across jobs. The normal web service can use Railpack.
 
-Leave `STUDY_BUDDY_CHAT_SPEECH_ENABLED=false` during the image rollout.
-Verify the deployed app's health and generate both voices using a brief
-synthetic passage. Measure a representative tutor answer on the same CPU class
-and compare its generation time with the access proxy's request timeout. The
-endpoint waits for the complete WAV before replying. Once generation is
-consistently within the proxy limit, enable the flag for a protected staging
-trial and verify playback through the browser. To revert the image, disable
-speech and remove the Dockerfile selection from that service's variables.
+Apply the queue migration for the intended database before starting the worker.
+The queue stores a message reference and voice instead of copying the source text.
+Results are private and expire. The worker removes expired jobs and validates the
+current message and account before rendering or saving audio. One worker processes
+one job at a time, and an expired worker lease can be claimed again.
+
+Leave the web flag `STUDY_BUDDY_CHAT_SPEECH_ENABLED=false` until the private worker
+is ready. Verify both voices and measure time to first audio for representative
+short and longer answers. Starting a job returns immediately and the browser
+polls while the worker generates the WAV. Keep production activation separate.
 
 ## Local verification
 
@@ -66,10 +68,10 @@ the isolated harness before repeating the check.
 
 On 14 December an isolated Railway CPU benchmark generated short WAV clips for
 both voices. A longer response exceeded the time available for a synchronous
-browser request, including with lower-precision inference. Staging playback
-remains disabled pending an inference or delivery path that can handle longer
-answers. The synthetic clips and detailed equipment and timing records are in
-the private test handoff.
+browser request, including with lower-precision inference. The new queued path
+decouples the request deadline from generation. Measure playback latency before
+using it in a shared trial. The samples and detailed timings are in the private
+test handoff.
 
 Use the fixture browser case for playback controls and preference handling
 with simulated audio.
@@ -101,21 +103,20 @@ test machine also has an archived listening page under the ignored
 
 Follow the [migration runbook](../../docs/DEPLOYMENT.md#database-changes) to
 confirm the staging Supabase project and migration credentials. Apply the
-reviewed `20261211090000_chat_voice` migration before serving the updated app
-because settings reads use the new column. Enable read-aloud after provisioning
+reviewed `20261214090000_queue_chat_speech` migration before starting the
+worker. The earlier `20261211090000_chat_voice` migration supplies the saved
+voice preference. Enable read-aloud after provisioning
 and verifying the staging runtime, then test the full feature before seeking
 production approval.
 
-The migration adds a per-account preference, defaulting to Jude. Chat settings
-offer Jude and Idera. Playback is available for completed assistant messages in
+The per-account preference defaults to Jude. Chat settings offer Jude and Idera. Playback is available for completed assistant messages in
 the authenticated learner's active chat. The generator accepts responses up to
 4,000 characters. Markdown cleanup is basic, so include maths and longer answers
 in the listening review.
 
-The server runs one generation job at a time with one queued job and coalesces
-concurrent requests for the same content. The process-local cache holds up to
-32 MiB, and the browser keeps up to 12 clips while the chat is mounted. A restart
-or eviction regenerates speech. Cold generation loads the models per job and
-can be slow and memory intensive. When the queue is full, the learner can retry.
+The queue coalesces requests for the same message version and voice. The browser
+keeps up to 12 clips while the chat is mounted. When the queue is full, the
+learner can try again after an existing job finishes. Stopping playback also stops
+browser polling. The worker can finish an already queued job for reuse.
 
 YarnGPT2: https://huggingface.co/saheedniyi/YarnGPT2 (Apache 2.0). Runtime: https://github.com/saheedniyi02/yarngpt (MIT). WavTokenizer: https://huggingface.co/novateur/WavTokenizer-large-speech-75token (MIT). Review the model and data provenance for the intended deployment.
