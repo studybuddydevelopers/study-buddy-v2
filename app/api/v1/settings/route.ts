@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
+import { DEFAULT_SPEECH_VOICE, parseSpeechVoice, type SpeechVoice } from "@/lib/ai/speech/voices";
 import { parseJsonObjectRequest } from "@/lib/security/request-body";
 
-const DEFAULT_SETTINGS = {
+const DEFAULT_SETTINGS: { cloudPracticeDraftsEnabled: boolean; lowDataModeEnabled: boolean; chatVoice: SpeechVoice } = {
   cloudPracticeDraftsEnabled: false,
   lowDataModeEnabled: false,
-  chatVoice: "jude",
+  chatVoice: DEFAULT_SPEECH_VOICE,
 };
 
 function serializeSettings(settings: {
@@ -18,7 +19,7 @@ function serializeSettings(settings: {
   return {
     cloudPracticeDraftsEnabled: settings.cloudPracticeDraftsEnabled,
     lowDataModeEnabled: settings.lowDataModeEnabled,
-    chatVoice: settings.chatVoice,
+    chatVoice: parseSpeechVoice(settings.chatVoice) ?? DEFAULT_SPEECH_VOICE,
     updatedAt: settings.updatedAt?.toISOString() ?? null,
   };
 }
@@ -73,10 +74,11 @@ export async function PATCH(req: Request) {
   }
 
   if (maybeSettings.chatVoice !== undefined) {
-    if (maybeSettings.chatVoice !== "jude" && maybeSettings.chatVoice !== "idera") {
+    const voice = parseSpeechVoice(maybeSettings.chatVoice);
+    if (!voice) {
       return NextResponse.json({ error: "Invalid chat voice" }, { status: 400 });
     }
-    patch.chatVoice = maybeSettings.chatVoice;
+    patch.chatVoice = voice;
   }
 
   if (Object.keys(patch).length === 0) {
