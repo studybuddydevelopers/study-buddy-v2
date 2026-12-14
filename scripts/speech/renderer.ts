@@ -4,7 +4,7 @@ import { readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { SPEECH_MAX_AUDIO_BYTES } from "@/lib/ai/speech/jobs";
+import { SPEECH_MAX_AUDIO_BYTES } from "@/lib/ai/speech/pcm";
 import type { SpeechVoice } from "@/lib/ai/speech/voices";
 
 export function createSpeechRenderer() {
