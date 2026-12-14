@@ -1,6 +1,7 @@
 // app/chat/ChatClient.tsx
 "use client";
 
+import { DEFAULT_SPEECH_VOICE, isSpeechVoice, parseSpeechVoice, SPEECH_VOICES, type SpeechVoice } from "@/lib/ai/speech/voices";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchSpeechAudio } from "./speech-audio";
 import { openedToday, readOpenedChats, saveOpenedChats, type OpenedChat } from "./opened-chats";
@@ -219,7 +220,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [chatVoice, setChatVoice] = useState<"jude" | "idera">("jude");
+  const [chatVoice, setChatVoice] = useState<SpeechVoice>(DEFAULT_SPEECH_VOICE);
   const [voiceSaving, setVoiceSaving] = useState(false);
   const [voiceLoading, setVoiceLoading] = useState(true);
   const [speechMessageId, setSpeechMessageId] = useState<string | number | null>(null);
@@ -257,7 +258,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
     const abort = new AbortController();
     void fetch("/api/v1/settings", { cache: "no-store", signal: abort.signal })
       .then((response) => response.ok ? response.json() : null)
-      .then((data) => { if (data?.settings?.chatVoice === "idera") setChatVoice("idera"); })
+      .then((data) => setChatVoice(parseSpeechVoice(data?.settings?.chatVoice) ?? DEFAULT_SPEECH_VOICE))
       .catch(() => {})
       .finally(() => { if (!abort.signal.aborted) setVoiceLoading(false); });
     const cache = speechCacheRef.current;
@@ -278,7 +279,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
     setSpeechState("idle");
   }
 
-  async function changeVoice(voice: "jude" | "idera") {
+  async function changeVoice(voice: SpeechVoice) {
     stopSpeech();
     const previous = chatVoice;
     setChatVoice(voice);
@@ -1169,9 +1170,11 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
             </div>
             {speechEnabled && <label className="flex max-w-sm flex-col gap-1 text-sm font-medium text-gray-900">
               Read-aloud voice
-              <select value={chatVoice} disabled={voiceLoading || voiceSaving} onChange={(event) => void changeVoice(event.target.value as "jude" | "idera")} className="min-h-11 rounded-xl border border-accent-800 bg-white px-3 py-2 font-normal disabled:opacity-60">
-                <option value="jude">Jude</option>
-                <option value="idera">Idera</option>
+              <select value={chatVoice} disabled={voiceLoading || voiceSaving} onChange={(event) => {
+                const voice = event.target.value;
+                if (isSpeechVoice(voice)) void changeVoice(voice);
+              }} className="min-h-11 rounded-xl border border-accent-800 bg-white px-3 py-2 font-normal disabled:opacity-60">
+                {SPEECH_VOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>}
             {selectedChatStarted && <p className="text-xs text-gray-600">Subject and topic are fixed after your first message. Start a new chat to change them.</p>}

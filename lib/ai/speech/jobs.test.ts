@@ -10,7 +10,7 @@ vi.mock("@/lib/prisma", () => ({
 
 import { enqueueSpeechJob, readSpeechJob, speechJobId, speechText } from "./jobs";
 
-const request = { id: "job", messageId: "message", voice: "jude" as const };
+const request = { id: "job", messageId: "message", voice: "en-GB" as const };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -22,7 +22,7 @@ describe("speech job admission", () => {
   it("keeps formatting and citation markers out of the fingerprinted speech text", () => {
     const text = speechText("## **Hello** [read more](https://example.test) [12]\n");
     expect(text).toBe("Hello read more");
-    expect(speechJobId("message", "jude", text)).not.toBe(speechJobId("message", "idera", text));
+    expect(speechJobId("message", "en-GB", text)).not.toBe(speechJobId("message", "en-US", text));
   });
 
   it("reuses live work for the same reply", async () => {
@@ -36,6 +36,9 @@ describe("speech job admission", () => {
   it("enforces the queue capacity across replies", async () => {
     store.aiSpeechJob.count.mockResolvedValue(2);
     expect(await enqueueSpeechJob(request)).toBeNull();
+    expect(store.aiSpeechJob.count).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ voice: { in: ["en-GB", "en-US"] } }),
+    }));
     expect(store.aiSpeechJob.upsert).not.toHaveBeenCalled();
   });
 

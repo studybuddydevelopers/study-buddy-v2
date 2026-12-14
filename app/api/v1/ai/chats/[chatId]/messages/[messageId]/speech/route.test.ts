@@ -22,12 +22,12 @@ import { GET, POST } from "./route";
 
 const context = { params: Promise.resolve({ chatId: "chat-1", messageId: "message-1" }) };
 const endpoint = "https://example.test/api/v1/ai/chats/chat-1/messages/message-1/speech";
-const request = (voice = "jude") => new Request(endpoint, {
+const request = (voice = "en-GB") => new Request(endpoint, {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ voice }),
 });
-const poll = () => new Request(endpoint + "?voice=idera");
+const poll = () => new Request(endpoint + "?voice=en-US");
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -70,13 +70,13 @@ describe("read-aloud queue route", () => {
     expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 
-  it("queues work immediately and uses the same content key for polling", async () => {
+  it("maps a retired voice to the new queue and uses the same content key for polling", async () => {
     const queued = await POST(request("idera"), context);
     expect(queued.status).toBe(202);
-    expect(queued.headers.get("retry-after")).toBe("5");
+    expect(queued.headers.get("retry-after")).toBe("2");
     expect(await queued.json()).toEqual({ status: "preparing" });
     const input = mocks.enqueue.mock.calls[0][0];
-    expect(input).toMatchObject({ messageId: "message-1", voice: "idera" });
+    expect(input).toMatchObject({ messageId: "message-1", voice: "en-US" });
     expect(input).not.toHaveProperty("text");
 
     mocks.lookup.mockResolvedValue({ status: "READY", audio: Buffer.from("RIFF") });
@@ -89,7 +89,7 @@ describe("read-aloud queue route", () => {
   });
 
   it("returns the current reply rather than cached audio for an older version", async () => {
-    await POST(request("idera"), context);
+    await POST(request("en-US"), context);
     mocks.find.mockResolvedValue({ content: "An updated reply" });
     mocks.lookup.mockResolvedValue(null);
     expect((await GET(poll(), context)).status).toBe(410);

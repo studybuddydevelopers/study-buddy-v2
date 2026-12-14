@@ -6,7 +6,7 @@ test("reads a response, caches it and uses the selected voice", async ({ page })
     HTMLMediaElement.prototype.play = async function () {};
     HTMLMediaElement.prototype.pause = function () {};
   });
-  let preferred = "jude";
+  let preferred = "en-GB";
   const requests: string[] = [];
   const wav = Buffer.alloc(244);
   wav.write("RIFF", 0); wav.writeUInt32LE(236, 4); wav.write("WAVEfmt ", 8);
@@ -35,10 +35,10 @@ test("reads a response, caches it and uses the selected voice", async ({ page })
   await page.getByRole("button", { name: "Stop reading response" }).click();
   await read.click();
   await expect(page.getByRole("button", { name: "Stop reading response" })).toBeVisible();
-  expect(requests).toEqual(["jude"]);
+  expect(requests).toEqual(["en-GB"]);
   await page.getByRole("button", { name: "Chat settings", exact: true }).click();
-  await page.getByLabel("Read-aloud voice").selectOption("idera");
-  await expect.poll(() => preferred).toBe("idera");
+  await page.getByLabel("Read-aloud voice").selectOption("en-US");
+  await expect.poll(() => preferred).toBe("en-US");
   await read.click();
-  await expect.poll(() => requests).toEqual(["jude", "idera"]);
+  await expect.poll(() => requests).toEqual(["en-GB", "en-US"]);
 });

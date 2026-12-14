@@ -1,4 +1,6 @@
-export async function fetchSpeechAudio(endpoint: string, voice: "jude" | "idera", signal: AbortSignal) {
+import type { SpeechVoice } from "@/lib/ai/speech/voices";
+
+export async function fetchSpeechAudio(endpoint: string, voice: SpeechVoice, signal: AbortSignal) {
   const statusUrl = `${endpoint}?voice=${voice}`;
   const deadline = Date.now() + 10 * 60_000;
   let response = await fetch(endpoint, {

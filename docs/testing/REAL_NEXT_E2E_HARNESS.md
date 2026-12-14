@@ -67,10 +67,9 @@ The `Real Next.js E2E` job in `.github/workflows/ci.yml`:
 The job is independent of the existing full CI job, so a failure in either
 layer blocks the pull request when both checks are required.
 
-The Nigerian read-aloud feature branch adds a real-model spec to the default
-discovery set. It requires a provisioned speech runtime and a portable output
-path before running on the standard CI runner. The fixture browser test does
-not need those assets. [Read-aloud verification](../../scripts/speech/README.md#local-verification)
+The read-aloud spec uses the real queue and a synthetic WAV renderer in CI.
+To test the actual British and American English voices, supply the locally
+provisioned Kokoro runtime and asset paths. [Read-aloud verification](../../scripts/speech/README.md#local-verification)
 
 ## Student journeys
 

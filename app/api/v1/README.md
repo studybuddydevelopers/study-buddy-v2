@@ -50,8 +50,8 @@ Profile
 
 Settings and summaries
 ----------------------
-- GET `/settings` (auth) — Returns `{ settings }` with `cloudPracticeDraftsEnabled`, `lowDataModeEnabled` and `updatedAt`. The settings include `chatVoice`, which defaults to `jude`.
-- PATCH `/settings` (auth) — Partial update of the boolean preferences. The `chatVoice` preference accepts `jude` or `idera`. Returns `{ success: true, settings }`. Keep local preference state in sync through the existing provider.
+- GET `/settings` (auth) — Returns `{ settings }` with `cloudPracticeDraftsEnabled`, `lowDataModeEnabled` and `updatedAt`. The settings include `chatVoice`, which defaults to `en-GB`.
+- PATCH `/settings` (auth) — Partial update of the boolean preferences. The `chatVoice` preference accepts `en-GB` or `en-US`. Older Jude and Idera IDs resolve to those preferences respectively. Returns `{ success: true, settings }`. Keep local preference state in sync through the existing provider.
 - GET `/dashboard/stats` (auth) — Supplies dashboard activity, continuation and topic-insight summaries. This is not an AI-generation request.
 - GET `/materials/overview` (auth) — Supplies subject/topic availability and learner activity for the materials screen. Empty results must render a useful empty state.
 
@@ -76,7 +76,7 @@ AI
 - GET `/ai/chats/:chatId/messages` (auth) — Query: `page?=1`, `pageSize?=50` (max 100). Lists messages ordered by `createdAt ASC, id ASC`.
 - GET `/ai/chats/:chatId/messages/:messageId/report` (auth) — Returns the owned completed tutor response's report receipt/status, or `null` when none exists.
 - POST `/ai/chats/:chatId/messages/:messageId/report` (auth) — Body: `reason` (`INCORRECT`, `INCOMPLETE`, `UNSAFE`, `OTHER`), optional `details` (max 2000 characters). Creates or returns the response's existing report; the server attaches the owned message and question. Requires the chat-report migration.
-- POST `/ai/chats/:chatId/messages/:messageId/speech` (read-aloud enabled, AI access required) — Body `{ voice }` accepts `jude` or `idera`. Queues audio for the authenticated learner's own completed tutor response in an active chat. Returns `202` with `Retry-After` while preparing or private `audio/wav` when already ready.
+- POST `/ai/chats/:chatId/messages/:messageId/speech` (read-aloud enabled, AI access required) — Body `{ voice }` accepts `en-GB` or `en-US`. Queues audio for the authenticated learner's own completed tutor response in an active chat. Returns `202` with `Retry-After` while preparing or private `audio/wav` when already ready.
 - GET `/ai/chats/:chatId/messages/:messageId/speech?voice=…` (same access requirements) — Checks an existing job for the current version of the reply. Returns the same preparing or audio response, `410` for expired jobs and `503` for failures. The endpoint never enqueues work. [Runtime and release requirements](../../../scripts/speech/README.md#shared-release)
 - POST `/ai/chats/:chatId/messages` (auth) — Body: `message` (1–4000 chars), `clientRequestId` (req). Creates/persists one user message, one empty pending assistant message, and one generation request. Duplicate completed/pending requests return existing state. Duplicate failed requests return failed state with `retryRequired`; use retry endpoint.
 - POST `/ai/chats/:chatId/requests/:requestId/retry` (auth) — Atomically retries a failed generation request without duplicating the user or assistant message.

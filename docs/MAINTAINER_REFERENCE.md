@@ -135,7 +135,7 @@ needs the deployed revision and the relevant private evidence.
 
 | Work | Verified source state | Next evidence |
 | --- | --- | --- |
-| Nigerian read-aloud | PR #99 merged into `staging`. The voice migration is applied in staging and CI exercises the speech flow with a fixture. | Provisioned Linux runtime, staging playback and human listening review. [Voice handoff](AI_CONTINUATION.md#nigerian-read-aloud-handoff) |
+| Chat read-aloud | PR #102 added the private queue in staging. The voice replacement uses British English and American English. | Match the web and worker revisions and verify real playback before production. [Voice handoff](AI_CONTINUATION.md#read-aloud-handoff) |
 | Mobile auth | PR #88 merged to `staging`. | Physical-phone use of the actual release candidate, then a scoped production PR. [Deferred staging checks](../README.md#deferred-staging-checks) |
 | Guardian withdrawal | PRs #82 and #83 merged to `staging`. | Verified restoration, intended migrations, operator access and protected smoke evidence before production release. [Guardian workflow](compliance/PARENTAL_AUTHORIZATION_RECORD.md#decisions-after-withdrawal) |
 | Beta | Readiness gates are tracked in the beta and private launch records. | Live email and alert checks, backup restoration, privacy readiness, accessibility and co-founder approval. [Beta readiness checklist](BETA_READINESS.md#required-before-inviting-beta-users) |

@@ -159,10 +159,9 @@ the secret manager.
    delivery. Keep AI and WhatsApp unavailable to under-18s until the assessment
    and approvals are complete.
    [Compliance work queue](./docs/compliance/NEXT_IMPLEMENTATION_TODOS.md)
-5. **Prepare the staging read-aloud trial.** The code and voice migration are
-   on staging. Provision and verify the Linux speech runtime before enabling
-   read-aloud, then test both voices with a disposable account.
-   [Read-aloud handoff](./docs/AI_CONTINUATION.md#nigerian-read-aloud-handoff)
+5. **Verify the staging read-aloud trial.** Match the web and private speech
+   worker revisions, then test both English voices with a disposable account.
+   [Read-aloud handoff](./docs/AI_CONTINUATION.md#read-aloud-handoff)
 
 **If you can only work locally:** run the disposable end-to-end harness and
 check **Materials → Practice Questions by Topic → answer a question →
@@ -176,7 +175,7 @@ checks open for a maintainer with access.
 
 **If you are working on AI:** `/chat` is saved general chat, not a grounded
 tutor. Start with the [AI continuation checkpoint](./docs/AI_CONTINUATION.md),
-including the [Nigerian read-aloud handoff](./docs/AI_CONTINUATION.md#nigerian-read-aloud-handoff)
+including the [read-aloud handoff](./docs/AI_CONTINUATION.md#read-aloud-handoff)
 if you are picking up that feature. Then follow the
 [AI change process](./docs/AI_CHANGE_PROCESS.md). Grounded chat remains
 **DO_NOT_ENABLE**; do not flip its flag, reuse consumed holdouts, or treat a
