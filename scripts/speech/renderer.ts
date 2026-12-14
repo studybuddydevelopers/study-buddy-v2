@@ -4,14 +4,15 @@ import { readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { SPEECH_MAX_AUDIO_BYTES, type SpeechVoice } from "@/lib/ai/speech/jobs";
+import { SPEECH_MAX_AUDIO_BYTES } from "@/lib/ai/speech/jobs";
+import type { SpeechVoice } from "@/lib/ai/speech/voices";
 
 export function createSpeechRenderer() {
   let child: ChildProcessWithoutNullStreams | undefined;
 
   function start() {
-    const voiceDir = process.env.STUDY_BUDDY_VOICE_DIR || join(process.cwd(), "output/nigerian-voices");
-    const python = process.env.STUDY_BUDDY_VOICE_PYTHON || join(voiceDir, ".yarn-venv/bin/python");
+    const voiceDir = process.env.STUDY_BUDDY_VOICE_DIR || join(process.cwd(), "output/english-voices");
+    const python = process.env.STUDY_BUDDY_VOICE_PYTHON || join(voiceDir, ".venv/bin/python");
     const processHandle = spawn(python, [join(process.cwd(), "scripts/speech/generate.py"), "--worker"], {
       cwd: tmpdir(),
       stdio: "pipe",
@@ -20,6 +21,7 @@ export function createSpeechRenderer() {
         PATH: process.env.PATH,
         HOME: process.env.HOME,
         TMPDIR: tmpdir(),
+        PYTHONDONTWRITEBYTECODE: "1",
         STUDY_BUDDY_VOICE_DIR: voiceDir,
         STUDY_BUDDY_E2E_TEST_MODE: process.env.STUDY_BUDDY_E2E_TEST_MODE,
       },
