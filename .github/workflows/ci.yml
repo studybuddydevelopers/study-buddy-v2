@@ -23,7 +23,8 @@ concurrency:
 jobs:
   full-ci:
     name: Full CI
-    runs-on: ubuntu-latest
+    # Keep apt and Playwright dependencies on the same Ubuntu release as the other gates.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       CI: "true"
@@ -127,7 +128,7 @@ jobs:
 
   real-next-e2e:
     name: Real Next.js E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
       postgres:
@@ -201,7 +202,7 @@ jobs:
 
   database-security:
     name: Database migrations, roles and RLS
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres:
