@@ -14,10 +14,15 @@ test("a signed-in learner hears both voices and reuses cached audio", async ({ p
     await page.goto("/chat");
     await expect(page.getByText("Let us work through this question together", { exact: false })).toBeVisible();
     let count = 0;
-    page.on("request", (request) => { if (request.url().includes("/speech")) count++; });
+    page.on("request", (request) => {
+      if (request.url().includes("/speech") && request.method() === "POST") count++;
+    });
     const read = page.getByRole("button", { name: "Read response aloud" });
-    const first = page.waitForResponse((response) => response.url().includes("/speech") && response.request().method() === "POST", { timeout: 180_000 });
+    const queued = page.waitForResponse((response) => response.url().endsWith("/speech") && response.request().method() === "POST");
+    const first = page.waitForResponse((response) => response.url().includes("/speech?voice=jude") && response.status() === 200, { timeout: 180_000 });
     await read.click();
+    expect((await queued).status()).toBe(202);
+    await expect(page.getByRole("status").filter({ hasText: "Preparing audio" })).toBeVisible();
     const firstResponse = await first;
     expect(firstResponse.status()).toBe(200);
     expect(firstResponse.headers()["content-type"]).toContain("audio/wav");
@@ -35,13 +40,16 @@ test("a signed-in learner hears both voices and reuses cached audio", async ({ p
     await page.getByRole("button", { name: "Chat settings", exact: true }).click();
     await page.getByLabel("Read-aloud voice").selectOption("idera");
     await expect.poll(async () => (await database.userSettings.findUnique({ where: { userId: fixtureUsers.learner.id } }))?.chatVoice).toBe("idera");
-    const second = page.waitForResponse((response) => response.url().includes("/speech") && response.request().method() === "POST", { timeout: 180_000 });
+    const second = page.waitForResponse((response) => response.url().includes("/speech?voice=idera") && response.status() === 200, { timeout: 180_000 });
     await read.click();
     const secondResponse = await second;
     expect(secondResponse.status()).toBe(200);
     const idera = await secondResponse.body();
     expect(idera.toString("ascii", 0, 4)).toBe("RIFF");
     expect(idera.equals(jude)).toBe(false);
+    if (!process.env.STUDY_BUDDY_VOICE_PYTHON) {
+      expect(idera.readUInt32LE(46)).toBe(jude.readUInt32LE(46));
+    }
     await testInfo.attach("idera", { body: idera, contentType: "audio/wav" });
     expect(count).toBe(2);
     await page.reload();
