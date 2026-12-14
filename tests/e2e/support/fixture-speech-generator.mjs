@@ -3,13 +3,14 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
 
 if (process.env.STUDY_BUDDY_E2E_TEST_MODE !== "true") {
   throw new Error("The speech fixture requires the isolated browser harness.");
 }
 
 for await (const input of createInterface({ input: process.stdin })) {
-  const { output, voice } = JSON.parse(input);
+  const { output, voice, text } = JSON.parse(input);
   const file = resolve(output);
   if (
     dirname(file) !== resolve(tmpdir()) ||
@@ -19,8 +20,9 @@ for await (const input of createInterface({ input: process.stdin })) {
     throw new Error("Invalid speech fixture request.");
   }
 
-  const sampleRate = 8_000;
-  const sampleCount = sampleRate * 8;
+  if (text.startsWith("Let us work through")) await delay(2_500);
+  const sampleRate = 24_000;
+  const sampleCount = sampleRate * 2;
   const wav = Buffer.alloc(44 + sampleCount * 2);
   wav.write("RIFF", 0);
   wav.writeUInt32LE(wav.length - 8, 4);
