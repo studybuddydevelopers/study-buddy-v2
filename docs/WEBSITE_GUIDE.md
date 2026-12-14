@@ -321,8 +321,8 @@ the client waits for message responses. See the [AI guide](../AI_FEATURES_GUIDE.
 
 ### Read-aloud and restricted support
 
-When Nigerian read-aloud is enabled, a completed tutor reply exposes
-**Read response aloud** and a stop control. Select **Jude** or **Idera** in
+When read-aloud is enabled, a completed tutor reply exposes
+**Read response aloud** and a stop control. Select **British English** or **American English** in
 **Chat settings → Read-aloud voice**. The preference is saved per account.
 Exercise loading, stopping, retry, repeat playback and preference persistence
 in the fixture suite. For real audio, use the provisioned local harness and
