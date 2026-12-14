@@ -68,6 +68,8 @@ The job is independent of the existing full CI job, so a failure in either
 layer blocks the pull request when both checks are required.
 
 The read-aloud spec uses the real queue and a synthetic WAV renderer in CI.
+It checks that playback begins while the next phrase is still being
+generated, then checks cached replay, stop and the saved voice preference.
 To test the actual British and American English voices, supply the locally
 provisioned Kokoro runtime and asset paths. [Read-aloud verification](../../scripts/speech/README.md#local-verification)
 

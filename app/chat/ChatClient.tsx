@@ -3,7 +3,7 @@
 
 import { DEFAULT_SPEECH_VOICE, isSpeechVoice, parseSpeechVoice, SPEECH_VOICES, type SpeechVoice } from "@/lib/ai/speech/voices";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchSpeechAudio } from "./speech-audio";
+import { playSpeechFromServer } from "./speech-playback";
 import { openedToday, readOpenedChats, saveOpenedChats, type OpenedChat } from "./opened-chats";
 import { ArrowDown, ArrowUp, LoaderCircle, LockKeyhole, Pencil, Search, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
 import Image from "@/components/Image";
@@ -314,14 +314,31 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
       let url = speechCacheRef.current.get(key);
       if (!url) {
         const endpoint = `/api/v1/ai/chats/${encodeURIComponent(selectedChatId)}/messages/${encodeURIComponent(message.id)}/speech`;
-        const blob = await fetchSpeechAudio(endpoint, chatVoice, controller.signal);
+        const streamed = await playSpeechFromServer(
+          endpoint,
+          chatVoice,
+          controller.signal,
+          () => setSpeechState("playing"),
+          (blob) => {
+            const cachedUrl = URL.createObjectURL(blob);
+            speechCacheRef.current.set(key, cachedUrl);
+            if (speechCacheRef.current.size > 12) {
+              const oldest = speechCacheRef.current.entries().next().value;
+              if (oldest) {
+                URL.revokeObjectURL(oldest[1]);
+                speechCacheRef.current.delete(oldest[0]);
+              }
+            }
+            return cachedUrl;
+          },
+        );
         if (controller.signal.aborted) return;
-        url = URL.createObjectURL(blob);
-        speechCacheRef.current.set(key, url);
-        if (speechCacheRef.current.size > 12) {
-          const oldest = speechCacheRef.current.keys().next().value;
-          if (oldest) { URL.revokeObjectURL(speechCacheRef.current.get(oldest)!); speechCacheRef.current.delete(oldest); }
+        if (!streamed) {
+          setSpeechMessageId(null);
+          setSpeechState("idle");
+          return;
         }
+        url = streamed;
       }
       const audio = new Audio(url);
       audioRef.current = audio;

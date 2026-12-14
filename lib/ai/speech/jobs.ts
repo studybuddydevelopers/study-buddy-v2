@@ -5,7 +5,6 @@ import { SPEECH_VOICE_IDS, type SpeechVoice } from "./voices";
 export const SPEECH_POLL_SECONDS = 2;
 export const SPEECH_JOB_LIFETIME_MS = 10 * 60_000;
 export const SPEECH_CACHE_LIFETIME_MS = 30 * 60_000;
-export const SPEECH_MAX_AUDIO_BYTES = 32 * 1024 * 1024;
 const MAX_ACTIVE_SPEECH_JOBS = 2;
 
 export function speechText(markdown: string) {
@@ -21,11 +20,11 @@ export function speechText(markdown: string) {
 
 export function speechJobId(messageId: string, voice: SpeechVoice, text: string) {
   return createHash("sha256")
-    .update(JSON.stringify(["kokoro-v1.0", messageId, voice, text]))
+    .update(JSON.stringify(["kokoro-v1.0-phrases", messageId, voice, text]))
     .digest("hex");
 }
 
-const publicJobFields = { status: true, expiresAt: true, audio: true } as const;
+const publicJobFields = { status: true, createdAt: true, expiresAt: true, audio: true } as const;
 
 export function readSpeechJob(id: string) {
   return prisma.aiSpeechJob.findFirst({
@@ -52,10 +51,11 @@ export async function enqueueSpeechJob(input: { id: string; messageId: string; v
     });
     if (active >= MAX_ACTIVE_SPEECH_JOBS) return null;
 
+    if (existing) await tx.aiSpeechChunk.deleteMany({ where: { jobId: input.id } });
     const expiresAt = new Date(now.getTime() + SPEECH_JOB_LIFETIME_MS);
     return tx.aiSpeechJob.upsert({
       where: { id: input.id },
-      create: { ...input, expiresAt },
+      create: { ...input, createdAt: now, expiresAt },
       update: {
         status: "QUEUED",
         attempts: 0,
