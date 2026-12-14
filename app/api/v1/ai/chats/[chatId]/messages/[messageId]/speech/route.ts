@@ -5,13 +5,12 @@ import { enforceRateLimitRules } from "@/lib/security/rate-limit";
 import { parseJsonObjectRequest } from "@/lib/security/request-body";
 import {
   enqueueSpeechJob,
-  isSpeechVoice,
   readSpeechJob,
   SPEECH_POLL_SECONDS,
   speechJobId,
   speechText,
-  type SpeechVoice,
 } from "@/lib/ai/speech/jobs";
+import { parseSpeechVoice, type SpeechVoice } from "@/lib/ai/speech/voices";
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ chatId: string; messageId: string }> };
@@ -31,15 +30,16 @@ async function readRequest(request: Request, context: Context, enqueue: boolean)
     return { response: speechError("Read-aloud is unavailable.", 503) };
   }
 
-  let voice: unknown;
+  let requestedVoice: unknown;
   if (enqueue) {
     const parsed = await parseJsonObjectRequest(request, 1024);
     if (!parsed.ok) return { response: parsed.response };
-    voice = parsed.data.voice;
+    requestedVoice = parsed.data.voice;
   } else {
-    voice = new URL(request.url).searchParams.get("voice");
+    requestedVoice = new URL(request.url).searchParams.get("voice");
   }
-  if (!isSpeechVoice(voice)) return { response: speechError("Invalid voice.", 400) };
+  const voice = parseSpeechVoice(requestedVoice);
+  if (!voice) return { response: speechError("Invalid voice.", 400) };
 
   const { chatId, messageId } = await context.params;
   const message = await prisma.aiChatMessage.findFirst({
