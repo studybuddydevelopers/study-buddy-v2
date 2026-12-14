@@ -1,0 +1,12 @@
+.git
+.agents
+.codex
+.railway
+.supabase
+.env*
+**/.env*
+.next
+node_modules
+output
+coverage
+*.log
