@@ -770,11 +770,22 @@ model AiSpeechJob {
   expiresAt  DateTime
   audio      Bytes?
 
-  message AiChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  message AiChatMessage  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  chunks  AiSpeechChunk[]
 
   @@index([status, createdAt, id])
   @@index([expiresAt])
   @@index([messageId])
+}
+
+model AiSpeechChunk {
+  jobId  String @db.VarChar(64)
+  offset Int
+  pcm    Bytes
+
+  job AiSpeechJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([jobId, offset])
 }
 
 model AiChatMessageReport {
