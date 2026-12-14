@@ -14,7 +14,7 @@ for await (const input of createInterface({ input: process.stdin })) {
   if (
     dirname(file) !== resolve(tmpdir()) ||
     !/^study-buddy-speech-[a-f0-9-]+\.wav$/.test(basename(file)) ||
-    (voice !== "jude" && voice !== "idera")
+    (voice !== "en-GB" && voice !== "en-US")
   ) {
     throw new Error("Invalid speech fixture request.");
   }
@@ -35,7 +35,7 @@ for await (const input of createInterface({ input: process.stdin })) {
   wav.write("data", 36);
   wav.writeUInt32LE(sampleCount * 2, 40);
   // Mark the selected voice in otherwise silent audio.
-  wav.writeInt16LE(voice === "jude" ? 1 : 2, 44);
+  wav.writeInt16LE(voice === "en-GB" ? 1 : 2, 44);
   wav.writeUInt32LE(process.pid, 46);
   await writeFile(file, wav);
   console.log("READY");
