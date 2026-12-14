@@ -7,8 +7,10 @@ import {
   speechJobId,
   speechText,
 } from "@/lib/ai/speech/jobs";
-import { isSpeechVoice, SPEECH_VOICE_IDS } from "@/lib/ai/speech/voices";
+import { DEFAULT_SPEECH_VOICE, isSpeechVoice, SPEECH_VOICE_IDS } from "@/lib/ai/speech/voices";
 import { prisma } from "@/lib/prisma";
+import { speechPhrases } from "@/lib/ai/speech/phrases";
+import { SPEECH_MAX_AUDIO_BYTES, SPEECH_WAV_HEADER_SIZE, speechWavHeader } from "@/lib/ai/speech/pcm";
 import { createSpeechRenderer } from "./renderer";
 
 const LEASE_MS = 45_000;
@@ -68,6 +70,7 @@ async function cleanupJobs() {
     where: { status: "RUNNING", attempts: { gte: MAX_ATTEMPTS }, leaseUntil: { lte: now } },
     data: { status: "FAILED", leaseToken: null, leaseUntil: null },
   });
+  await prisma.aiSpeechChunk.deleteMany({ where: { job: { status: "FAILED" } } });
 }
 
 async function currentSpeechText(job: Claim) {
@@ -114,17 +117,87 @@ async function keepLease(job: Claim, heartbeat: AbortController, work: AbortCont
   }
 }
 
+async function generateJob(job: Claim, renderer: ReturnType<typeof createSpeechRenderer>, signal: AbortSignal) {
+  const input = await currentSpeechText(job);
+  if (!input) throw new Error("Speech request no longer eligible");
+
+  const phrases = speechPhrases(input.text);
+  const chunks = await prisma.aiSpeechChunk.findMany({
+    where: { jobId: job.id }, orderBy: { offset: "asc" }, select: { pcm: true },
+  });
+  const pcmParts = chunks.map(({ pcm }) => pcm);
+  let pcmBytes = pcmParts.reduce((total, pcm) => total + pcm.byteLength, 0);
+
+  for (const phrase of phrases.slice(pcmParts.length)) {
+    const wave = await renderer.render(phrase, input.voice, signal);
+    const pcm = wave.subarray(SPEECH_WAV_HEADER_SIZE);
+    const expectedHeader = speechWavHeader(pcm.byteLength);
+    if (!wave.subarray(0, SPEECH_WAV_HEADER_SIZE).equals(expectedHeader) || !pcm.byteLength || pcm.byteLength % 2 !== 0) {
+      throw new Error("Speech returned invalid PCM");
+    }
+    if (pcmBytes + pcm.byteLength + SPEECH_WAV_HEADER_SIZE > SPEECH_MAX_AUDIO_BYTES) {
+      throw new Error("Speech reply exceeds the audio limit");
+    }
+    signal.throwIfAborted();
+    if (!await currentSpeechText(job)) throw new Error("Speech request no longer eligible");
+    signal.throwIfAborted();
+
+    await prisma.$transaction(async (tx) => {
+      // Lock and check the active lease before publishing this phrase.
+      const lease = await tx.aiSpeechJob.updateMany({
+        where: activeClaim(job),
+        data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
+      });
+      if (lease.count !== 1) throw new Error("Speech lease expired");
+      await tx.aiSpeechChunk.create({ data: { jobId: job.id, offset: pcmBytes, pcm } });
+    });
+
+    pcmParts.push(pcm);
+    pcmBytes += pcm.byteLength;
+  }
+
+  signal.throwIfAborted();
+  if (!pcmBytes || !await currentSpeechText(job)) throw new Error("Speech request no longer eligible");
+  signal.throwIfAborted();
+
+  const audio = Buffer.concat([speechWavHeader(pcmBytes), ...pcmParts], pcmBytes + SPEECH_WAV_HEADER_SIZE);
+  await prisma.$transaction(async (tx) => {
+    const ready = await tx.aiSpeechJob.updateMany({
+      where: activeClaim(job),
+      data: {
+        status: "READY",
+        audio,
+        expiresAt: new Date(Date.now() + SPEECH_CACHE_LIFETIME_MS),
+        leaseToken: null,
+        leaseUntil: null,
+      },
+    });
+    // A reader sees either the in-progress phrases or the complete WAV.
+    if (ready.count === 1) await tx.aiSpeechChunk.deleteMany({ where: { jobId: job.id } });
+  });
+}
+
 async function run() {
   const renderer = createSpeechRenderer();
   const shutdown = new AbortController();
   process.once("SIGTERM", () => shutdown.abort());
   process.once("SIGINT", () => shutdown.abort());
-  await prisma.$connect();
-  await cleanupJobs();
-  console.log("Speech worker ready");
-
-  let nextCleanup = Date.now() + CLEANUP_MS;
   try {
+    await prisma.$connect();
+    await cleanupJobs();
+    const warmup = new AbortController();
+    const abortWarmup = () => warmup.abort();
+    const warmupTimeout = setTimeout(abortWarmup, 30_000);
+    shutdown.signal.addEventListener("abort", abortWarmup, { once: true });
+    if (shutdown.signal.aborted) abortWarmup();
+    try {
+      await renderer.render("Ready to read.", DEFAULT_SPEECH_VOICE, warmup.signal);
+    } finally {
+      clearTimeout(warmupTimeout);
+      shutdown.signal.removeEventListener("abort", abortWarmup);
+    }
+    console.log("Speech worker ready");
+    let nextCleanup = Date.now() + CLEANUP_MS;
     while (!shutdown.signal.aborted) {
       if (Date.now() >= nextCleanup) {
         await cleanupJobs();
@@ -132,7 +205,7 @@ async function run() {
       }
       const job = await claimJob();
       if (!job) {
-        await delay(1_000, undefined, { signal: shutdown.signal }).catch(() => {});
+        await delay(500, undefined, { signal: shutdown.signal }).catch(() => {});
         continue;
       }
 
@@ -144,22 +217,7 @@ async function run() {
       shutdown.signal.addEventListener("abort", abort, { once: true });
       if (shutdown.signal.aborted) abort();
       try {
-        const input = await currentSpeechText(job);
-        if (!input) throw new Error("Speech request no longer eligible");
-        const audio = await renderer.render(input.text, input.voice, work.signal);
-        work.signal.throwIfAborted();
-        if (!await currentSpeechText(job)) throw new Error("Speech request no longer eligible");
-        work.signal.throwIfAborted();
-        await prisma.aiSpeechJob.updateMany({
-          where: activeClaim(job),
-          data: {
-            status: "READY",
-            audio,
-            expiresAt: new Date(Date.now() + SPEECH_CACHE_LIFETIME_MS),
-            leaseToken: null,
-            leaseUntil: null,
-          },
-        });
+        await generateJob(job, renderer, work.signal);
       } catch {
         if (!shutdown.signal.aborted && !work.signal.aborted) {
           await prisma.aiSpeechJob.updateMany({
