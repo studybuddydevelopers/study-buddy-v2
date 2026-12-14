@@ -22,53 +22,24 @@ same revision, or approved for learners. Keep `AI_GROUNDED_CHAT_ENABLED=false`;
 the normal deployed pipeline remains `legacy`. Do not describe general chat as
 resource-grounded or citation-backed.
 
-## Nigerian read-aloud handoff
+## Read-aloud handoff
 
-Checked on 13 December 2026. PR #99 merged the voice source, tests and migration
-into protected staging at `b2702f9`. PR #102 adds background processing after
-a Linux benchmark showed that longer replies can outlast a web request. Keep
-read-aloud disabled until the separate staging worker and playback are verified. Use the
-[speech guide](../scripts/speech/README.md) for setup and test commands. Keep
-the local model cache and generated audio outside Git.
+PR #102 merged the private queue into protected staging. Its initial voice
+trial confirmed background audio delivery and exposed long CPU generation times.
+The replacement uses British English and American English voices from Kokoro
+on the same private worker. The [speech guide](../scripts/speech/README.md)
+contains asset provisioning, legacy preference mapping, and verification.
 
-The supplied handover reports a passing run against disposable PostgreSQL and
-the Mac's local speech runtime. That run generated WAVs for **Jude** and
-**Idera**, exercised browser and server cache reuse, and confirmed the saved
-voice preference after refresh. The `20261211090000_chat_voice` migration adds
-`UserSettings.chatVoice` with Jude as the default. Staging Supabase has this
-migration. Verify the chosen database's status before any future apply.
-Human listening review is open.
-The selected scope is general Nigerian English with two voices. Community
-accent experiments remain deferred.
-
-The voice branch's `.gitignore` keeps the local `output/nigerian-voices/`
-collection out of Git. It still exists on the
-original Mac, but will not travel with the source: it contains the runtime,
-models, environments, samples and prototype materials. Obtain the assets
-through the task owner and consult the setup notes; ignoring them does not
-provision another machine.
-
-1. **Locate the feature candidate.** Use the feature branch and match its commit
-   to the test evidence before relying on the results. Ask the previous operator
-   for the runtime artifact and its provenance if the local collection is
-   unavailable. Install the speech runtime separately from the npm dependencies.
-2. **Continue locally while staging is blocked.** Use the fixture browser test
-   for playback controls when model assets are unavailable. On a host with
-   the assets, use disposable PostgreSQL and the real speech E2E test. Get a
-   listener to compare both generated clips with their source text, including
-   missed words, numbers and maths. Record results privately.
-3. **Prepare a staging playback trial.** Verify the intended staging service
-   and deployment through the private deployment record. Provision and
-   smoke-test the private Linux worker before enabling read-aloud. Apply
-   `20261214090000_queue_chat_speech` to the verified staging database first.
-   The default E2E job uses synthetic audio and a provisioned runner can use
-   the real model. See the [speech test commands](../scripts/speech/README.md#local-verification)
-   and the [migration runbook](DEPLOYMENT.md#database-changes).
-4. **Verify the feature on staging.** Use a disposable account to play both
-   voices from a completed chat response and confirm the preference survives
-   refresh. Check cold and cached playback and validate wording, numbers, and
-   longer answers with a human listener. Record the deployed revision and
-   separate approval before any production release.
+1. Match the feature candidate to the test record and check staging's current
+   web and worker revisions.
+2. Exercise both voices in the disposable harness. Compare audio with the source
+   text, including Nigerian place names, prices and maths.
+3. Follow the speech guide and [migration runbook](DEPLOYMENT.md#database-changes)
+   for the staging cutover. Verify the new database default and job constraint
+   before activating the paired web and worker release.
+4. Test both options, cancellation, stored preferences and cached playback on
+   protected staging. Record timing and listening evidence privately before
+   production promotion.
 
 ## Current Stage 4.1 checkpoint
 
