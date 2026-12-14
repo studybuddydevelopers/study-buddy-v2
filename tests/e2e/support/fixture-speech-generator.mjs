@@ -2,39 +2,41 @@
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
+import { createInterface } from "node:readline";
 
 if (process.env.STUDY_BUDDY_E2E_TEST_MODE !== "true") {
   throw new Error("The speech fixture requires the isolated browser harness.");
 }
 
-process.stdin.setEncoding("utf8");
-let input = "";
-for await (const chunk of process.stdin) input += chunk;
-const { output, voice } = JSON.parse(input);
-const file = resolve(output);
-if (
-  dirname(file) !== resolve(tmpdir()) ||
-  !/^study-buddy-speech-[a-f0-9-]+\.wav$/.test(basename(file)) ||
-  (voice !== "jude" && voice !== "idera")
-) {
-  throw new Error("Invalid speech fixture request.");
-}
+for await (const input of createInterface({ input: process.stdin })) {
+  const { output, voice } = JSON.parse(input);
+  const file = resolve(output);
+  if (
+    dirname(file) !== resolve(tmpdir()) ||
+    !/^study-buddy-speech-[a-f0-9-]+\.wav$/.test(basename(file)) ||
+    (voice !== "jude" && voice !== "idera")
+  ) {
+    throw new Error("Invalid speech fixture request.");
+  }
 
-const sampleRate = 8_000;
-const sampleCount = sampleRate * 8;
-const wav = Buffer.alloc(44 + sampleCount * 2);
-wav.write("RIFF", 0);
-wav.writeUInt32LE(wav.length - 8, 4);
-wav.write("WAVEfmt ", 8);
-wav.writeUInt32LE(16, 16);
-wav.writeUInt16LE(1, 20);
-wav.writeUInt16LE(1, 22);
-wav.writeUInt32LE(sampleRate, 24);
-wav.writeUInt32LE(sampleRate * 2, 28);
-wav.writeUInt16LE(2, 32);
-wav.writeUInt16LE(16, 34);
-wav.write("data", 36);
-wav.writeUInt32LE(sampleCount * 2, 40);
-// Mark the selected voice in otherwise silent audio.
-wav.writeInt16LE(voice === "jude" ? 1 : 2, 44);
-await writeFile(file, wav);
+  const sampleRate = 8_000;
+  const sampleCount = sampleRate * 8;
+  const wav = Buffer.alloc(44 + sampleCount * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(sampleCount * 2, 40);
+  // Mark the selected voice in otherwise silent audio.
+  wav.writeInt16LE(voice === "jude" ? 1 : 2, 44);
+  wav.writeUInt32LE(process.pid, 46);
+  await writeFile(file, wav);
+  console.log("READY");
+}
