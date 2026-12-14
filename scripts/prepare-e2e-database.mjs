@@ -1,7 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import { validateE2eDatabaseUrl } from "./e2e-database-url.cjs";
 import fixtureUsers from "../tests/e2e/support/fixture-users.json" with { type: "json" };
+
+export { validateE2eDatabaseUrl };
 
 export const E2E_USER = Object.freeze(fixtureUsers.learner);
 const E2E_PEER = Object.freeze(fixtureUsers.peer);
@@ -9,27 +12,6 @@ const E2E_PEER = Object.freeze(fixtureUsers.peer);
 const E2E_SUBJECT_ID = "22222222-2222-4222-8222-222222222222";
 const E2E_TOPIC_ID = "33333333-3333-4333-8333-333333333333";
 const E2E_QUESTION_ID = "44444444-4444-4444-8444-444444444444";
-
-export function validateE2eDatabaseUrl(value) {
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error("E2E_DATABASE_URL is required.");
-  }
-
-  const url = new URL(value);
-  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
-    throw new Error("E2E_DATABASE_URL must use PostgreSQL.");
-  }
-  if (!isLoopbackHostname(url.hostname)) {
-    throw new Error("E2E_DATABASE_URL must use a loopback host.");
-  }
-
-  const databaseName = decodeURIComponent(url.pathname.replace(/^\//, ""));
-  if (!/^[a-z][a-z0-9_]*_e2e$/i.test(databaseName)) {
-    throw new Error("The disposable database name must end in _e2e.");
-  }
-
-  return { url, databaseName };
-}
 
 async function recreateDatabase(connectionUrl, databaseName) {
   const maintenanceUrl = new URL(connectionUrl);
@@ -184,17 +166,6 @@ async function seedSyntheticJourney(databaseUrl) {
 
 function quoteIdentifier(value) {
   return `"${value.replaceAll('"', '""')}"`;
-}
-
-function isLoopbackHostname(hostname) {
-  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  return (
-    normalized === "localhost" ||
-    normalized.endsWith(".localhost") ||
-    normalized === "::1" ||
-    normalized === "0.0.0.0" ||
-    /^127(?:\.\d{1,3}){3}$/.test(normalized)
-  );
 }
 
 async function main() {
