@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
+  aiSpeechChunk: { deleteMany: vi.fn() },
   aiSpeechJob: { findUnique: vi.fn(), findFirst: vi.fn(), count: vi.fn(), upsert: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({
@@ -46,6 +47,7 @@ describe("speech job admission", () => {
     store.aiSpeechJob.findUnique.mockResolvedValue({ status: "READY", expiresAt: new Date(0) });
     store.aiSpeechJob.upsert.mockResolvedValue({ status: "QUEUED", audio: null });
     await enqueueSpeechJob(request);
+    expect(store.aiSpeechChunk.deleteMany).toHaveBeenCalledWith({ where: { jobId: request.id } });
     expect(store.aiSpeechJob.upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: request.id },
       create: expect.objectContaining(request),
