@@ -26,6 +26,31 @@ Linux, and test generation there with the intended memory and timeout settings.
 The generator uses Apple MPS when available and CPU otherwise. Record cold
 generation time, peak memory, and model provenance privately.
 
+### Optional Railway image
+
+Build the app and its Linux speech runtime with the same Dockerfile locally
+before selecting it on a Railway service. From the repository root, run:
+
+```bash
+docker build -f scripts/speech/Dockerfile.railway -t study-buddy-speech .
+```
+
+On the protected staging **web** service, set
+`RAILWAY_DOCKERFILE_PATH=scripts/speech/Dockerfile.railway` to select this
+image. The image includes Ghostscript and accepts the existing browser-safe
+Supabase and CAPTCHA build arguments. It installs the model from pinned
+upstream revisions and checks its weights, decoder, configuration and speaker
+files before bundling them. Inference uses the bundled files offline.
+
+Leave `STUDY_BUDDY_CHAT_SPEECH_ENABLED=false` during the image rollout.
+Verify the deployed app's health and generate both voices using a brief
+synthetic passage. Measure a representative tutor answer on the same CPU class
+and compare its generation time with the access proxy's request timeout. The
+endpoint waits for the complete WAV before replying. Once generation is
+consistently within the proxy limit, enable the flag for a protected staging
+trial and verify playback through the browser. To revert the image, disable
+speech and remove the Dockerfile selection from that service's variables.
+
 ## Local verification
 
 On 13 December 2026, revision `1bd131a` passed the speech E2E spec in
@@ -38,6 +63,13 @@ environment, and does not replace human listening review. The temporary
 Playwright configuration used the standard E2E harness with its app command
 changed to `npm run dev`; obtain the runtime as described above and follow
 the isolated harness before repeating the check.
+
+On 14 December an isolated Railway CPU benchmark generated short WAV clips for
+both voices. A longer response exceeded the time available for a synchronous
+browser request, including with lower-precision inference. Staging playback
+remains disabled pending an inference or delivery path that can handle longer
+answers. The synthetic clips and detailed equipment and timing records are in
+the private test handoff.
 
 Use the fixture browser case for playback controls and preference handling
 with simulated audio.
