@@ -20,11 +20,15 @@ test("reads a response, caches it and uses the selected voice", async ({ page })
   await page.route(`**/api/v1/ai/chats/${chat.id}/messages?*`, (route) => route.fulfill({ json: { messages: [{ id: "answer-1", chatId: chat.id, role: "ASSISTANT", content: "Hello", status: "COMPLETED", createdAt: chat.createdAt, citations: [] }] } }));
   await page.route(`**/api/v1/ai/chats/${chat.id}/messages/answer-1/speech`, (route) => {
     requests.push(route.request().postDataJSON().voice);
+    return route.fulfill({ status: 202, headers: { "Retry-After": "1" }, json: { status: "preparing" } });
+  });
+  await page.route(`**/api/v1/ai/chats/${chat.id}/messages/answer-1/speech?*`, (route) => {
     return route.fulfill({ status: 200, contentType: "audio/wav", body: wav });
   });
   await page.goto("/chat");
   const read = page.getByRole("button", { name: "Read response aloud" });
   await read.click();
+  await expect(page.getByRole("status").filter({ hasText: "Preparing audio" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop reading response" })).toBeVisible();
   await page.getByRole("button", { name: "Stop reading response" }).click();
   await read.click();
