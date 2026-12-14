@@ -25,8 +25,9 @@ resource-grounded or citation-backed.
 ## Nigerian read-aloud handoff
 
 Checked on 13 December 2026. PR #99 merged the voice source, tests and migration
-into protected staging at `b2702f9`. Read-aloud stays disabled on Railway until
-the Linux speech runtime is provisioned and verified. Use the
+into protected staging at `b2702f9`. PR #102 adds background processing after
+a Linux benchmark showed that longer replies can outlast a web request. Keep
+read-aloud disabled until the separate staging worker and playback are verified. Use the
 [speech guide](../scripts/speech/README.md) for setup and test commands. Keep
 the local model cache and generated audio outside Git.
 
@@ -58,8 +59,9 @@ provision another machine.
    missed words, numbers and maths. Record results privately.
 3. **Prepare a staging playback trial.** Verify the intended staging service
    and deployment through the private deployment record. Provision and
-   smoke-test the Linux speech runtime before enabling read-aloud. The
-   default E2E job uses synthetic audio and a provisioned runner can use
+   smoke-test the private Linux worker before enabling read-aloud. Apply
+   `20261214090000_queue_chat_speech` to the verified staging database first.
+   The default E2E job uses synthetic audio and a provisioned runner can use
    the real model. See the [speech test commands](../scripts/speech/README.md#local-verification)
    and the [migration runbook](DEPLOYMENT.md#database-changes).
 4. **Verify the feature on staging.** Use a disposable account to play both

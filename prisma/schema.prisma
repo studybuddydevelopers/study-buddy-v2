@@ -746,8 +746,35 @@ model AiChatMessage {
   currentGroundingAttempt    AiGroundingAttempt?  @relation("AiMessageCurrentGroundingAttempt", fields: [currentGroundingAttemptId], references: [id], onDelete: SetNull)
   citations                  AiMessageCitation[]
   report                     AiChatMessageReport?
+  speechJobs                 AiSpeechJob[]
 
   @@index([chatId, createdAt, id], map: "AiChatMessage_chatId_createdAt_id_idx")
+}
+
+enum AiSpeechJobStatus {
+  QUEUED
+  RUNNING
+  READY
+  FAILED
+}
+
+model AiSpeechJob {
+  id         String            @id @db.VarChar(64)
+  messageId  String
+  voice      String            @db.VarChar(5)
+  status     AiSpeechJobStatus @default(QUEUED)
+  attempts   Int               @default(0)
+  leaseToken String?           @db.Uuid
+  leaseUntil DateTime?
+  createdAt  DateTime          @default(now())
+  expiresAt  DateTime
+  audio      Bytes?
+
+  message AiChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt, id])
+  @@index([expiresAt])
+  @@index([messageId])
 }
 
 model AiChatMessageReport {

@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchSpeechAudio } from "./speech-audio";
 import { openedToday, readOpenedChats, saveOpenedChats, type OpenedChat } from "./opened-chats";
 import { ArrowDown, ArrowUp, LoaderCircle, LockKeyhole, Pencil, Search, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
 import Image from "@/components/Image";
@@ -311,12 +312,8 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
       const key = JSON.stringify([selectedChatId, message.id, chatVoice, message.text]);
       let url = speechCacheRef.current.get(key);
       if (!url) {
-        const response = await fetch(`/api/v1/ai/chats/${encodeURIComponent(selectedChatId)}/messages/${encodeURIComponent(message.id)}/speech`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice: chatVoice }), signal: controller.signal });
-        if (!response.ok) {
-          const data = await response.json().catch(() => null);
-          throw new Error(typeof data?.error === "string" ? data.error : "Could not read this response aloud. Please try again.");
-        }
-        const blob = await response.blob();
+        const endpoint = `/api/v1/ai/chats/${encodeURIComponent(selectedChatId)}/messages/${encodeURIComponent(message.id)}/speech`;
+        const blob = await fetchSpeechAudio(endpoint, chatVoice, controller.signal);
         if (controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
         speechCacheRef.current.set(key, url);
@@ -327,12 +324,30 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
       }
       const audio = new Audio(url);
       audioRef.current = audio;
-      audio.onended = () => { setSpeechState("idle"); setSpeechMessageId(null); audioRef.current = null; };
-      audio.onerror = () => { setSpeechState("idle"); setSpeechMessageId(null); setSpeechError("Could not play this response. Please try again."); };
+      audio.onended = () => {
+        if (audioRef.current !== audio) return;
+        setSpeechState("idle");
+        setSpeechMessageId(null);
+        audioRef.current = null;
+      };
+      audio.onerror = () => {
+        if (audioRef.current !== audio) return;
+        setSpeechState("idle");
+        setSpeechMessageId(null);
+        audioRef.current = null;
+        setSpeechError("Could not play this response. Please try again.");
+      };
       await audio.play();
       if (!controller.signal.aborted) setSpeechState("playing");
     } catch (error) {
-      if (!controller.signal.aborted) { setSpeechState("idle"); setSpeechMessageId(null); setSpeechError(error instanceof Error ? error.message : "Could not read this response aloud. Please try again."); }
+      if (!controller.signal.aborted) {
+        audioRef.current = null;
+        setSpeechState("idle");
+        setSpeechMessageId(null);
+        setSpeechError(error instanceof Error && error.name === "NotAllowedError"
+          ? "Audio is ready. Tap Read aloud again to play it."
+          : error instanceof Error ? error.message : "Could not read this response aloud. Please try again.");
+      }
     }
   }
 

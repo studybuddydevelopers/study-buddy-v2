@@ -1,0 +1,56 @@
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS worker-build
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json .npmrc ./
+COPY prisma ./prisma
+RUN npm ci --include=dev
+
+COPY tsconfig.json ./
+COPY lib ./lib
+COPY scripts/speech ./scripts/speech
+RUN npx --no-install esbuild scripts/speech/worker.ts --bundle --platform=node --format=esm --packages=external --outfile=speech-worker.mjs
+
+FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 AS speech-build
+
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential libportaudio2 libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m venv /opt/study-buddy-speech \
+    && /opt/study-buddy-speech/bin/pip install --no-cache-dir pip==26.3.1 setuptools==84.2.1 \
+    && /opt/study-buddy-speech/bin/pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchaudio==2.11.1 \
+    && /opt/study-buddy-speech/bin/pip install --no-cache-dir filelock==4.5.3 numpy==2.4.6 scipy==1.17.1 transformers==5.27.1 huggingface-hub==2.7.0 outetts==0.2.3 uroman==1.3.1.1 inflect==7.6.0 \
+    && /opt/study-buddy-speech/bin/pip check
+
+COPY scripts/speech/provision.py /provision.py
+RUN HF_HUB_DISABLE_XET=1 /opt/study-buddy-speech/bin/python /provision.py
+
+FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 AS runtime
+
+WORKDIR /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 libportaudio2 libsndfile1 libstdc++6 openssl \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall --yes setuptools wheel pip \
+    && groupadd --gid 1000 app \
+    && useradd --uid 1000 --gid 1000 --create-home app
+
+COPY --from=worker-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=worker-build /app/node_modules/@prisma/client ./node_modules/@prisma/client
+COPY --from=worker-build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=worker-build /app/speech-worker.mjs ./speech-worker.mjs
+
+COPY --from=speech-build /opt/study-buddy-speech /opt/study-buddy-speech
+COPY --from=speech-build /voice /voice
+COPY scripts/speech/run-linux.sh /usr/local/bin/study-buddy-speech
+RUN chmod 0755 /usr/local/bin/study-buddy-speech
+
+COPY scripts/speech/generate.py ./scripts/speech/generate.py
+
+ENV NODE_ENV=production \
+    STUDY_BUDDY_VOICE_DIR=/voice \
+    STUDY_BUDDY_VOICE_PYTHON=/usr/local/bin/study-buddy-speech
+USER app
+CMD ["node", "speech-worker.mjs"]
