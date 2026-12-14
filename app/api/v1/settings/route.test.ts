@@ -39,8 +39,8 @@ describe("saved read-aloud voice settings", () => {
 
     const response = await GET();
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toEqual({
       settings: {
         ...settings,
         chatVoice: voice,
@@ -62,8 +62,8 @@ describe("saved read-aloud voice settings", () => {
 
     const response = await patchVoice(submitted);
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ success: true, settings: { chatVoice: voice } });
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toMatchObject({ success: true, settings: { chatVoice: voice } });
     expect(mocks.upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { userId: "learner-1" },
       update: { chatVoice: voice },
@@ -71,14 +71,14 @@ describe("saved read-aloud voice settings", () => {
   });
 
   it("rejects unknown voices before writing to the database", async () => {
-    expect((await patchVoice("invented-voice")).status).toBe(400);
+    expect((await patchVoice("invented-voice"))?.status).toBe(400);
     expect(mocks.upsert).not.toHaveBeenCalled();
   });
 
   it("keeps voice preferences restricted to the signed-in account", async () => {
     mocks.requireUser.mockResolvedValue({ errorResponse: NextResponse.json({}, { status: 401 }) });
-    expect((await GET()).status).toBe(401);
-    expect((await patchVoice("en-GB")).status).toBe(401);
+    expect((await GET())?.status).toBe(401);
+    expect((await patchVoice("en-GB"))?.status).toBe(401);
     expect(mocks.upsert).not.toHaveBeenCalled();
   });
 });
