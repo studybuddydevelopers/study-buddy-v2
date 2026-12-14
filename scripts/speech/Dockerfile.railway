@@ -1,7 +1,6 @@
-FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS web-build
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS worker-build
 
 WORKDIR /app
-ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
@@ -10,16 +9,10 @@ COPY package.json package-lock.json .npmrc ./
 COPY prisma ./prisma
 RUN npm ci --include=dev
 
-COPY . .
-ARG NEXT_PUBLIC_SUPABASE_URL
-ARG NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
-ARG NEXT_PUBLIC_CAPTCHA_ENABLED
-ARG NEXT_PUBLIC_CAPTCHA_PROVIDER
-ARG NEXT_PUBLIC_CAPTCHA_SITE_KEY
-ARG NEXT_PUBLIC_HCAPTCHA_SITE_KEY
-ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
-RUN npm run build && npm prune --omit=dev --ignore-scripts --no-audit
+COPY tsconfig.json ./
+COPY lib ./lib
+COPY scripts/speech ./scripts/speech
+RUN npx --no-install esbuild scripts/speech/worker.ts --bundle --platform=node --format=esm --packages=external --outfile=speech-worker.mjs
 
 FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 AS speech-build
 
@@ -38,30 +31,26 @@ FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd584
 
 WORKDIR /app
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ghostscript libgomp1 libportaudio2 libsndfile1 openssl \
+    && apt-get install -y --no-install-recommends libgomp1 libportaudio2 libsndfile1 libstdc++6 openssl \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall --yes setuptools wheel pip \
     && groupadd --gid 1000 app \
     && useradd --uid 1000 --gid 1000 --create-home app
 
-COPY --from=web-build /usr/local/bin/node /usr/local/bin/node
-COPY --from=web-build /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
+COPY --from=worker-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=worker-build /app/node_modules/@prisma/client ./node_modules/@prisma/client
+COPY --from=worker-build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=worker-build /app/speech-worker.mjs ./speech-worker.mjs
 
 COPY --from=speech-build /opt/study-buddy-speech /opt/study-buddy-speech
 COPY --from=speech-build /voice /voice
 COPY scripts/speech/run-linux.sh /usr/local/bin/study-buddy-speech
 RUN chmod 0755 /usr/local/bin/study-buddy-speech
 
-COPY --from=web-build --chown=app:app /app/.next ./.next
-COPY --from=web-build /app/node_modules ./node_modules
-COPY --from=web-build /app/public ./public
-COPY --from=web-build /app/next.config.js /app/package.json ./
 COPY scripts/speech/generate.py ./scripts/speech/generate.py
 
 ENV NODE_ENV=production \
-    NEXT_TELEMETRY_DISABLED=1 \
     STUDY_BUDDY_VOICE_DIR=/voice \
     STUDY_BUDDY_VOICE_PYTHON=/usr/local/bin/study-buddy-speech
 USER app
-CMD ["npm", "start"]
+CMD ["node", "speech-worker.mjs"]
