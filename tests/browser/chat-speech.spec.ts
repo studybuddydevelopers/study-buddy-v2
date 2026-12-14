@@ -28,7 +28,9 @@ test("reads a response, caches it and uses the selected voice", async ({ page })
   await page.goto("/chat");
   const read = page.getByRole("button", { name: "Read response aloud" });
   await read.click();
-  await expect(page.getByRole("status").filter({ hasText: "Preparing audio" })).toBeVisible();
+  const preparing = page.getByRole("status").filter({ hasText: "Preparing audio" });
+  await expect(preparing).toBeVisible();
+  await expect(preparing).toBeHidden();
   await expect(page.getByRole("button", { name: "Stop reading response" })).toBeVisible();
   await page.getByRole("button", { name: "Stop reading response" }).click();
   await read.click();
