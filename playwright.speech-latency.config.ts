@@ -7,8 +7,7 @@ if (!process.env.STUDY_BUDDY_VOICE_PYTHON || !process.env.STUDY_BUDDY_VOICE_DIR)
 
 export default defineConfig({
   ...builtApp,
-  testDir: "./scripts/speech",
-  testMatch: "latency.spec.ts",
+  testMatch: "speech-latency.bench.ts",
   timeout: 90 * 60_000,
   outputDir: "output/speech-latency/playwright",
   reporter: [["list"]],
