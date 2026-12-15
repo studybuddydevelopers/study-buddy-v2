@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { setTimeout as delay } from "node:timers/promises";
 import { getAiAccessRestriction } from "@/lib/ai-access";
 import {
+  readPreparedSpeechOpening,
   SPEECH_CACHE_LIFETIME_MS,
   speechJobId,
   speechText,
@@ -25,6 +26,7 @@ type Claim = {
   expiresAt: Date;
   leaseToken: string;
   attempts: number;
+  hasChunks: boolean;
 };
 
 async function claimJob() {
@@ -48,7 +50,8 @@ async function claimJob() {
         "leaseUntil" = CURRENT_TIMESTAMP + (${LEASE_MS} * interval '1 millisecond')
     FROM next_job
     WHERE job.id = next_job.id
-    RETURNING job.id, job."messageId", job.voice, job."expiresAt", job."leaseToken", job.attempts
+    RETURNING job.id, job."messageId", job.voice, job."expiresAt", job."leaseToken", job.attempts,
+      EXISTS(SELECT 1 FROM "AiSpeechChunk" WHERE "jobId" = job.id) AS "hasChunks"
   `;
   return jobs[0];
 }
@@ -96,8 +99,11 @@ async function currentSpeechText(job: Claim) {
   }[]>(eligibleMessage(job.messageId));
   if (!message?.dateOfBirth || !isSpeechVoice(job.voice) || getAiAccessRestriction(message.dateOfBirth, true)) return null;
   const text = speechText(message.content);
-  if (!text || speechJobId(job.messageId, job.voice, text) !== job.id) return null;
-  return { text, voice: job.voice, updatedAt: message.updatedAt, dateOfBirth: message.dateOfBirth };
+  if (!text) return null;
+  const openingId = speechJobId(job.messageId, job.voice, text, true);
+  const openingOnly = openingId === job.id;
+  if (!openingOnly && speechJobId(job.messageId, job.voice, text) !== job.id) return null;
+  return { text, voice: job.voice, openingId, openingOnly, updatedAt: message.updatedAt, dateOfBirth: message.dateOfBirth };
 }
 
 async function publishPhrase(
@@ -147,11 +153,22 @@ async function generateJob(job: Claim, renderer: ReturnType<typeof createSpeechR
   if (!input) throw new Error("Speech request no longer eligible");
 
   const phrases = speechPhrases(input.text);
-  const chunks = job.attempts > 1 ? await prisma.aiSpeechChunk.findMany({
+  if (input.openingOnly) phrases.splice(1);
+  const chunks = job.hasChunks ? await prisma.aiSpeechChunk.findMany({
     where: { jobId: job.id }, orderBy: { offset: "asc" }, select: { pcm: true },
   }) : [];
   const pcmParts = chunks.map(({ pcm }) => pcm);
   let pcmBytes = pcmParts.reduce((total, pcm) => total + pcm.byteLength, 0);
+  if (!input.openingOnly && !pcmBytes) {
+    // Playback may have been requested while the opening was still rendering.
+    const opening = await readPreparedSpeechOpening(input.openingId);
+    if (opening?.byteLength) {
+      signal.throwIfAborted();
+      await publishPhrase(job, input, 0, opening);
+      pcmParts.push(opening);
+      pcmBytes = opening.byteLength;
+    }
+  }
 
   for (const phrase of phrases.slice(pcmParts.length)) {
     const wave = await renderer.render(phrase, input.voice, signal);
