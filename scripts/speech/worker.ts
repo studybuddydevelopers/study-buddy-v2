@@ -24,6 +24,7 @@ type Claim = {
   voice: string;
   expiresAt: Date;
   leaseToken: string;
+  attempts: number;
 };
 
 async function claimJob() {
@@ -47,7 +48,7 @@ async function claimJob() {
         "leaseUntil" = CURRENT_TIMESTAMP + (${LEASE_MS} * interval '1 millisecond')
     FROM next_job
     WHERE job.id = next_job.id
-    RETURNING job.id, job."messageId", job.voice, job."expiresAt", job."leaseToken"
+    RETURNING job.id, job."messageId", job.voice, job."expiresAt", job."leaseToken", job.attempts
   `;
   return jobs[0];
 }
@@ -73,31 +74,55 @@ async function cleanupJobs() {
   await prisma.aiSpeechChunk.deleteMany({ where: { job: { status: "FAILED" } } });
 }
 
+function eligibleMessage(messageId: string) {
+  return Prisma.sql`
+    SELECT m.content, m."updatedAt", p."dateOfBirth"
+    FROM "AiChatMessage" AS m
+    JOIN "AiChat" AS c ON c.id = m."chatId"
+    JOIN "User" AS u ON u.id = c."userId"
+    JOIN "UserProfile" AS p ON p."userId" = u.id
+    LEFT JOIN "PasswordResetSecurityState" AS s ON s."userId" = u.id
+    WHERE m.id = ${messageId} AND m.role = 'ASSISTANT' AND m.status = 'COMPLETED'
+      AND c."deletedAt" IS NULL AND u."accountStatus" = 'ACTIVE' AND u."aiAccessAuthorized"
+      AND (s."lockedAt" IS NULL OR s."recoveryCompletedAt" >= s."lockedAt")
+  `;
+}
+
 async function currentSpeechText(job: Claim) {
-  const message = await prisma.aiChatMessage.findFirst({
-    where: {
-      id: job.messageId,
-      role: "ASSISTANT",
-      status: "COMPLETED",
-      chat: { deletedAt: null, user: { accountStatus: "ACTIVE", aiAccessAuthorized: true } },
-    },
-    select: {
-      content: true,
-      chat: { select: { user: { select: {
-        aiAccessAuthorized: true,
-        profile: { select: { dateOfBirth: true } },
-        passwordResetSecurityState: { select: { lockedAt: true, recoveryCompletedAt: true } },
-      } } } },
-    },
-  });
-  if (!message || !isSpeechVoice(job.voice)) return null;
-  const user = message.chat.user;
-  if (getAiAccessRestriction(user.profile?.dateOfBirth, user.aiAccessAuthorized)) return null;
-  const state = user.passwordResetSecurityState;
-  if (state?.lockedAt && (!state.recoveryCompletedAt || state.recoveryCompletedAt < state.lockedAt)) return null;
+  const [message] = await prisma.$queryRaw<{
+    content: string;
+    updatedAt: Date;
+    dateOfBirth: Date | null;
+  }[]>(eligibleMessage(job.messageId));
+  if (!message?.dateOfBirth || !isSpeechVoice(job.voice) || getAiAccessRestriction(message.dateOfBirth, true)) return null;
   const text = speechText(message.content);
   if (!text || speechJobId(job.messageId, job.voice, text) !== job.id) return null;
-  return { text, voice: job.voice };
+  return { text, voice: job.voice, updatedAt: message.updatedAt, dateOfBirth: message.dateOfBirth };
+}
+
+async function publishPhrase(
+  job: Claim,
+  source: NonNullable<Awaited<ReturnType<typeof currentSpeechText>>>,
+  offset: number,
+  pcm: Buffer,
+) {
+  // One statement validates the source and updates the lease before inserting audio.
+  const inserted = await prisma.$executeRaw`
+    WITH renewed AS (
+      UPDATE "AiSpeechJob" AS j
+      SET "leaseUntil" = CURRENT_TIMESTAMP + (${LEASE_MS} * interval '1 millisecond')
+      WHERE j.id = ${job.id} AND j.status = 'RUNNING' AND j."leaseToken" = ${job.leaseToken}::uuid
+        AND j."leaseUntil" > CURRENT_TIMESTAMP AND j."expiresAt" > CURRENT_TIMESTAMP
+        AND EXISTS (
+          SELECT 1 FROM (${eligibleMessage(job.messageId)}) AS src
+          WHERE src."updatedAt" = ${source.updatedAt} AND src."dateOfBirth" = ${source.dateOfBirth}
+        )
+      RETURNING j.id
+    )
+    INSERT INTO "AiSpeechChunk" ("jobId", "offset", pcm)
+    SELECT id, ${offset}::integer, ${pcm} FROM renewed
+  `;
+  if (inserted !== 1) throw new Error("Speech claim or source no longer eligible");
 }
 
 async function keepLease(job: Claim, heartbeat: AbortController, work: AbortController) {
@@ -122,9 +147,9 @@ async function generateJob(job: Claim, renderer: ReturnType<typeof createSpeechR
   if (!input) throw new Error("Speech request no longer eligible");
 
   const phrases = speechPhrases(input.text);
-  const chunks = await prisma.aiSpeechChunk.findMany({
+  const chunks = job.attempts > 1 ? await prisma.aiSpeechChunk.findMany({
     where: { jobId: job.id }, orderBy: { offset: "asc" }, select: { pcm: true },
-  });
+  }) : [];
   const pcmParts = chunks.map(({ pcm }) => pcm);
   let pcmBytes = pcmParts.reduce((total, pcm) => total + pcm.byteLength, 0);
 
@@ -139,18 +164,7 @@ async function generateJob(job: Claim, renderer: ReturnType<typeof createSpeechR
       throw new Error("Speech reply exceeds the audio limit");
     }
     signal.throwIfAborted();
-    if (!await currentSpeechText(job)) throw new Error("Speech request no longer eligible");
-    signal.throwIfAborted();
-
-    await prisma.$transaction(async (tx) => {
-      // Lock and check the active lease before publishing this phrase.
-      const lease = await tx.aiSpeechJob.updateMany({
-        where: activeClaim(job),
-        data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
-      });
-      if (lease.count !== 1) throw new Error("Speech lease expired");
-      await tx.aiSpeechChunk.create({ data: { jobId: job.id, offset: pcmBytes, pcm } });
-    });
+    await publishPhrase(job, input, pcmBytes, pcm);
 
     pcmParts.push(pcm);
     pcmBytes += pcm.byteLength;
@@ -205,7 +219,7 @@ async function run() {
       }
       const job = await claimJob();
       if (!job) {
-        await delay(500, undefined, { signal: shutdown.signal }).catch(() => {});
+        await delay(300, undefined, { signal: shutdown.signal }).catch(() => {});
         continue;
       }
 
