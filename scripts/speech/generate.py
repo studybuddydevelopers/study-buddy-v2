@@ -26,11 +26,15 @@ ENGLISH_VOICES = {
 def load_runtime():
     ort.disable_telemetry_events()
     options = ort.SessionOptions()
-    options.intra_op_num_threads = 2
+    model = VOICE_DIR / 'kokoro-v1.0.int8.onnx'
+    if not model.is_file():
+        # Existing local installations may still have the original model.
+        model = VOICE_DIR / 'kokoro-v1.0.onnx'
+    options.intra_op_num_threads = 4
     options.inter_op_num_threads = 1
     options.add_session_config_entry('session.intra_op.allow_spinning', '0')
     session = ort.InferenceSession(
-        str(VOICE_DIR / 'kokoro-v1.0.onnx'),
+        str(model),
         sess_options=options,
         providers=['CPUExecutionProvider'],
     )

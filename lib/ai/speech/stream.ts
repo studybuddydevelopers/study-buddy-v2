@@ -23,6 +23,7 @@ const readers = new Set<string>();
 const MAX_READERS = 8;
 
 async function nextAudio(input: SpeechStreamInput, offset: number) {
+  const frameLimit = offset === 0 ? 12 * 1024 : SPEECH_FRAME_LIMIT;
   const [row] = await prisma.$queryRaw<{
     status: string;
     pcm: Uint8Array | null;
@@ -30,9 +31,9 @@ async function nextAudio(input: SpeechStreamInput, offset: number) {
   }[]>`
     SELECT j.status, p."dateOfBirth",
       CASE WHEN j.status = 'READY' THEN
-        substring(j.audio FROM ${offset + SPEECH_WAV_HEADER_SIZE + 1}::integer FOR ${SPEECH_FRAME_LIMIT}::integer)
+        substring(j.audio FROM ${offset + SPEECH_WAV_HEADER_SIZE + 1}::integer FOR ${frameLimit}::integer)
       ELSE
-        substring(part.pcm FROM (${offset + 1}::integer - part."offset") FOR ${SPEECH_FRAME_LIMIT}::integer)
+        substring(part.pcm FROM (${offset + 1}::integer - part."offset") FOR ${frameLimit}::integer)
       END AS pcm
     FROM "AiSpeechJob" AS j
     JOIN "AiChatMessage" AS m ON m.id = j."messageId"
@@ -109,7 +110,7 @@ export function streamSpeech(input: SpeechStreamInput, requestSignal: AbortSigna
             controller.enqueue(speechFrame(SPEECH_STREAM_IDLE));
             return;
           }
-          await delay(offset ? 500 : 250, undefined, { signal });
+          await delay(offset ? 500 : 150, undefined, { signal });
         }
       } catch {
         if (!signal.aborted) finish(SPEECH_STREAM_FAILED);
