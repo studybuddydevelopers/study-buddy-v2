@@ -18,7 +18,7 @@ export const runtime = "nodejs";
 type Context = { params: Promise<{ chatId: string; messageId: string }> };
 type SpeechRequest =
   | { response: Response }
-  | { input: { id: string; userId: string; messageId: string; voice: SpeechVoice; messageUpdatedAt: Date } };
+  | { input: { id: string; userId: string; messageId: string; voice: SpeechVoice; messageUpdatedAt: Date; openingId?: string; prepare: boolean } };
 const privateHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 
 function speechError(error: string, status: number) {
@@ -33,10 +33,14 @@ async function readRequest(request: Request, context: Context, enqueue: boolean)
   }
 
   let requestedVoice: unknown;
+  let prepare = false;
+  let reuseOpening = false;
   if (enqueue) {
     const parsed = await parseJsonObjectRequest(request, 1024);
     if (!parsed.ok) return { response: parsed.response };
     requestedVoice = parsed.data.voice;
+    prepare = parsed.data.prepareOpening === true;
+    reuseOpening = parsed.data.reuseOpening === true;
   } else {
     requestedVoice = new URL(request.url).searchParams.get("voice");
   }
@@ -55,7 +59,13 @@ async function readRequest(request: Request, context: Context, enqueue: boolean)
   const text = speechText(message.content);
   if (!text) return { response: speechError("There is no text to read aloud.", 400) };
   if (text.length > 4000) return { response: speechError("This response is too long to read aloud (4,000 character limit).", 400) };
-  return { input: { id: speechJobId(messageId, voice, text), userId: auth.dbUser.id, messageId, voice, messageUpdatedAt: message.updatedAt } };
+  return {
+    input: {
+      id: speechJobId(messageId, voice, text, prepare), userId: auth.dbUser.id, messageId, voice,
+      messageUpdatedAt: message.updatedAt, prepare,
+      openingId: reuseOpening && !prepare ? speechJobId(messageId, voice, text, true) : undefined,
+    },
+  };
 }
 
 function jobResponse(job: { status: string; audio: Uint8Array | null } | null) {
@@ -77,12 +87,16 @@ function jobResponse(job: { status: string; audio: Uint8Array | null } | null) {
 export async function POST(request: Request, context: Context) {
   const result = await readRequest(request, context, true);
   if ("response" in result) return result.response;
-  const { userId, id, messageId, voice, messageUpdatedAt } = result.input;
+  const { userId, id, messageId, voice, messageUpdatedAt, prepare, openingId } = result.input;
   const limited = await enforceRateLimitRules([
-    { scope: "chat-speech:account", identifier: userId, limit: 40, windowMs: 60 * 60_000 },
+    {
+      scope: prepare ? "chat-speech:prepare" : "chat-speech:account",
+      identifier: userId, limit: prepare ? 20 : 40, windowMs: 60 * 60_000,
+    },
   ]);
   if (limited) return limited;
-  const job = await enqueueSpeechJob({ id, messageId, voice });
+  const job = await enqueueSpeechJob({ id, messageId, voice }, { whenIdle: prepare, openingId });
+  if (prepare) return new Response(null, { status: 204, headers: privateHeaders });
   if (!job) return speechError("Read-aloud is busy. Please try again shortly.", 503);
   if (job.status !== "READY" && request.headers.get("accept") === SPEECH_STREAM_TYPE) {
     const stream = streamSpeech({ id, userId, messageUpdatedAt, createdAt: job.createdAt, expiresAt: job.expiresAt }, request.signal);
