@@ -221,6 +221,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatVoice, setChatVoice] = useState<SpeechVoice>(DEFAULT_SPEECH_VOICE);
+  const [prepareReadAloud, setPrepareReadAloud] = useState(false);
   const [voiceSaving, setVoiceSaving] = useState(false);
   const [voiceLoading, setVoiceLoading] = useState(true);
   const [speechMessageId, setSpeechMessageId] = useState<string | number | null>(null);
@@ -270,6 +271,24 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
       cache.clear();
     };
   }, [speechEnabled]);
+
+  const latestMessage = messages.at(-1);
+  const openingMessageId = latestMessage?.sender === "ai" && latestMessage.status === "COMPLETED"
+    && typeof latestMessage.id === "string" ? latestMessage.id : null;
+
+  useEffect(() => {
+    if (!speechEnabled || !prepareReadAloud || voiceLoading || voiceSaving || loadingMessages ||
+        !selectedChatId || !openingMessageId) return;
+    const controller = new AbortController();
+    const endpoint = `/api/v1/ai/chats/${encodeURIComponent(selectedChatId)}/messages/${encodeURIComponent(openingMessageId)}/speech`;
+    void fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ voice: chatVoice, prepareOpening: true }),
+      signal: controller.signal,
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [speechEnabled, prepareReadAloud, voiceLoading, voiceSaving, loadingMessages, selectedChatId, openingMessageId, chatVoice]);
 
   function stopSpeech() {
     speechAbortRef.current?.abort();
@@ -331,6 +350,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
             }
             return cachedUrl;
           },
+          prepareReadAloud,
         );
         if (controller.signal.aborted) return;
         if (!streamed) {
@@ -1194,6 +1214,17 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
                 {SPEECH_VOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>}
+            {speechEnabled && (
+              <label className="flex items-center gap-2 text-sm text-gray-900">
+                <input
+                  type="checkbox"
+                  checked={prepareReadAloud}
+                  onChange={(event) => setPrepareReadAloud(event.target.checked)}
+                  className="size-4 accent-accent-800"
+                />
+                Prepare the latest reply for faster read-aloud while chat is open
+              </label>
+            )}
             {selectedChatStarted && <p className="text-xs text-gray-600">Subject and topic are fixed after your first message. Start a new chat to change them.</p>}
             {!selectedChat && <p className="text-xs text-gray-600">This chat is saved when you send your first message.</p>}
           </div>

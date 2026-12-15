@@ -77,6 +77,11 @@ AI
 - GET `/ai/chats/:chatId/messages/:messageId/report` (auth) — Returns the owned completed tutor response's report receipt/status, or `null` when none exists.
 - POST `/ai/chats/:chatId/messages/:messageId/report` (auth) — Body: `reason` (`INCORRECT`, `INCOMPLETE`, `UNSAFE`, `OTHER`), optional `details` (max 2000 characters). Creates or returns the response's existing report; the server attaches the owned message and question. Requires the chat-report migration.
 - POST `/ai/chats/:chatId/messages/:messageId/speech` (read-aloud enabled, AI access required) — Body `{ voice }` accepts `en-GB` or `en-US`. Queues audio for the authenticated learner's own completed tutor response in an active chat. With `Accept: application/vnd.studybuddy.speech-pcm`, the app can play generated phrases from the response stream. Cached audio returns private `audio/wav`. Clients without a stream receive `202` with `Retry-After` while the audio is still being prepared.
+- POST with `{ voice, prepareOpening: true }` asks the idle worker to prepare
+  just the opening phrase and returns `204` without audio. A subsequent
+  playback request can send `reuseOpening: true` to start with a ready phrase.
+  Preparation has its own account limit and uses the same ownership and AI
+  access checks as playback.
 - GET `/ai/chats/:chatId/messages/:messageId/speech?voice=…` (same access requirements) — Checks an existing job for the current version of the reply. Returns the same preparing or audio response, `410` for expired jobs and `503` for failures. The endpoint never enqueues work. [Runtime and release requirements](../../../scripts/speech/README.md#shared-release)
 - POST `/ai/chats/:chatId/messages` (auth) — Body: `message` (1–4000 chars), `clientRequestId` (req). Creates/persists one user message, one empty pending assistant message, and one generation request. Duplicate completed/pending requests return existing state. Duplicate failed requests return failed state with `retryRequired`; use retry endpoint.
 - POST `/ai/chats/:chatId/requests/:requestId/retry` (auth) — Atomically retries a failed generation request without duplicating the user or assistant message.

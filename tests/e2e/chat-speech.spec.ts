@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { test, expect } from "@playwright/test";
+import { speechJobId } from "../../lib/ai/speech/jobs";
 import { SPEECH_STREAM_TYPE } from "../../lib/ai/speech/pcm";
 import fixtureUsers from "./support/fixture-users.json";
 
@@ -106,6 +107,56 @@ test("a signed-in learner hears the first phrase and can replay both voices", as
     await page.reload();
     await page.getByRole("button", { name: "Chat settings", exact: true }).click();
     await expect(page.getByLabel("Read-aloud voice")).toHaveValue("en-US");
+  } finally {
+    await database.aiChat.delete({ where: { id: chat.id } });
+    await database.$disconnect();
+  }
+});
+
+
+test("the learner can prepare an opening without starting playback", async ({ page }) => {
+  const database = new PrismaClient({ datasourceUrl: process.env.E2E_DATABASE_URL });
+  const voice = "en-US";
+  const content = "Welcome to Study Buddy. We will read the rest of this reply when you press play.";
+  await database.userSettings.update({ where: { userId: fixtureUsers.learner.id }, data: { chatVoice: voice } });
+  const chat = await database.aiChat.create({
+    data: {
+      userId: fixtureUsers.learner.id,
+      title: "Prepared speech test",
+      messages: { create: { role: "ASSISTANT", content } },
+    },
+    include: { messages: true },
+  });
+  const messageId = chat.messages[0].id;
+  const openingId = speechJobId(messageId, voice, content, true);
+  const fullId = speechJobId(messageId, voice, content);
+  try {
+    const login = await page.request.post("/api/v1/login", {
+      headers: { Origin: origin },
+      data: { identifier: fixtureUsers.learner.email, password: fixtureUsers.learner.password },
+    });
+    expect(login.status()).toBe(200);
+    await page.goto("/chat");
+    const read = page.getByRole("button", { name: "Read response aloud" });
+    await expect(read).toBeVisible();
+    await expect(await database.aiSpeechJob.findUnique({ where: { id: openingId } })).toBeNull();
+    await page.getByRole("button", { name: "Chat settings", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Prepare the latest reply for faster read-aloud while chat is open" }).check();
+    await expect.poll(async () => (
+      await database.aiSpeechJob.findUnique({ where: { id: openingId }, select: { status: true } })
+    )?.status).toBe("READY");
+    const opening = await database.aiSpeechJob.findUniqueOrThrow({ where: { id: openingId } });
+    expect(await database.aiSpeechJob.findUnique({ where: { id: fullId } })).toBeNull();
+    await expect(read).toBeVisible();
+
+    await read.click();
+    await expect(page.getByRole("button", { name: "Stop reading response" })).toBeVisible();
+    await expect.poll(async () => (
+      await database.aiSpeechJob.findUnique({ where: { id: fullId }, select: { status: true } })
+    )?.status).toBe("READY");
+    const full = await database.aiSpeechJob.findUniqueOrThrow({ where: { id: fullId } });
+    expect(full.audio!.length).toBeGreaterThan(opening.audio!.length);
+    expect(full.audio!.subarray(44, opening.audio!.length)).toEqual(opening.audio!.subarray(44));
   } finally {
     await database.aiChat.delete({ where: { id: chat.id } });
     await database.$disconnect();

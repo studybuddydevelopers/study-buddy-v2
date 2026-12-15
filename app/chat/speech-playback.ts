@@ -16,6 +16,7 @@ export async function playSpeechFromServer(
   signal: AbortSignal,
   onPlaying: () => void,
   cache: (audio: Blob) => string,
+  reuseOpening = false,
 ) {
   // Resume within the original click so browsers can play audio as it arrives.
   const context = openAudioContext();
@@ -64,7 +65,7 @@ export async function playSpeechFromServer(
 
   signal.addEventListener("abort", close, { once: true });
   try {
-    const clip = await fetchSpeechAudio(endpoint, voice, signal, context ? schedule : undefined);
+    const clip = await fetchSpeechAudio(endpoint, voice, signal, context ? schedule : undefined, reuseOpening);
     signal.throwIfAborted();
     const url = cache(clip);
     if (!started) return url;

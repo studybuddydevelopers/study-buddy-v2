@@ -15,6 +15,7 @@ export async function fetchSpeechAudio(
   voice: SpeechVoice,
   signal: AbortSignal,
   playChunk?: (pcm: Uint8Array) => void,
+  reuseOpening = false,
 ) {
   const statusUrl = `${endpoint}?voice=${voice}`;
   const deadline = Date.now() + 10 * 60_000;
@@ -24,7 +25,7 @@ export async function fetchSpeechAudio(
       "Content-Type": "application/json",
       ...(playChunk ? { Accept: SPEECH_STREAM_TYPE } : {}),
     },
-    body: JSON.stringify({ voice }),
+    body: JSON.stringify({ voice, ...(reuseOpening ? { reuseOpening: true } : {}) }),
     signal,
   });
   while (response.status === 202) {

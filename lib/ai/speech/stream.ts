@@ -45,7 +45,7 @@ async function nextAudio(input: SpeechStreamInput, offset: number) {
       SELECT "offset", pcm FROM "AiSpeechChunk"
       WHERE "jobId" = j.id AND "offset" <= ${offset}::integer
       ORDER BY "offset" DESC LIMIT 1
-    ) AS part ON j.status = 'RUNNING'
+    ) AS part ON j.status IN ('QUEUED', 'RUNNING')
     WHERE j.id = ${input.id} AND j."createdAt" = ${input.createdAt}
       AND j."expiresAt" > CURRENT_TIMESTAMP AND j.status <> 'FAILED'
       AND m."updatedAt" = ${input.messageUpdatedAt} AND m.status = 'COMPLETED' AND m.role = 'ASSISTANT'
