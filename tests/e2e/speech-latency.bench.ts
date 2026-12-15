@@ -33,7 +33,7 @@ type Trial = {
   freshMs?: number;
   replayMs?: number;
   largestGapMs?: number;
-  error?: "fresh-or-cache" | "replay";
+  error?: "fresh-or-cache" | "replay" | "chat-recovery";
 };
 
 function stats(values: number[]) {
@@ -62,6 +62,11 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
   await mkdir(folder, { recursive: true });
   const evidence = await open(`${folder}/${Date.now()}.jsonl`, "wx", 0o600);
   const observations: Trial[] = [];
+
+  async function record(observation: Trial) {
+    observations.push(observation);
+    await evidence.writeFile(JSON.stringify(observation) + "\n");
+  }
 
   try {
     await page.addInitScript(() => {
@@ -175,8 +180,8 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
 
       const messages = page.locator("[data-chat-message]");
       async function openBenchmarkChat() {
-        await page.goto("/chat");
-        await expect(messages).toHaveCount(size);
+        await page.goto("/chat", { waitUntil: "domcontentloaded" });
+        await expect(messages).toHaveCount(size, { timeout: 30_000 });
         if (!prepared) return;
         const settings = page.getByRole("button", { name: "Chat settings", exact: true });
         await settings.click();
@@ -199,10 +204,19 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
             })),
           });
         }
-        await openBenchmarkChat();
+        let restoreChat = true;
         for (let index = 0; index < size; index++) {
           const trial = batch + index;
           const observation: Trial = { trial, voice, sample: trial % samples.length };
+          if (restoreChat) {
+            try {
+              await openBenchmarkChat();
+              restoreChat = false;
+            } catch {
+              await record({ ...observation, error: "chat-recovery" });
+              continue;
+            }
+          }
           const message = messages.nth(index);
           const read = message.getByRole("button", { name: "Read response aloud" });
           const stop = message.getByRole("button", { name: "Stop reading response" });
@@ -219,10 +233,9 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
             if (await stop.isVisible()) await stop.click();
           } catch {
             observation.error = observation.largestGapMs === undefined ? "fresh-or-cache" : "replay";
-            await openBenchmarkChat();
+            restoreChat = true;
           } finally {
-            observations.push(observation);
-            await evidence.writeFile(JSON.stringify(observation) + "\n");
+            await record(observation);
           }
         }
       } finally {
