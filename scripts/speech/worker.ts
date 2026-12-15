@@ -191,6 +191,28 @@ async function generateJob(job: Claim, renderer: ReturnType<typeof createSpeechR
   });
 }
 
+function generationFailureReason(error: unknown) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) return error.code;
+  if (!(error instanceof Error)) return "unknown";
+  switch (error.message) {
+    case "Speech process exited":
+      return "renderer_exited";
+    case "Speech generation failed":
+      return "renderer_rejected";
+    case "Speech returned invalid PCM":
+    case "Invalid speech output size":
+    case "Invalid speech output format":
+      return "invalid_audio";
+    case "Speech reply exceeds the audio limit":
+      return "audio_too_large";
+    case "Speech request no longer eligible":
+    case "Speech claim or source no longer eligible":
+      return "claim_or_source_expired";
+    default:
+      return "unknown";
+  }
+}
+
 async function run() {
   const renderer = createSpeechRenderer();
   const shutdown = new AbortController();
@@ -232,13 +254,19 @@ async function run() {
       if (shutdown.signal.aborted) abort();
       try {
         await generateJob(job, renderer, work.signal);
-      } catch {
+      } catch (error) {
         if (!shutdown.signal.aborted && !work.signal.aborted) {
+          const reason = generationFailureReason(error);
+          const canRetry = job.attempts < MAX_ATTEMPTS &&
+            (reason === "renderer_exited" || reason === "renderer_rejected");
           await prisma.aiSpeechJob.updateMany({
             where: activeClaim(job),
-            data: { status: "FAILED", leaseToken: null, leaseUntil: null },
+            // Keep the already published phrases available during the retry.
+            data: canRetry
+              ? { leaseUntil: new Date(0) }
+              : { status: "FAILED", leaseToken: null, leaseUntil: null },
           });
-          console.warn("Speech generation failed");
+          console.warn(canRetry ? "Retrying speech generation" : "Speech generation failed", { reason });
         }
       } finally {
         clearTimeout(timeout);
