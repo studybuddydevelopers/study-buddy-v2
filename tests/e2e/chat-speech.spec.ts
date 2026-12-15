@@ -76,6 +76,10 @@ test("a signed-in learner hears the first phrase and can replay both voices", as
       expect(cached.status()).toBe(200);
       const audio = await cached.body();
       expect(audio.toString("ascii", 0, 4)).toBe("RIFF");
+      if (!process.env.STUDY_BUDDY_VOICE_PYTHON) {
+        const job = await database.aiSpeechJob.findFirstOrThrow({ where: { messageId: chat.messages[0].id, voice } });
+        expect(job.attempts).toBe(voice === "en-GB" ? 2 : 1);
+      }
       await testInfo.attach(voice, { body: audio, contentType: "audio/wav" });
       return audio;
     };
