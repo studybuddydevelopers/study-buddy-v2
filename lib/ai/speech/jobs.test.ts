@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
-  aiSpeechChunk: { deleteMany: vi.fn() },
+  aiSpeechChunk: { create: vi.fn(), deleteMany: vi.fn() },
   aiSpeechJob: { findUnique: vi.fn(), findFirst: vi.fn(), count: vi.fn(), upsert: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({
@@ -24,6 +24,7 @@ describe("speech job admission", () => {
     const text = speechText("## **Hello** [read more](https://example.test) [12]\n");
     expect(text).toBe("Hello read more");
     expect(speechJobId("message", "en-GB", text)).not.toBe(speechJobId("message", "en-US", text));
+    expect(speechJobId("message", "en-GB", text)).not.toBe(speechJobId("message", "en-GB", text, true));
   });
 
   it("reuses live work for the same reply", async () => {
@@ -53,6 +54,26 @@ describe("speech job admission", () => {
       create: expect.objectContaining(request),
       update: expect.objectContaining({ status: "QUEUED", attempts: 0, leaseToken: null, leaseUntil: null, audio: null }),
     }));
+  });
+
+  it("keeps background preparation out of the active playback queue", async () => {
+    store.aiSpeechJob.count.mockResolvedValue(1);
+    expect(await enqueueSpeechJob(request, { whenIdle: true })).toBeNull();
+    expect(store.aiSpeechJob.upsert).not.toHaveBeenCalled();
+  });
+
+  it("makes a prepared opening available before the worker claims the full job", async () => {
+    const job = { status: "QUEUED", audio: null };
+    const audio = Buffer.concat([Buffer.alloc(44), Buffer.from([16, 32])]);
+    store.aiSpeechJob.findFirst.mockResolvedValueOnce({ audio });
+    store.aiSpeechJob.upsert.mockResolvedValueOnce(job);
+    expect(await enqueueSpeechJob(request, { openingId: "opening" })).toBe(job);
+    expect(store.aiSpeechJob.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "opening", messageId: request.messageId, voice: request.voice, status: "READY" }),
+    }));
+    expect(store.aiSpeechChunk.create).toHaveBeenCalledWith({
+      data: { jobId: request.id, offset: 0, pcm: Buffer.from([16, 32]) },
+    });
   });
 
   it("limits reads to unexpired jobs", async () => {
