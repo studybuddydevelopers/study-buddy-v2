@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
+import { SPEECH_WAV_HEADER_SIZE } from "./pcm";
 import { SPEECH_VOICE_IDS, type SpeechVoice } from "./voices";
 
 export const SPEECH_POLL_SECONDS = 2;
@@ -18,9 +19,9 @@ export function speechText(markdown: string) {
     .trim();
 }
 
-export function speechJobId(messageId: string, voice: SpeechVoice, text: string) {
+export function speechJobId(messageId: string, voice: SpeechVoice, text: string, opening = false) {
   return createHash("sha256")
-    .update(JSON.stringify(["kokoro-v1.0-phrases", messageId, voice, text]))
+    .update(JSON.stringify([opening ? "kokoro-v1.0-opening" : "kokoro-v1.0-phrases", messageId, voice, text]))
     .digest("hex");
 }
 
@@ -33,7 +34,18 @@ export function readSpeechJob(id: string) {
   });
 }
 
-export async function enqueueSpeechJob(input: { id: string; messageId: string; voice: SpeechVoice }) {
+export async function readPreparedSpeechOpening(id: string) {
+  const ready = await prisma.aiSpeechJob.findFirst({
+    where: { id, status: "READY", expiresAt: { gt: new Date() } },
+    select: { audio: true },
+  });
+  return ready?.audio?.subarray(SPEECH_WAV_HEADER_SIZE);
+}
+
+export async function enqueueSpeechJob(
+  input: { id: string; messageId: string; voice: SpeechVoice },
+  options: { whenIdle?: boolean; openingId?: string } = {},
+) {
   return prisma.$transaction(async (tx) => {
     // Serialize admission, including retries of the same reply, across web replicas.
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('study-buddy-speech-admission'))`;
@@ -49,11 +61,11 @@ export async function enqueueSpeechJob(input: { id: string; messageId: string; v
     const active = await tx.aiSpeechJob.count({
       where: { voice: { in: SPEECH_VOICE_IDS }, expiresAt: { gt: now }, status: { in: ["QUEUED", "RUNNING"] } },
     });
-    if (active >= MAX_ACTIVE_SPEECH_JOBS) return null;
+    if (active >= (options.whenIdle ? 1 : MAX_ACTIVE_SPEECH_JOBS)) return null;
 
     if (existing) await tx.aiSpeechChunk.deleteMany({ where: { jobId: input.id } });
     const expiresAt = new Date(now.getTime() + SPEECH_JOB_LIFETIME_MS);
-    return tx.aiSpeechJob.upsert({
+    const job = await tx.aiSpeechJob.upsert({
       where: { id: input.id },
       create: { ...input, createdAt: now, expiresAt },
       update: {
@@ -67,5 +79,19 @@ export async function enqueueSpeechJob(input: { id: string; messageId: string; v
       },
       select: publicJobFields,
     });
+    if (options.openingId) {
+      const ready = await tx.aiSpeechJob.findFirst({
+        where: {
+          id: options.openingId, messageId: input.messageId, voice: input.voice,
+          status: "READY", expiresAt: { gt: now },
+        },
+        select: { audio: true },
+      });
+      const pcm = ready?.audio?.subarray(SPEECH_WAV_HEADER_SIZE);
+      if (pcm?.byteLength) {
+        await tx.aiSpeechChunk.create({ data: { jobId: input.id, offset: 0, pcm } });
+      }
+    }
+    return job;
   });
 }
