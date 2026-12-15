@@ -9,6 +9,7 @@ if (process.env.STUDY_BUDDY_E2E_TEST_MODE !== "true") {
   throw new Error("The speech fixture requires the isolated browser harness.");
 }
 
+let rejectedBritishPhrase = false;
 for await (const input of createInterface({ input: process.stdin })) {
   const { output, voice, text } = JSON.parse(input);
   const file = resolve(output);
@@ -20,7 +21,14 @@ for await (const input of createInterface({ input: process.stdin })) {
     throw new Error("Invalid speech fixture request.");
   }
 
-  if (text.startsWith("Let us work through")) await delay(2_500);
+  if (text.startsWith("Let us work through")) {
+    await delay(2_500);
+    if (voice === "en-GB" && !rejectedBritishPhrase) {
+      rejectedBritishPhrase = true;
+      console.log("FAILED");
+      continue;
+    }
+  }
   const sampleRate = 24_000;
   const sampleCount = sampleRate * 2;
   const wav = Buffer.alloc(44 + sampleCount * 2);
