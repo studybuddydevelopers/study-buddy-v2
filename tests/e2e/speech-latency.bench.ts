@@ -1,6 +1,8 @@
 import { mkdir, open } from "node:fs/promises";
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
+import { speechJobId } from "../../lib/ai/speech/jobs";
+import { speechPhrases } from "../../lib/ai/speech/phrases";
 import { validateE2eDatabaseUrl } from "../../scripts/e2e-database-url.cjs";
 import fixtureUsers from "./support/fixture-users.json";
 
@@ -46,7 +48,12 @@ function stats(values: number[]) {
   };
 }
 
-test("measure fresh synthesis and cached replay in a real browser", async ({ page }) => {
+test("measure read-aloud startup and cached replay in a real browser", async ({ page }) => {
+  const mode = process.env.SPEECH_LATENCY_MODE ?? "fresh";
+  if (mode !== "fresh" && mode !== "prepared") throw new Error("Select fresh or prepared latency.");
+  const prepared = mode === "prepared";
+  const samples = prepared ? corpus.map((text) => speechPhrases(text)[0]) : corpus;
+  const preparedWavs = new Map<string, Buffer>();
   const trials = Number(process.env.SPEECH_LATENCY_TRIALS ?? "1000");
   if (!Number.isInteger(trials) || trials < 2 || trials > 2_000) throw new Error("Use 2–2000 trials.");
   const { url } = validateE2eDatabaseUrl(process.env.E2E_DATABASE_URL);
@@ -110,12 +117,45 @@ test("measure fresh synthesis and cached replay in a real browser", async ({ pag
     });
     expect(login.status()).toBe(200);
 
+    if (prepared) {
+      // Render each synthetic opening once through the real worker. Reuse
+      // those exact bytes for repeats so the timing starts with a ready opening.
+      for (const voice of ["en-GB", "en-US"] as const) {
+        await db.rateLimitBucket.deleteMany({ where: { scope: "chat-speech:prepare" } });
+        const calibration = await db.aiChat.create({
+          data: { userId: fixtureUsers.learner.id, title: "Read-aloud calibration" },
+        });
+        try {
+          for (const [index, content] of samples.entries()) {
+            const message = await db.aiChatMessage.create({
+              data: { chatId: calibration.id, role: "ASSISTANT", content },
+            });
+            const response = await page.request.post(
+              `/api/v1/ai/chats/${calibration.id}/messages/${message.id}/speech`,
+              { headers: { Origin: origin }, data: { voice, prepareOpening: true } },
+            );
+            expect(response.status()).toBe(204);
+            const id = speechJobId(message.id, voice, content, true);
+            await expect.poll(async () => (
+              await db.aiSpeechJob.findUnique({ where: { id }, select: { status: true } })
+            )?.status).toBe("READY");
+            const { audio } = await db.aiSpeechJob.findUniqueOrThrow({ where: { id } });
+            preparedWavs.set(`${voice}:${index}`, audio!);
+          }
+        } finally {
+          await db.aiChat.delete({ where: { id: calibration.id } });
+        }
+      }
+    }
+
     for (let batch = 0; batch < trials; batch += 20) {
       const voice = Math.floor(batch / 20) % 2 === 0 ? "en-GB" : "en-US";
       const size = Math.min(20, trials - batch);
       // The fixed learner is private to the disposable local test database.
       // Preserve the route's normal rate limit within each 20-click batch.
-      await db.rateLimitBucket.deleteMany({ where: { scope: "chat-speech:account" } });
+      await db.rateLimitBucket.deleteMany({
+        where: { scope: { in: ["chat-speech:account", "chat-speech:prepare"] } },
+      });
       await db.userSettings.update({ where: { userId: fixtureUsers.learner.id }, data: { chatVoice: voice } });
       const startedAt = Date.now() - 1_000;
       const chat = await db.aiChat.create({
@@ -125,20 +165,44 @@ test("measure fresh synthesis and cached replay in a real browser", async ({ pag
           messages: {
             create: Array.from({ length: size }, (_, index) => ({
               role: "ASSISTANT" as const,
-              content: corpus[(batch + index) % corpus.length],
+              content: samples[(batch + index) % samples.length],
               createdAt: new Date(startedAt + index),
             })),
           },
         },
+        include: { messages: { orderBy: { createdAt: "asc" } } },
       });
 
-      try {
+      const messages = page.locator("[data-chat-message]");
+      async function openBenchmarkChat() {
         await page.goto("/chat");
-        const messages = page.locator("[data-chat-message]");
         await expect(messages).toHaveCount(size);
+        if (!prepared) return;
+        const settings = page.getByRole("button", { name: "Chat settings", exact: true });
+        await settings.click();
+        await page.getByRole("checkbox", {
+          name: "Prepare the latest reply for faster read-aloud while chat is open",
+        }).check();
+        await settings.click();
+      }
+
+      try {
+        if (prepared) {
+          await db.aiSpeechJob.createMany({
+            data: chat.messages.map((message, index) => ({
+              id: speechJobId(message.id, voice, message.content, true),
+              messageId: message.id,
+              voice,
+              status: "READY",
+              expiresAt: new Date(Date.now() + 30 * 60_000),
+              audio: preparedWavs.get(`${voice}:${(batch + index) % samples.length}`)!,
+            })),
+          });
+        }
+        await openBenchmarkChat();
         for (let index = 0; index < size; index++) {
           const trial = batch + index;
-          const observation: Trial = { trial, voice, sample: trial % corpus.length };
+          const observation: Trial = { trial, voice, sample: trial % samples.length };
           const message = messages.nth(index);
           const read = message.getByRole("button", { name: "Read response aloud" });
           const stop = message.getByRole("button", { name: "Stop reading response" });
@@ -155,8 +219,7 @@ test("measure fresh synthesis and cached replay in a real browser", async ({ pag
             if (await stop.isVisible()) await stop.click();
           } catch {
             observation.error = observation.largestGapMs === undefined ? "fresh-or-cache" : "replay";
-            await page.reload();
-            await expect(messages).toHaveCount(size);
+            await openBenchmarkChat();
           } finally {
             observations.push(observation);
             await evidence.writeFile(JSON.stringify(observation) + "\n");
@@ -169,7 +232,7 @@ test("measure fresh synthesis and cached replay in a real browser", async ({ pag
     }
 
     const summary = {
-      trials,
+      mode, trials,
       errors: observations.filter((trial) => trial.error).length,
       fresh: stats(observations.flatMap(({ freshMs }) => freshMs === undefined ? [] : [freshMs])),
       replay: stats(observations.flatMap(({ replayMs }) => replayMs === undefined ? [] : [replayMs])),
