@@ -10,7 +10,7 @@ import {
   speechJobId,
   speechText,
 } from "@/lib/ai/speech/jobs";
-import { SPEECH_EVENT_STREAM_TYPE, SPEECH_STREAM_TYPE } from "@/lib/ai/speech/pcm";
+import { SPEECH_EVENT_STREAM_TYPE, SPEECH_PREPARED_MAX_BYTES, SPEECH_STREAM_TYPE } from "@/lib/ai/speech/pcm";
 import { streamSpeech } from "@/lib/ai/speech/stream";
 import { parseSpeechVoice, type SpeechVoice } from "@/lib/ai/speech/voices";
 
@@ -42,7 +42,9 @@ async function readRequest(request: Request, context: Context, enqueue: boolean)
     prepare = parsed.data.prepareOpening === true;
     reuseOpening = parsed.data.reuseOpening === true;
   } else {
-    requestedVoice = new URL(request.url).searchParams.get("voice");
+    const params = new URL(request.url).searchParams;
+    requestedVoice = params.get("voice");
+    prepare = params.get("opening") === "true";
   }
   const voice = parseSpeechVoice(requestedVoice);
   if (!voice) return { response: speechError("Invalid voice.", 400) };
@@ -113,5 +115,9 @@ export async function POST(request: Request, context: Context) {
 export async function GET(request: Request, context: Context) {
   const result = await readRequest(request, context, false);
   if ("response" in result) return result.response;
-  return jobResponse(await readSpeechJob(result.input.id));
+  const job = await readSpeechJob(result.input.id);
+  if (result.input.prepare && (job?.audio?.byteLength ?? 0) > SPEECH_PREPARED_MAX_BYTES) {
+    return new Response(null, { status: 204, headers: privateHeaders });
+  }
+  return jobResponse(job);
 }
