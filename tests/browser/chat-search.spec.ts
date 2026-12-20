@@ -1,4 +1,4 @@
-import { test, expect, audit, noPageOverflow } from "./support";
+import { test, expect, audit, isReadAloudPreparation, noPageOverflow } from "./support";
 import { chat } from "./fixture/data";
 
 for (const width of [320, 768, 1440]) {
@@ -9,7 +9,9 @@ for (const width of [320, 768, 1440]) {
     const queries: string[] = [];
     const writes: string[] = [];
     page.on("request", (request) => {
-      if (request.url().includes("/api/v1/ai/chats") && request.method() !== "GET") writes.push(request.method());
+      if (request.url().includes("/api/v1/ai/chats") && request.method() !== "GET" && !isReadAloudPreparation(request)) {
+        writes.push(request.method());
+      }
     });
     await page.route("**/api/v1/ai/chats?*", (route) => {
       const params = new URL(route.request().url()).searchParams;
