@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { getAiAccessRestriction } from "@/lib/ai-access";
 import { prisma } from "@/lib/prisma";
 import {
+  SPEECH_EVENT_STREAM_TYPE,
   SPEECH_FRAME_LIMIT,
   SPEECH_STREAM_DONE,
   SPEECH_STREAM_FAILED,
@@ -56,13 +57,21 @@ async function nextAudio(input: SpeechStreamInput, offset: number) {
   return row && !getAiAccessRestriction(row.dateOfBirth, true) ? row : undefined;
 }
 
-export function streamSpeech(input: SpeechStreamInput, requestSignal: AbortSignal) {
+export function streamSpeech(input: SpeechStreamInput, requestSignal: AbortSignal, eventStream = false) {
   if (requestSignal.aborted || readers.has(input.userId) || readers.size >= MAX_READERS) return null;
   readers.add(input.userId);
   const connection = new AbortController();
   const signal = connection.signal;
   let offset = 0;
   let lastFrame = Date.now();
+  const encoder = new TextEncoder();
+
+  function frame(value: Uint8Array | number) {
+    const bytes = speechFrame(value);
+    if (!eventStream) return bytes;
+    const encoded = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+    return encoder.encode(`data: ${encoded}\n\n`);
+  }
 
   function stop() {
     if (signal.aborted) return;
@@ -74,11 +83,11 @@ export function streamSpeech(input: SpeechStreamInput, requestSignal: AbortSigna
   requestSignal.addEventListener("abort", stop, { once: true });
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(speechFrame(SPEECH_STREAM_IDLE));
+      controller.enqueue(frame(SPEECH_STREAM_IDLE));
     },
     async pull(controller) {
       function finish(marker: number) {
-        controller.enqueue(speechFrame(marker));
+        controller.enqueue(frame(marker));
         controller.close();
         stop();
       }
@@ -98,7 +107,7 @@ export function streamSpeech(input: SpeechStreamInput, requestSignal: AbortSigna
           if (audio.pcm?.byteLength) {
             offset += audio.pcm.byteLength;
             lastFrame = Date.now();
-            controller.enqueue(speechFrame(audio.pcm));
+            controller.enqueue(frame(audio.pcm));
             return;
           }
           if (audio.status === "READY") {
@@ -107,7 +116,7 @@ export function streamSpeech(input: SpeechStreamInput, requestSignal: AbortSigna
           }
           if (Date.now() - lastFrame >= 10_000) {
             lastFrame = Date.now();
-            controller.enqueue(speechFrame(SPEECH_STREAM_IDLE));
+            controller.enqueue(frame(SPEECH_STREAM_IDLE));
             return;
           }
           await delay(offset ? 500 : 150, undefined, { signal });
@@ -121,7 +130,7 @@ export function streamSpeech(input: SpeechStreamInput, requestSignal: AbortSigna
 
   return new Response(stream, {
     headers: {
-      "Content-Type": SPEECH_STREAM_TYPE,
+      "Content-Type": eventStream ? SPEECH_EVENT_STREAM_TYPE : SPEECH_STREAM_TYPE,
       "Cache-Control": "private, no-store, no-transform",
       "X-Content-Type-Options": "nosniff",
       "Vary": "Accept",
