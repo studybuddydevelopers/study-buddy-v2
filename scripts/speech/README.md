@@ -23,8 +23,11 @@ The chat settings offer preparation for the opening phrase of the latest
 completed reply while the chat page is open. This is off until the learner
 turns it on and still requires a click to play. Preparation uses the same
 private worker and cache, has a separate per-account limit, and only enters
-an idle queue. The following phrases are generated when read-aloud is used.
-A ready opening can be streamed while the full job is still waiting to run.
+an idle queue. When ready, the browser briefly keeps the latest reply's
+opening audio in memory. The browser can start that audio on click while the
+server prepares the later phrases. It checks that the returned opening
+matches before continuing. The setting sends no audio to a playback device
+until the learner presses Read aloud.
 
 ## Provision a local worker
 
