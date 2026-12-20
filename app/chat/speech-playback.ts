@@ -1,4 +1,4 @@
-import { SPEECH_SAMPLE_RATE } from "@/lib/ai/speech/pcm";
+import { SPEECH_SAMPLE_RATE, speechWavPcm } from "@/lib/ai/speech/pcm";
 import type { SpeechVoice } from "@/lib/ai/speech/voices";
 import { fetchSpeechAudio } from "./speech-audio";
 
@@ -17,10 +17,14 @@ export async function playSpeechFromServer(
   onPlaying: () => void,
   cache: (audio: Blob) => string,
   reuseOpening = false,
+  opening?: Uint8Array,
 ) {
   // Resume within the original click so browsers can play audio as it arrives.
   const context = openAudioContext();
-  if (context) void context.resume().catch(() => {});
+  const resumed = context?.resume().catch(() => {});
+  let playedOpening: Uint8Array | undefined;
+  let skippedOpeningBytes = 0;
+  let streamedAudio = false;
   let started = false;
   let playAfterDownload = false;
   let nextStart = 0;
@@ -63,10 +67,41 @@ export async function playSpeechFromServer(
     }
   }
 
+  function scheduleContinuation(chunk: Uint8Array) {
+    streamedAudio = true;
+    const available = playedOpening ? playedOpening.length - skippedOpeningBytes : 0;
+    const skip = Math.min(chunk.length, available);
+    for (let index = 0; index < skip; index++) {
+      if (chunk[index] !== playedOpening?.[skippedOpeningBytes + index]) {
+        throw new Error("The prepared audio changed. Tap Read aloud again to restart it.");
+      }
+    }
+    skippedOpeningBytes += skip;
+    if (skip < chunk.length) schedule(chunk.subarray(skip));
+  }
+
   signal.addEventListener("abort", close, { once: true });
   try {
-    const clip = await fetchSpeechAudio(endpoint, voice, signal, context ? schedule : undefined, reuseOpening);
+    if (context && opening) {
+      if (context.state !== "running") {
+        await Promise.race([resumed, new Promise<void>((resolve) => setTimeout(resolve, 60))]);
+      }
+      signal.throwIfAborted();
+      if (context.state === "running") {
+        schedule(opening);
+        if (started) playedOpening = opening;
+      }
+    }
+    const clip = await fetchSpeechAudio(endpoint, voice, signal, context ? scheduleContinuation : undefined, reuseOpening);
     signal.throwIfAborted();
+    if (playedOpening && !streamedAudio) {
+      const pcm = speechWavPcm(new Uint8Array(await clip.arrayBuffer()));
+      if (!pcm) throw new Error("Could not read this response aloud.");
+      scheduleContinuation(pcm);
+    }
+    if (playedOpening && skippedOpeningBytes !== playedOpening.length) {
+      throw new Error("Audio playback was interrupted. Please try again.");
+    }
     const url = cache(clip);
     if (!started) return url;
     await lastEnded;

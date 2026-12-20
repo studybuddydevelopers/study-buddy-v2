@@ -3,6 +3,7 @@
 
 import { DEFAULT_SPEECH_VOICE, isSpeechVoice, parseSpeechVoice, SPEECH_VOICES, type SpeechVoice } from "@/lib/ai/speech/voices";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchPreparedSpeechOpening } from "./speech-audio";
 import { playSpeechFromServer } from "./speech-playback";
 import { openedToday, readOpenedChats, saveOpenedChats, type OpenedChat } from "./opened-chats";
 import { ArrowDown, ArrowUp, LoaderCircle, LockKeyhole, Pencil, Search, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
@@ -230,6 +231,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const speechAbortRef = useRef<AbortController | null>(null);
   const speechCacheRef = useRef(new Map<string, string>());
+  const preparedOpeningRef = useRef<{ key: string; audio: Uint8Array; receivedAt: number } | null>(null);
   const [reportedMessage, setReportedMessage] = useState<ChatMessageData | null>(null);
   const [searchMode, setSearchMode] = useState<"inline" | "dialog" | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -276,19 +278,21 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
   const openingMessageId = latestMessage?.sender === "ai" && latestMessage.status === "COMPLETED"
     && typeof latestMessage.id === "string" ? latestMessage.id : null;
 
+  const openingText = openingMessageId ? latestMessage?.text : undefined;
   useEffect(() => {
+    preparedOpeningRef.current = null;
     if (!speechEnabled || !prepareReadAloud || voiceLoading || voiceSaving || loadingMessages ||
-        !selectedChatId || !openingMessageId) return;
+        !selectedChatId || !openingMessageId || !openingText) return;
     const controller = new AbortController();
+    const key = JSON.stringify([selectedChatId, openingMessageId, chatVoice, openingText]);
     const endpoint = `/api/v1/ai/chats/${encodeURIComponent(selectedChatId)}/messages/${encodeURIComponent(openingMessageId)}/speech`;
-    void fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ voice: chatVoice, prepareOpening: true }),
-      signal: controller.signal,
+    void fetchPreparedSpeechOpening(endpoint, chatVoice, controller.signal).then((audio) => {
+      if (audio && !controller.signal.aborted) {
+        preparedOpeningRef.current = { key, audio, receivedAt: Date.now() };
+      }
     }).catch(() => {});
     return () => controller.abort();
-  }, [speechEnabled, prepareReadAloud, voiceLoading, voiceSaving, loadingMessages, selectedChatId, openingMessageId, chatVoice]);
+  }, [speechEnabled, prepareReadAloud, voiceLoading, voiceSaving, loadingMessages, selectedChatId, openingMessageId, openingText, chatVoice]);
 
   function stopSpeech() {
     speechAbortRef.current?.abort();
@@ -332,6 +336,11 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
       const key = JSON.stringify([selectedChatId, message.id, chatVoice, message.text]);
       let url = speechCacheRef.current.get(key);
       if (!url) {
+        const ready = preparedOpeningRef.current;
+        const opening = prepareReadAloud && ready?.key === key && Date.now() - ready.receivedAt <= 60_000
+          ? ready.audio
+          : undefined;
+        if (opening) preparedOpeningRef.current = null;
         const endpoint = `/api/v1/ai/chats/${encodeURIComponent(selectedChatId)}/messages/${encodeURIComponent(message.id)}/speech`;
         const streamed = await playSpeechFromServer(
           endpoint,
@@ -351,6 +360,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
             return cachedUrl;
           },
           prepareReadAloud,
+          opening,
         );
         if (controller.signal.aborted) return;
         if (!streamed) {
