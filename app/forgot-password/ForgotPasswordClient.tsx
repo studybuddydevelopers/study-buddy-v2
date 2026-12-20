@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import Heading2 from "@/components/Heading2";
 import TextField from "@/components/TextField";
 import Button from "@/components/Button";
+import { useFormSubmission } from "@/components/useFormSubmission";
 import CaptchaChallenge, {
   captchaEnabled,
   type CaptchaChallengeHandle,
@@ -22,7 +23,7 @@ const HAND_ICONS = [FaHandPeace, FaHandPaper, FaHandPointDown];
 export default function ResetPasswordClient() {
   const router = useRouter();
   const [identifier, setIdentifier] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { loading, begin, finish } = useFormSubmission();
 
   const [errorMessage, setErrorMessage] = useState("");
   const [success, setSuccess] = useState(false);
@@ -30,18 +31,19 @@ export default function ResetPasswordClient() {
   const captchaRef = useRef<CaptchaChallengeHandle | null>(null);
 
   const handleSubmit = async () => {
+    if (success || loading || !identifier.trim()) return;
     if (captchaEnabled && !captchaToken) {
       setErrorMessage("Please complete the CAPTCHA challenge.");
       return;
     }
 
-    setLoading(true);
+    if (!begin()) return;
     setErrorMessage("");
-    setSuccess(false);
 
     try {
       const res = await fetch("/api/v1/reset-password", {
         method: "POST",
+        signal: AbortSignal.timeout(30_000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: identifier, captchaToken }),
       });
@@ -73,18 +75,21 @@ export default function ResetPasswordClient() {
       }
 
       setSuccess(true);
-      setTimeout(() => {
-        router.push("/check-email");
-      }, 800);
     } catch {
       setErrorMessage(
         "We couldn't request a password reset. Check your connection and try again."
       );
     } finally {
-      setLoading(false);
+      finish();
       captchaRef.current?.reset();
     }
   };
+
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => router.push("/check-email"), 800);
+    return () => clearTimeout(timer);
+  }, [router, success]);
 
   // ICON rotation animation
   const [index, setIndex] = useState(0);
@@ -112,12 +117,20 @@ export default function ResetPasswordClient() {
           />
         </div>
 
-        <div className="flex flex-col w-fit self-center min-w-sm min-w-[-webkit-fill-available]">
+        <form method="post" className="flex min-w-0 flex-col" onSubmit={(event) => {
+          event.preventDefault();
+          void handleSubmit();
+        }}>
           <TextField
             label="Email"
+            type="email"
+            autoComplete="email"
             placeholder="Enter your email"
             value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            onChange={(e) => {
+              setIdentifier(e.target.value);
+              setErrorMessage("");
+            }}
             required
             className="text-left mb-5"
           />
@@ -150,12 +163,12 @@ export default function ResetPasswordClient() {
             size="lg"
             className="w-full rounded-xl"
             loading={loading}
-            disabled={loading || !identifier || (captchaEnabled && !captchaToken)}
-            onClick={handleSubmit}
+            disabled={loading || success || !identifier.trim() || (captchaEnabled && !captchaToken)}
+            type="submit"
           >
-            Submit
+            {success ? "Request sent" : loading ? "Sending request…" : "Submit"}
           </Button>
-        </div>
+        </form>
       </Card>
     </div>
   );
