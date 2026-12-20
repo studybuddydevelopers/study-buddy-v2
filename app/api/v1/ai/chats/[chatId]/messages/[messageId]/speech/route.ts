@@ -10,7 +10,7 @@ import {
   speechJobId,
   speechText,
 } from "@/lib/ai/speech/jobs";
-import { SPEECH_STREAM_TYPE } from "@/lib/ai/speech/pcm";
+import { SPEECH_EVENT_STREAM_TYPE, SPEECH_STREAM_TYPE } from "@/lib/ai/speech/pcm";
 import { streamSpeech } from "@/lib/ai/speech/stream";
 import { parseSpeechVoice, type SpeechVoice } from "@/lib/ai/speech/voices";
 
@@ -98,8 +98,13 @@ export async function POST(request: Request, context: Context) {
   const job = await enqueueSpeechJob({ id, messageId, voice }, { whenIdle: prepare, openingId });
   if (prepare) return new Response(null, { status: 204, headers: privateHeaders });
   if (!job) return speechError("Read-aloud is busy. Please try again shortly.", 503);
-  if (job.status !== "READY" && request.headers.get("accept") === SPEECH_STREAM_TYPE) {
-    const stream = streamSpeech({ id, userId, messageUpdatedAt, createdAt: job.createdAt, expiresAt: job.expiresAt }, request.signal);
+  const accept = request.headers.get("accept");
+  if (job.status !== "READY" && (accept === SPEECH_EVENT_STREAM_TYPE || accept === SPEECH_STREAM_TYPE)) {
+    const stream = streamSpeech(
+      { id, userId, messageUpdatedAt, createdAt: job.createdAt, expiresAt: job.expiresAt },
+      request.signal,
+      accept === SPEECH_EVENT_STREAM_TYPE,
+    );
     if (stream) return stream;
   }
   return jobResponse(job);
