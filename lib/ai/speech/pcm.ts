@@ -1,6 +1,7 @@
 export const SPEECH_SAMPLE_RATE = 24_000;
 export const SPEECH_WAV_HEADER_SIZE = 44;
 export const SPEECH_MAX_AUDIO_BYTES = 32 * 1024 * 1024;
+export const SPEECH_PREPARED_MAX_BYTES = 256 * 1024;
 export const SPEECH_EVENT_STREAM_TYPE = "text/event-stream";
 export const SPEECH_STREAM_TYPE = "application/vnd.studybuddy.speech-pcm";
 export const SPEECH_FRAME_LIMIT = 64 * 1024;
@@ -24,6 +25,14 @@ export function speechWavHeader(pcmBytes: number) {
   header.set([100, 97, 116, 97], 36); // data
   view.setUint32(40, pcmBytes, true);
   return header;
+}
+
+export function speechWavPcm(wav: Uint8Array) {
+  const pcm = wav.subarray(SPEECH_WAV_HEADER_SIZE);
+  const header = speechWavHeader(pcm.length);
+  if (!pcm.length || pcm.length % 2 || wav.length > SPEECH_MAX_AUDIO_BYTES ||
+      !header.every((byte, index) => wav[index] === byte)) return undefined;
+  return pcm;
 }
 
 export function speechFrame(pcm: Uint8Array | number) {
