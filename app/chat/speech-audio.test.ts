@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SPEECH_STREAM_DONE, SPEECH_STREAM_FAILED, SPEECH_STREAM_TYPE, speechFrame } from "@/lib/ai/speech/pcm";
+import { SPEECH_EVENT_STREAM_TYPE, SPEECH_STREAM_DONE, SPEECH_STREAM_FAILED, SPEECH_STREAM_TYPE, speechFrame } from "@/lib/ai/speech/pcm";
 import { fetchSpeechAudio, readSpeechStream } from "./speech-audio";
 
 const endpoint = "/api/speech";
@@ -76,30 +76,38 @@ describe("queued read-aloud playback", () => {
 });
 
 describe("progressive read-aloud", () => {
-  it("plays a split frame before completion and reconstructs one cached WAV", async () => {
-    let controller!: ReadableStreamDefaultController<Uint8Array>;
-    const stream = new ReadableStream<Uint8Array>({ start: (value) => { controller = value; } });
-    fetchMock.mockResolvedValueOnce(new Response(stream, { headers: { "Content-Type": SPEECH_STREAM_TYPE } }));
-    let firstPlayed!: () => void;
-    const first = new Promise<void>((resolve) => { firstPlayed = resolve; });
-    const playChunk = vi.fn(() => firstPlayed());
-    const playing = fetchSpeechAudio(endpoint, "en-GB", new AbortController().signal, playChunk);
+  it.each([SPEECH_STREAM_TYPE, SPEECH_EVENT_STREAM_TYPE])(
+    "plays a split %s frame before completion and reconstructs one cached WAV",
+    async (contentType) => {
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({ start: (value) => { controller = value; } });
+      fetchMock.mockResolvedValueOnce(new Response(stream, { headers: { "Content-Type": contentType } }));
+      const frame = (value: Uint8Array | number) => {
+        const bytes = speechFrame(value);
+        if (contentType === SPEECH_STREAM_TYPE) return bytes;
+        return new TextEncoder().encode(`data: ${Buffer.from(bytes).toString("base64")}\n\n`);
+      };
+      let firstPlayed!: () => void;
+      const first = new Promise<void>((resolve) => { firstPlayed = resolve; });
+      const playChunk = vi.fn(() => firstPlayed());
+      const playing = fetchSpeechAudio(endpoint, "en-GB", new AbortController().signal, playChunk);
 
-    const opening = speechFrame(new Uint8Array([1, 2]));
-    controller.enqueue(opening.subarray(0, 3));
-    controller.enqueue(opening.subarray(3));
-    await first;
-    expect(playChunk).toHaveBeenCalledExactlyOnceWith(new Uint8Array([1, 2]));
+      const opening = frame(new Uint8Array([1, 2]));
+      controller.enqueue(opening.subarray(0, 3));
+      controller.enqueue(opening.subarray(3));
+      await first;
+      expect(playChunk).toHaveBeenCalledExactlyOnceWith(new Uint8Array([1, 2]));
 
-    controller.enqueue(speechFrame(new Uint8Array([3, 4])));
-    controller.enqueue(speechFrame(SPEECH_STREAM_DONE));
-    controller.close();
-    const wave = await playing;
-    expect(wave.type).toBe("audio/wav");
-    expect([...new Uint8Array(await wave.arrayBuffer()).slice(44)]).toEqual([1, 2, 3, 4]);
-    expect(playChunk).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenCalledOnce();
-  });
+      controller.enqueue(frame(new Uint8Array([3, 4])));
+      controller.enqueue(frame(SPEECH_STREAM_DONE));
+      controller.close();
+      const wave = await playing;
+      expect(wave.type).toBe("audio/wav");
+      expect([...new Uint8Array(await wave.arrayBuffer()).slice(44)]).toEqual([1, 2, 3, 4]);
+      expect(playChunk).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
 
   it("reports a failed job after an opening phrase without caching incomplete audio", async () => {
     const playChunk = vi.fn();
