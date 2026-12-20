@@ -19,9 +19,9 @@ Learner text stays with the app and its private Railway worker. Audio is
 served to the reply owner. Complete clips expire after 30 minutes, and
 intermediate audio is cleared when the job finishes.
 
-The chat settings offer preparation for the opening phrase of the latest
-completed reply while the chat page is open. This is off until the learner
-turns it on and still requires a click to play. Preparation uses the same
+The chat starts with opening preparation enabled for the latest completed
+reply. Learners can turn it off in Chat settings while the chat page is open.
+Playback starts when the learner presses Read aloud. Preparation uses the same
 private worker and cache, has a separate per-account limit, and only enters
 an idle queue. When ready, the browser briefly keeps the latest reply's
 opening audio in memory. The browser can start that audio on click while the
@@ -57,7 +57,9 @@ The [isolated Next.js E2E harness](../../docs/testing/REAL_NEXT_E2E_HARNESS.md#l
 sets up disposable Postgres and runs the real worker with synthetic WAV data
 by default. It verifies that playback starts while the worker is still
 generating the next phrase. It also checks cached replay, stopping and both
-voice settings without a model download.
+voice settings without a model download. The separate component browser
+suite mocks the automatic preparation request and tests foreground playback
+with fixture audio.
 
 To exercise both real voices through the same harness, use the provisioned
 paths when running the speech test.
@@ -96,12 +98,12 @@ The raw measurements, failures and nearest-rank median, p95 and p99 are
 written under `output/speech-latency/`. A shorter smoke run can set
 `SPEECH_LATENCY_TRIALS`. Use `SPEECH_LATENCY_MODE=prepared` to measure
 the server-ready path with browser opening downloads blocked by the test.
-Use `SPEECH_LATENCY_MODE=prefetched` for the learner's opt-in path with the
+Use `SPEECH_LATENCY_MODE=prefetched` for the default preparation path with the
 opening already downloaded. This mode uses one latest reply per chat and
 waits for the browser download before it clicks. Both modes render each
 synthetic opening once through the real worker and reuse its bytes across
-test messages. They exclude preparation time. The default `fresh` mode
-starts synthesis at the click.
+test messages. They exclude preparation time. The default `fresh` benchmark
+turns off preparation and starts synthesis at the click.
 
 Results describe a warm worker with one listener on loopback. Record worker
 cold starts, concurrent loads and authenticated staging measurements

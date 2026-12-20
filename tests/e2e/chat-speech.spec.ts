@@ -5,6 +5,7 @@ import { SPEECH_EVENT_STREAM_TYPE } from "../../lib/ai/speech/pcm";
 import fixtureUsers from "./support/fixture-users.json";
 
 const origin = "http://127.0.0.1:3200";
+const prepareLabel = "Prepare the latest reply for faster read-aloud while chat is open";
 
 test("a signed-in learner hears the first phrase and can replay both voices", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
@@ -34,9 +35,22 @@ test("a signed-in learner hears the first phrase and can replay both voices", as
     });
     expect(login.status()).toBe(200);
     expect((await (await page.request.get("/api/v1/settings")).json()).settings.chatVoice).toBe("en-GB");
+    const endpoint = `/api/v1/ai/chats/${chat.id}/messages/${chat.messages[0].id}/speech`;
+    // Keep this first click on demand even if the default preparation starts
+    // before the learner has opened settings and unchecked the option.
+    await page.route(`**${endpoint}`, (route) =>
+      route.request().method() === "POST" && route.request().postDataJSON()?.prepareOpening
+        ? route.fulfill({ status: 204 })
+        : route.continue());
     await page.goto("/chat");
     await expect(page.getByText("Let us work through this question together", { exact: false })).toBeVisible();
-    const endpoint = `/api/v1/ai/chats/${chat.id}/messages/${chat.messages[0].id}/speech`;
+    const settings = page.getByRole("button", { name: "Chat settings", exact: true });
+    await settings.click();
+    const prepare = page.getByRole("checkbox", { name: prepareLabel });
+    await prepare.uncheck();
+    await expect(prepare).not.toBeChecked();
+    await settings.click();
+    await page.unroute(`**${endpoint}`);
     let browserPosts = 0;
     page.on("request", (request) => {
       if (request.url().endsWith(endpoint) && request.method() === "POST") browserPosts++;
@@ -114,7 +128,7 @@ test("a signed-in learner hears the first phrase and can replay both voices", as
 });
 
 
-test("the learner can prepare an opening without starting playback", async ({ page }) => {
+test("the latest reply prepares by default and waits for a click to play", async ({ page }) => {
   const database = new PrismaClient({ datasourceUrl: process.env.E2E_DATABASE_URL });
   const voice = "en-US";
   const content = "Welcome to Study Buddy. We will read the rest of this reply when you press play.";
@@ -164,9 +178,10 @@ test("the learner can prepare an opening without starting playback", async ({ pa
     await page.goto("/chat");
     const read = page.getByRole("button", { name: "Read response aloud" });
     await expect(read).toBeVisible();
-    await expect(await database.aiSpeechJob.findUnique({ where: { id: openingId } })).toBeNull();
-    await page.getByRole("button", { name: "Chat settings", exact: true }).click();
-    await page.getByRole("checkbox", { name: "Prepare the latest reply for faster read-aloud while chat is open" }).check();
+    const settings = page.getByRole("button", { name: "Chat settings", exact: true });
+    await settings.click();
+    await expect(page.getByRole("checkbox", { name: prepareLabel })).toBeChecked();
+    await settings.click();
     await expect.poll(async () => (
       await database.aiSpeechJob.findUnique({ where: { id: openingId }, select: { status: true } })
     )?.status).toBe("READY");
