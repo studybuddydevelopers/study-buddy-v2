@@ -83,6 +83,9 @@ npx --no-install playwright test --config=playwright.speech-latency.config.ts
 
 The benchmark defaults to 1,000 trials. It creates different synthetic
 messages for the primary requests and measures a cached replay for each.
+The same disposable learner and loopback address are used across batches.
+The benchmark clears their local rate-limit buckets between batches and
+keeps the app’s limits in effect during each batch.
 It records browser click to the first scheduled audio, including the audio
 delay reported by Chromium, and click to the cached clip's playing event.
 It also records the largest gap between scheduled chunks for each clip.
