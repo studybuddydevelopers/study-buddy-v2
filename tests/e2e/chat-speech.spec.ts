@@ -130,7 +130,32 @@ test("the learner can prepare an opening without starting playback", async ({ pa
   const messageId = chat.messages[0].id;
   const openingId = speechJobId(messageId, voice, content, true);
   const fullId = speechJobId(messageId, voice, content);
+  let allowContinuation = () => {};
+  const continuation = new Promise<void>((resolve) => { allowContinuation = resolve; });
   try {
+    await page.addInitScript(() => {
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        start.apply(this, args);
+        const data = document.documentElement.dataset;
+        data.readAloudSamples = String(Number(data.readAloudSamples ?? 0) + (this.buffer?.length ?? 0));
+      };
+      const readBuffer = Response.prototype.arrayBuffer;
+      Response.prototype.arrayBuffer = async function () {
+        const result = await readBuffer.call(this);
+        if (this.url.includes("opening=true") && this.headers.get("content-type") === "audio/wav") {
+          document.documentElement.dataset.readAloudOpeningCached = "true";
+        }
+        return result;
+      };
+    });
+    const endpoint = `/api/v1/ai/chats/${chat.id}/messages/${messageId}/speech`;
+    await page.route(`**${endpoint}*`, async (route) => {
+      if (route.request().method() === "POST" && !route.request().postDataJSON().prepareOpening) {
+        await continuation;
+      }
+      await route.continue();
+    });
     const login = await page.request.post("/api/v1/login", {
       headers: { Origin: origin },
       data: { identifier: fixtureUsers.learner.email, password: fixtureUsers.learner.password },
@@ -147,17 +172,23 @@ test("the learner can prepare an opening without starting playback", async ({ pa
     )?.status).toBe("READY");
     const opening = await database.aiSpeechJob.findUniqueOrThrow({ where: { id: openingId } });
     expect(await database.aiSpeechJob.findUnique({ where: { id: fullId } })).toBeNull();
-    await expect(read).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readAloudOpeningCached)).toBe("true");
+    const scheduledSamples = () => page.evaluate(() => Number(document.documentElement.dataset.readAloudSamples ?? 0));
+    expect(await scheduledSamples()).toBe(0);
 
     await read.click();
     await expect(page.getByRole("button", { name: "Stop reading response" })).toBeVisible();
+    await expect.poll(scheduledSamples).toBe((opening.audio!.length - 44) / 2);
+    allowContinuation();
     await expect.poll(async () => (
       await database.aiSpeechJob.findUnique({ where: { id: fullId }, select: { status: true } })
     )?.status).toBe("READY");
     const full = await database.aiSpeechJob.findUniqueOrThrow({ where: { id: fullId } });
     expect(full.audio!.length).toBeGreaterThan(opening.audio!.length);
     expect(full.audio!.subarray(44, opening.audio!.length)).toEqual(opening.audio!.subarray(44));
+    await expect.poll(scheduledSamples).toBe((full.audio!.length - 44) / 2);
   } finally {
+    allowContinuation();
     await database.aiChat.delete({ where: { id: chat.id } });
     await database.$disconnect();
   }
