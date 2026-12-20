@@ -95,12 +95,18 @@ It also records the largest gap between scheduled chunks for each clip.
 The raw measurements, failures and nearest-rank median, p95 and p99 are
 written under `output/speech-latency/`. A shorter smoke run can set
 `SPEECH_LATENCY_TRIALS`. Use `SPEECH_LATENCY_MODE=prepared` to measure
-an independently labelled series with ready opening phrases. That mode
-renders each synthetic opening once through the real worker and reuses its
-bytes across test messages. It measures the ready path and excludes the time
-spent preparing phrases. Results describe a warm worker with one listener on loopback. Report cold worker startup, concurrency and authenticated staging
-browser measurements separately. Use the 1.5 second threshold for fresh
-click-to-play and report the number of trials within it.
+the server-ready path with browser opening downloads blocked by the test.
+Use `SPEECH_LATENCY_MODE=prefetched` for the learner's opt-in path with the
+opening already downloaded. This mode uses one latest reply per chat and
+waits for the browser download before it clicks. Both modes render each
+synthetic opening once through the real worker and reuse its bytes across
+test messages. They exclude preparation time. The default `fresh` mode
+starts synthesis at the click.
+
+Results describe a warm worker with one listener on loopback. Record worker
+cold starts, concurrent loads and authenticated staging measurements
+separately. Report the number of attempts, failures and starts within 1.5
+seconds for every mode.
 
 ## Staging rollout
 

@@ -50,8 +50,13 @@ function stats(values: number[]) {
 
 test("measure read-aloud startup and cached replay in a real browser", async ({ page }) => {
   const mode = process.env.SPEECH_LATENCY_MODE ?? "fresh";
-  if (mode !== "fresh" && mode !== "prepared") throw new Error("Select fresh or prepared latency.");
-  const prepared = mode === "prepared";
+  if (mode !== "fresh" && mode !== "prepared" && mode !== "prefetched") {
+    throw new Error("Select fresh, prepared or prefetched latency.");
+  }
+  const prepared = mode !== "fresh";
+  const prefetched = mode === "prefetched";
+  const rateLimitBatchSize = 20;
+  const batchSize = prefetched ? 1 : rateLimitBatchSize;
   const samples = prepared ? corpus.map((text) => speechPhrases(text)[0]) : corpus;
   const preparedWavs = new Map<string, Buffer>();
   const trials = Number(process.env.SPEECH_LATENCY_TRIALS ?? "1000");
@@ -69,6 +74,12 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
   }
 
   try {
+    if (mode === "prepared") {
+      await page.route(
+        (url) => url.pathname.endsWith("/speech") && url.searchParams.get("opening") === "true",
+        (route) => route.fulfill({ status: 204 }),
+      );
+    }
     await page.addInitScript(() => {
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (...args) {
@@ -88,6 +99,15 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
           ));
         }
         data.speechEnd = String(audioTime + this.buffer.duration);
+      };
+
+      const readArrayBuffer = Response.prototype.arrayBuffer;
+      Response.prototype.arrayBuffer = async function () {
+        const bytes = await readArrayBuffer.call(this);
+        if (this.url.includes("opening=true") && this.headers.get("content-type") === "audio/wav") {
+          document.documentElement.dataset.speechOpeningCached = "true";
+        }
+        return bytes;
       };
 
       const objectUrl = URL.createObjectURL;
@@ -153,15 +173,16 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
       }
     }
 
-    for (let batch = 0; batch < trials; batch += 20) {
-      const voice = Math.floor(batch / 20) % 2 === 0 ? "en-GB" : "en-US";
-      const size = Math.min(20, trials - batch);
-      // The disposable run reuses one learner and one loopback address.
-      // Keep normal limits within a batch while avoiding carryover between batches.
-      await db.rateLimitBucket.deleteMany({
-        where: { scope: { in: ["authenticated:account", "request:ip", "chat-speech:account", "chat-speech:prepare"] } },
-      });
-      await db.userSettings.update({ where: { userId: fixtureUsers.learner.id }, data: { chatVoice: voice } });
+    for (let batch = 0; batch < trials; batch += batchSize) {
+      const voice = Math.floor(batch / rateLimitBatchSize) % 2 === 0 ? "en-GB" : "en-US";
+      const size = Math.min(batchSize, trials - batch);
+      if (batch % rateLimitBatchSize === 0) {
+        // This run reuses one learner and loopback address in its disposable database.
+        await db.rateLimitBucket.deleteMany({
+          where: { scope: { in: ["authenticated:account", "request:ip", "chat-speech:account", "chat-speech:prepare"] } },
+        });
+        await db.userSettings.update({ where: { userId: fixtureUsers.learner.id }, data: { chatVoice: voice } });
+      }
       const startedAt = Date.now() - 1_000;
       const chat = await db.aiChat.create({
         data: {
@@ -189,6 +210,11 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
           name: "Prepare the latest reply for faster read-aloud while chat is open",
         }).check();
         await settings.click();
+        if (prefetched) {
+          await page.waitForFunction(
+            () => document.documentElement.dataset.speechOpeningCached, undefined, { timeout: 12_000 },
+          );
+        }
       }
 
       try {
@@ -241,7 +267,9 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
       } finally {
         await db.aiChat.delete({ where: { id: chat.id } });
       }
-      console.log(`Completed ${observations.length} / ${trials} read-aloud trials`);
+      if (observations.length % rateLimitBatchSize === 0 || observations.length === trials) {
+        console.log(`Completed ${observations.length} / ${trials} read-aloud trials`);
+      }
     }
 
     const summary = {
