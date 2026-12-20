@@ -57,7 +57,9 @@ The [isolated Next.js E2E harness](../../docs/testing/REAL_NEXT_E2E_HARNESS.md#l
 sets up disposable Postgres and runs the real worker with synthetic WAV data
 by default. It verifies that playback starts while the worker is still
 generating the next phrase. It also checks cached replay, stopping and both
-voice settings without a model download.
+voice settings without a model download. The separate component browser
+suite mocks the automatic preparation request and tests foreground playback
+with fixture audio.
 
 To exercise both real voices through the same harness, use the provisioned
 paths when running the speech test.
