@@ -1,7 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { test, expect } from "@playwright/test";
 import { speechJobId } from "../../lib/ai/speech/jobs";
-import { SPEECH_STREAM_TYPE } from "../../lib/ai/speech/pcm";
+import { SPEECH_EVENT_STREAM_TYPE } from "../../lib/ai/speech/pcm";
 import fixtureUsers from "./support/fixture-users.json";
 
 const origin = "http://127.0.0.1:3200";
@@ -56,7 +56,7 @@ test("a signed-in learner hears the first phrase and can replay both voices", as
       await read.click();
       const stream = await opened;
       expect(stream.status()).toBe(200);
-      expect(stream.headers()["content-type"]).toBe(SPEECH_STREAM_TYPE);
+      expect(stream.headers()["content-type"]).toBe(SPEECH_EVENT_STREAM_TYPE);
       await expect.poll(() => page.evaluate(() => document.documentElement.dataset.speechStarted)).toBeDefined();
       const timeToPlaybackMs = await page.evaluate(() => {
         const { speechClicked, speechStarted } = document.documentElement.dataset;
