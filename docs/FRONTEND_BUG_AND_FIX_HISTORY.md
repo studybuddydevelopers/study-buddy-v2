@@ -34,6 +34,19 @@ not release identifiers. Test links identify coverage, not browser screenshots
 or production evidence. Where a cause was not established, this register does
 not invent one from a similar-looking commit.
 
+## Account forms — 20 December 2026
+
+Login and signup showed errors on first focus. Click-only handlers prevented
+keyboard submission on signup and both reset forms. Reset requests also allowed
+a second submission during the success redirect. An unavailable recovery
+provider could leave a busy form with no way to continue.
+
+The forms now use native submission and a synchronous guard. Validation starts
+on blur, pending states have descriptive labels, and recovery distinguishes a
+failed update from an incomplete account unlock. The [browser checks](../tests/browser/auth-forms.spec.ts)
+reproduced the first-focus and Enter failures before the fix and passed on
+Chromium and WebKit afterwards. These checks use synthetic provider responses.
+
 ## Shared shell, accessibility and navigation
 
 | ID | Reported problem | Correction and evidence | Status |
