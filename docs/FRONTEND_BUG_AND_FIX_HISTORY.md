@@ -47,6 +47,12 @@ failed update from an incomplete account unlock. The [browser checks](../tests/b
 reproduced the first-focus and Enter failures before the fix and passed on
 Chromium and WebKit afterwards. These checks use synthetic provider responses.
 
+The first CI run caught a change to the expired-link message and missing
+statement coverage. Reused links now show the expected text from a fixed local
+message. [Initial render tests](../app/auth-forms.test.tsx) check the submission
+method, initial disabled state, neutral confirmation and recovery gate. The
+coverage threshold and the existing end-to-end assertion remain in place.
+
 ## Shared shell, accessibility and navigation
 
 | ID | Reported problem | Correction and evidence | Status |
