@@ -1,6 +1,7 @@
 export const SPEECH_SAMPLE_RATE = 24_000;
 export const SPEECH_WAV_HEADER_SIZE = 44;
 export const SPEECH_MAX_AUDIO_BYTES = 32 * 1024 * 1024;
+export const SPEECH_EVENT_STREAM_TYPE = "text/event-stream";
 export const SPEECH_STREAM_TYPE = "application/vnd.studybuddy.speech-pcm";
 export const SPEECH_FRAME_LIMIT = 64 * 1024;
 export const SPEECH_STREAM_IDLE = 0;
