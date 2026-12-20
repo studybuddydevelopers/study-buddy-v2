@@ -107,7 +107,7 @@ export default function ResetPasswordUpdateClient() {
         if (!active) return;
 
         if (sessionError) {
-          setErrorMessage("This password reset link could not be verified. Please request a new link.");
+          setErrorMessage("Email link is invalid or has expired. Please request a new link.");
           setLinkStatus("invalid");
           return;
         }
@@ -187,7 +187,7 @@ export default function ResetPasswordUpdateClient() {
             : { type: "recovery", token_hash: recoveryVerification.tokenHash }
         );
         if (error) {
-          setErrorMessage("This password reset link could not be verified. Please request a new link.");
+          setErrorMessage("Email link is invalid or has expired. Please request a new link.");
           setLinkStatus("invalid");
           return;
         }
