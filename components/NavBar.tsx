@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useTransition } from "react";
 import LogoName from "./LogoName";
 import { SbEqualizerLoadingPattern } from "./SbSequentialFillPreview";
 import Button from "./Button";
@@ -48,8 +48,8 @@ export default function NavBar({
 }: Readonly<NavBarProps>) {
   const pathname = usePathname();
   const router = useRouter();
-  const [loadingLogin, setLoadingLogin] = useState(false);
-  const [loadingSignup, setLoadingSignup] = useState(false);
+  const [loadingLogin, startLogin] = useTransition();
+  const [loadingSignup, startSignup] = useTransition();
 
   const linkBase =
     "text-gray-700 hover:text-primary-500 font-medium transition-colors content-center";
@@ -58,13 +58,11 @@ export default function NavBar({
     "text-primary-500 font-semibold bg-accent-100 px-3 py-1 rounded-lg";
 
   const handleLogin = () => {
-    setLoadingLogin(true);
-    router.push(signInLink ?? "/login");
+    startLogin(() => router.push(signInLink ?? "/login"));
   };
 
   const handleSignup = () => {
-    setLoadingSignup(true);
-    router.push(signUpLink ?? "/sign-up");
+    startSignup(() => router.push(signUpLink ?? "/sign-up"));
   };
 
   return (
@@ -128,7 +126,7 @@ export default function NavBar({
                 disabled={loadingLogin}
                 onClick={handleLogin}
               >
-                Log In
+                {loadingLogin ? "Opening…" : "Log In"}
               </Button>
 
               <Button
@@ -138,7 +136,7 @@ export default function NavBar({
                 disabled={loadingSignup}
                 onClick={handleSignup}
               >
-                Sign Up
+                {loadingSignup ? "Opening…" : "Sign Up"}
               </Button>
             </>
           )}
