@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect, useRef, type FormEvent } from "react";
+import { useTransition, useState, useEffect, useRef, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Heading2 from "@/components/Heading2";
 import TextField from "@/components/TextField";
 import Button from "@/components/Button";
+import { useFormSubmission } from "@/components/useFormSubmission";
 import FormErrorMessage from "@/components/FormErrorMessage";
 import LogoName from "@/components/LogoName";
 import { SbSplashMotionPattern } from "@/components/SbSequentialFillPreview";
@@ -21,10 +22,11 @@ const HAND_ICONS = [FaHandPeace, FaHandPaper, FaHandPointDown];
 
 export default function LoginClient() {
   const router = useRouter();
+  const [navigating, startNavigation] = useTransition();
   const { setIsAuthenticated } = useAuthState();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { loading, begin, finish } = useFormSubmission();
   const [formError, setFormError] = useState("");
   const [touchedIdentifier, setTouchedIdentifier] = useState(false);
   const [touchedPassword, setTouchedPassword] = useState(false);
@@ -48,7 +50,7 @@ export default function LoginClient() {
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (loading) return;
+    if (loading || navigating) return;
 
     setTouchedIdentifier(true);
     setTouchedPassword(true);
@@ -59,10 +61,11 @@ export default function LoginClient() {
       return;
     }
 
-    setLoading(true);
+    if (!begin()) return;
     try {
       const response = await fetch("/api/v1/login", {
         method: "POST",
+        signal: AbortSignal.timeout(30_000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier, password, captchaToken }),
       });
@@ -83,15 +86,17 @@ export default function LoginClient() {
           ? responseNextPath
           : "/dashboard";
 
-      setIsAuthenticated(true);
-      router.replace(nextPath);
-      router.refresh();
+      startNavigation(() => {
+        setIsAuthenticated(true);
+        router.replace(nextPath);
+        router.refresh();
+      });
     } catch {
       setFormError(
         "We couldn't log you in. Check your connection and try again."
       );
     } finally {
-      setLoading(false);
+      finish();
       captchaRef.current?.reset();
     }
   };
@@ -116,7 +121,7 @@ export default function LoginClient() {
     (captchaEnabled && !captchaToken);
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-start sm:justify-center px-4 py-8 sm:py-12 bg-background">
+    <div className="min-h-svh flex flex-col items-center justify-start sm:justify-center px-4 py-8 sm:py-12 bg-background">
 
       {/* Brand header */}
       <div className="mb-6 flex flex-col items-center gap-2">
@@ -149,7 +154,7 @@ export default function LoginClient() {
             autoComplete="username"
             placeholder="Enter your email or phone number"
             value={identifier}
-            onFocus={() => setTouchedIdentifier(true)}
+            onBlur={() => setTouchedIdentifier(true)}
             onChange={(e) => {
               setIdentifier(e.target.value);
               setFormError("");
@@ -165,7 +170,7 @@ export default function LoginClient() {
             autoComplete="current-password"
             placeholder="Enter your password"
             value={password}
-            onFocus={() => setTouchedPassword(true)}
+            onBlur={() => setTouchedPassword(true)}
             onChange={(e) => {
               setPassword(e.target.value);
               setFormError("");
@@ -196,10 +201,10 @@ export default function LoginClient() {
             variant="primary"
             size="lg"
             className="w-full rounded-xl mt-1"
-            loading={loading}
+            loading={loading || navigating}
             disabled={isLoginDisabled}
           >
-            Log In
+            {loading || navigating ? "Logging in…" : "Log In"}
           </Button>
 
           <p className="text-center text-sm text-gray-600">
