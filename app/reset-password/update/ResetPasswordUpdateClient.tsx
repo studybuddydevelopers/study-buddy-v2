@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabaseClient";
 import Card from "@/components/Card";
 import Heading2 from "@/components/Heading2";
 import Button from "@/components/Button";
+import { useFormSubmission } from "@/components/useFormSubmission";
 import TextField from "@/components/TextField";
 import { FaHandPeace, FaHandPointDown } from "react-icons/fa6";
 import { FaHandPaper } from "react-icons/fa";
@@ -18,7 +19,7 @@ import { useAuthState } from "@/components/AuthStateProvider";
 
 const HAND_ICONS = [FaHandPeace, FaHandPaper, FaHandPointDown];
 
-type LinkStatus = "checking" | "ready" | "expired" | "invalid";
+type LinkStatus = "checking" | "ready" | "expired" | "invalid" | "incomplete";
 type RecoveryVerification =
   | { kind: "emailToken"; token: string; email: string }
   | { kind: "tokenHash"; tokenHash: string }
@@ -39,7 +40,7 @@ export default function ResetPasswordUpdateClient() {
   const [confirm, setConfirm] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [success, setSuccess] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const { loading, begin, finish } = useFormSubmission();
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
@@ -60,17 +61,12 @@ export default function ResetPasswordUpdateClient() {
       const error = params.get("error") ?? hashParams.get("error");
       const errorCode =
         params.get("error_code") ?? hashParams.get("error_code");
-      const errorDescription =
-        params.get("error_description") ??
-        hashParams.get("error_description");
-
       if (error) {
         if (!active) return;
         setErrorMessage(
-          errorDescription ||
-            (errorCode === "otp_expired"
-              ? "Your password reset link has expired."
-              : "This password reset link is invalid.")
+          errorCode === "otp_expired"
+            ? "Your password reset link has expired."
+            : "This password reset link is invalid."
         );
         setLinkStatus(errorCode === "otp_expired" ? "expired" : "invalid");
         if (errorCode === "otp_expired") {
@@ -111,7 +107,7 @@ export default function ResetPasswordUpdateClient() {
         if (!active) return;
 
         if (sessionError) {
-          setErrorMessage(sessionError.message);
+          setErrorMessage("Email link is invalid or has expired. Please request a new link.");
           setLinkStatus("invalid");
           return;
         }
@@ -147,14 +143,28 @@ export default function ResetPasswordUpdateClient() {
       setLinkStatus("invalid");
     }
 
-    void prepareRecoverySession();
+    void prepareRecoverySession().catch(() => {
+      if (!active) return;
+      setErrorMessage("Could not verify this link. Check your connection and request a new one.");
+      setLinkStatus("invalid");
+    });
     return () => {
       active = false;
       if (redirectTimer) clearTimeout(redirectTimer);
     };
   }, [router]);
 
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => {
+      router.replace("/dashboard");
+      router.refresh();
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [router, success]);
+
   const handleSubmit = async () => {
+    if (loading || success || linkStatus !== "ready") return;
     setErrorMessage("");
 
     if (password.length < 6) {
@@ -167,74 +177,49 @@ export default function ResetPasswordUpdateClient() {
       return;
     }
 
-    setLoading(true);
-
-    if (recoveryVerification?.kind === "emailToken") {
-      const { error: verifyError } = await supabase.auth.verifyOtp({
-        type: "recovery",
-        token: recoveryVerification.token,
-        email: recoveryVerification.email,
-      });
-
-      if (verifyError) {
-        setErrorMessage(verifyError.message);
-        setLoading(false);
-        return;
-      }
-    }
-
-    if (recoveryVerification?.kind === "tokenHash") {
-      const { error: verifyError } = await supabase.auth.verifyOtp({
-        type: "recovery",
-        token_hash: recoveryVerification.tokenHash,
-      });
-
-      if (verifyError) {
-        setErrorMessage(verifyError.message);
-        setLoading(false);
-        return;
-      }
-    }
-
-    const { error: updateError } = await supabase.auth.updateUser({ password });
-
-    if (updateError) {
-      setErrorMessage(updateError.message);
-      setLoading(false);
-      return;
-    }
-
+    if (!begin()) return;
+    let passwordChanged = false;
     try {
-      const completionResponse = await fetch(
-        "/api/v1/account/security/password-reset-recovery/complete",
-        { method: "POST" }
-      );
-      if (!completionResponse.ok) {
-        const completion = (await completionResponse.json().catch(() => null)) as {
-          message?: string;
-        } | null;
-        setErrorMessage(
-          completion?.message ??
-            "Your password changed, but the security lock could not be cleared. Contact security@studybuddyng.com."
+      if (recoveryVerification) {
+        const { error } = await supabase.auth.verifyOtp(
+          recoveryVerification.kind === "emailToken"
+            ? { type: "recovery", token: recoveryVerification.token, email: recoveryVerification.email }
+            : { type: "recovery", token_hash: recoveryVerification.tokenHash }
         );
-        setLoading(false);
+        if (error) {
+          setErrorMessage("Email link is invalid or has expired. Please request a new link.");
+          setLinkStatus("invalid");
+          return;
+        }
+        // A verified token is single-use. Retry a failed update in this session.
+        setRecoveryVerification(null);
+        window.history.replaceState(null, "", "/reset-password/update");
+      }
+
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) {
+        setErrorMessage("We couldn't update your password. Choose a different password and try again.");
         return;
       }
-    } catch {
-      setErrorMessage(
-        "Your password changed, but the security lock could not be cleared. Contact security@studybuddyng.com."
-      );
-      setLoading(false);
-      return;
-    }
 
-    setLoading(false);
-    setSuccess(true);
-    setIsAuthenticated(true);
-    setTimeout(() => {
-      router.replace("/dashboard");
-      router.refresh();
-    }, 800);
+      passwordChanged = true;
+      const response = await fetch("/api/v1/account/security/password-reset-recovery/complete", {
+        method: "POST",
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!response.ok) throw new Error("Recovery completion failed");
+      setSuccess(true);
+      setIsAuthenticated(true);
+    } catch {
+      if (passwordChanged) {
+        setErrorMessage("Your password changed, but the security lock could not be cleared. Contact security@studybuddyng.com.");
+        setLinkStatus("incomplete");
+      } else {
+        setErrorMessage("We couldn't update your password. Check your connection and try again.");
+      }
+    } finally {
+      finish();
+    }
   };
 
   const CurrentIcon = HAND_ICONS[index];
@@ -276,6 +261,16 @@ export default function ResetPasswordUpdateClient() {
     );
   }
 
+  if (linkStatus === "incomplete") {
+    return (
+      <div className="mx-auto my-12 max-w-md space-y-4 [overflow-wrap:anywhere]">
+        <Heading2 as="h1">Password changed</Heading2>
+        <p role="alert">{errorMessage}</p>
+        <a href="mailto:security@studybuddyng.com" className="underline">Contact security</a>
+      </div>
+    );
+  }
+
   if (linkStatus === "invalid") {
     return (
       <div className="flex items-center justify-center p-7 mt-7 flex-1">
@@ -298,9 +293,9 @@ export default function ResetPasswordUpdateClient() {
 
   return (
     <div className="flex items-center justify-center p-7 mt-7 flex-1">
-      <Card shadow="md" hover className="flex flex-col w-full min-w-max">
+      <Card shadow="md" hover className="flex flex-col w-full min-w-0 max-w-md">
         <div className="flex flex-row justify-center w-full">
-          <Heading2 as="h1" gutter="lg" className="min-w-max">
+          <Heading2 as="h1" gutter="lg" className="text-center">
             Set New Password
           </Heading2>
           <CurrentIcon
@@ -309,10 +304,14 @@ export default function ResetPasswordUpdateClient() {
           />
         </div>
 
-        <div className="flex flex-col gap-5 px-4 pb-6">
+        <form method="post" className="flex flex-col gap-5 pb-6 sm:px-4" onSubmit={(event) => {
+          event.preventDefault();
+          void handleSubmit();
+        }}>
           <TextField
             label="New Password"
             type="password"
+            autoComplete="new-password"
             placeholder="Enter a new password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -322,6 +321,7 @@ export default function ResetPasswordUpdateClient() {
           <TextField
             label="Confirm Password"
             type="password"
+            autoComplete="new-password"
             placeholder="Re-enter your new password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
@@ -329,7 +329,7 @@ export default function ResetPasswordUpdateClient() {
           />
 
           {errorMessage && (
-            <p className="text-red-500 text-sm">{errorMessage}</p>
+            <p role="alert" className="text-red-700 text-sm">{errorMessage}</p>
           )}
           {success && (
             <p role="status" className="text-green-700 text-sm">
@@ -341,12 +341,12 @@ export default function ResetPasswordUpdateClient() {
             variant="primary"
             className="w-full rounded-xl"
             loading={loading}
-            disabled={loading || !password || !confirm}
-            onClick={handleSubmit}
+            disabled={loading || success || !password || !confirm}
+            type="submit"
           >
-            Update Password
+            {success ? "Password updated" : loading ? "Updating password…" : "Update Password"}
           </Button>
-        </div>
+        </form>
       </Card>
     </div>
   );
