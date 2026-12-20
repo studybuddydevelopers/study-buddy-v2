@@ -3,13 +3,49 @@ import {
   SPEECH_EVENT_STREAM_TYPE,
   SPEECH_FRAME_LIMIT,
   SPEECH_MAX_AUDIO_BYTES,
+  SPEECH_PREPARED_MAX_BYTES,
   SPEECH_STREAM_DONE,
   SPEECH_STREAM_FAILED,
   SPEECH_STREAM_IDLE,
   SPEECH_STREAM_TYPE,
   SPEECH_WAV_HEADER_SIZE,
   speechWavHeader,
+  speechWavPcm,
 } from "@/lib/ai/speech/pcm";
+
+function waitForSpeech(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    function abort() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+}
+
+export async function fetchPreparedSpeechOpening(endpoint: string, voice: SpeechVoice, signal: AbortSignal) {
+  const prepared = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ voice, prepareOpening: true }),
+    signal,
+  });
+  if (prepared.status !== 204) return undefined;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await waitForSpeech(attempt === 0 ? 500 : 2_000, signal);
+    const response = await fetch(`${endpoint}?voice=${voice}&opening=true`, { signal, cache: "no-store" });
+    if (response.status === 202) continue;
+    if (!response.ok || response.headers.get("content-type") !== "audio/wav") return undefined;
+    const wav = new Uint8Array(await response.arrayBuffer());
+    return wav.length <= SPEECH_PREPARED_MAX_BYTES ? speechWavPcm(wav) : undefined;
+  }
+}
 
 export async function fetchSpeechAudio(
   endpoint: string,
@@ -32,20 +68,7 @@ export async function fetchSpeechAudio(
   while (response.status === 202) {
     if (Date.now() >= deadline) throw new Error("Audio is taking too long. Please try again.");
     const retryAfter = Number(response.headers.get("Retry-After")) || 5;
-    const waitMs = Math.max(1, Math.min(15, retryAfter)) * 1000;
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", abort);
-        resolve();
-      }, waitMs);
-      function abort() {
-        clearTimeout(timer);
-        signal.removeEventListener("abort", abort);
-        reject(signal.reason);
-      }
-      signal.addEventListener("abort", abort, { once: true });
-      if (signal.aborted) abort();
-    });
+    await waitForSpeech(Math.max(1, Math.min(15, retryAfter)) * 1000, signal);
     response = await fetch(statusUrl, { signal, cache: "no-store" });
   }
   const contentType = response.headers.get("content-type")?.split(";", 1)[0];
