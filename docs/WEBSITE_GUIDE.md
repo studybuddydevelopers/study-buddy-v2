@@ -215,6 +215,9 @@ a centred mobile avatar with fitted white backing. Edit profile is a primary
 action; All settings is separate from Quick actions.
 
 `/settings` links to profile details, study preferences and account management.
+If study preferences fail to load, choose **Try again** before changing them.
+A failed save restores the previous choice. **Try again** repeats only the
+failed change, including when the learner was enabling Low Data Mode.
 Profile-origin links use `from=profile` so child screens say **Back to profile**;
 otherwise they return to Settings. There is no additional Password and security
 card in the current settings hub.
