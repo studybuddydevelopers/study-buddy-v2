@@ -156,10 +156,10 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
     for (let batch = 0; batch < trials; batch += 20) {
       const voice = Math.floor(batch / 20) % 2 === 0 ? "en-GB" : "en-US";
       const size = Math.min(20, trials - batch);
-      // The fixed learner is private to the disposable local test database.
-      // Preserve the route's normal rate limit within each 20-click batch.
+      // The disposable run reuses one learner and one loopback address.
+      // Keep normal limits within a batch while avoiding carryover between batches.
       await db.rateLimitBucket.deleteMany({
-        where: { scope: { in: ["chat-speech:account", "chat-speech:prepare"] } },
+        where: { scope: { in: ["authenticated:account", "request:ip", "chat-speech:account", "chat-speech:prepare"] } },
       });
       await db.userSettings.update({ where: { userId: fixtureUsers.learner.id }, data: { chatVoice: voice } });
       const startedAt = Date.now() - 1_000;
