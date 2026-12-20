@@ -145,8 +145,11 @@ guaranteed grades or licensed content solely because a route or illustration exi
 Login/signup use inline errors, not browser `alert()` popups. Account journeys
 include email verification, age/guardian decisions, password reset, security
 alert/recovery, deletion confirmation, deactivation and deletion-pending views.
-The login form submits through the same validation when the learner presses
-Enter or activates the **Log In** button.
+Login, signup, reset requests and password updates accept Enter when the form
+is ready. Login and signup show field errors after leaving a field. A busy
+button describes the work and blocks repeat submission. A failed request keeps
+the form available for correction. If the password changed but account recovery
+could not finish, the page directs the learner to security support.
 Provide distinct checking, incomplete-link, working, success and failure states.
 Never include a real recovery URL or token in screenshots or public examples.
 
