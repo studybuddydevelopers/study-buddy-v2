@@ -74,6 +74,16 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
   }
 
   try {
+    if (mode === "fresh") {
+      // Exclude the default warm-up while the browser loads the chat and
+      // before the benchmark can turn preparation off in settings.
+      await page.route(
+        (url) => url.pathname.endsWith("/speech"),
+        (route) => route.request().method() === "POST" && route.request().postDataJSON()?.prepareOpening
+          ? route.fulfill({ status: 204 })
+          : route.continue(),
+      );
+    }
     if (mode === "prepared") {
       await page.route(
         (url) => url.pathname.endsWith("/speech") && url.searchParams.get("opening") === "true",
@@ -203,13 +213,14 @@ test("measure read-aloud startup and cached replay in a real browser", async ({ 
       async function openBenchmarkChat() {
         await page.goto("/chat", { waitUntil: "domcontentloaded" });
         await expect(messages).toHaveCount(size, { timeout: 30_000 });
-        if (!prepared) return;
-        const settings = page.getByRole("button", { name: "Chat settings", exact: true });
-        await settings.click();
-        await page.getByRole("checkbox", {
-          name: "Prepare the latest reply for faster read-aloud while chat is open",
-        }).check();
-        await settings.click();
+        if (!prepared) {
+          const settings = page.getByRole("button", { name: "Chat settings", exact: true });
+          await settings.click();
+          await page.getByRole("checkbox", {
+            name: "Prepare the latest reply for faster read-aloud while chat is open",
+          }).uncheck();
+          await settings.click();
+        }
         if (prefetched) {
           await page.waitForFunction(
             () => document.documentElement.dataset.speechOpeningCached, undefined, { timeout: 12_000 },
