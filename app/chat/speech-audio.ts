@@ -1,5 +1,6 @@
 import type { SpeechVoice } from "@/lib/ai/speech/voices";
 import {
+  SPEECH_EVENT_STREAM_TYPE,
   SPEECH_FRAME_LIMIT,
   SPEECH_MAX_AUDIO_BYTES,
   SPEECH_STREAM_DONE,
@@ -23,7 +24,7 @@ export async function fetchSpeechAudio(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(playChunk ? { Accept: SPEECH_STREAM_TYPE } : {}),
+      ...(playChunk ? { Accept: SPEECH_EVENT_STREAM_TYPE } : {}),
     },
     body: JSON.stringify({ voice, ...(reuseOpening ? { reuseOpening: true } : {}) }),
     signal,
@@ -47,15 +48,41 @@ export async function fetchSpeechAudio(
     });
     response = await fetch(statusUrl, { signal, cache: "no-store" });
   }
-  const contentType = response.headers.get("content-type");
-  if (response.ok && contentType === SPEECH_STREAM_TYPE && response.body && playChunk) {
-    return readSpeechStream(response.body, playChunk);
+  const contentType = response.headers.get("content-type")?.split(";", 1)[0];
+  if (response.ok && response.body && playChunk) {
+    if (contentType === SPEECH_EVENT_STREAM_TYPE) {
+      return readSpeechStream(decodeSpeechEvents(response.body), playChunk);
+    }
+    if (contentType === SPEECH_STREAM_TYPE) return readSpeechStream(response.body, playChunk);
   }
   if (!response.ok || contentType !== "audio/wav") {
     const data = await response.json().catch(() => null);
     throw new Error(typeof data?.error === "string" ? data.error : "Could not read this response aloud. Please try again.");
   }
   return response.blob();
+}
+
+function decodeSpeechEvents(stream: ReadableStream<Uint8Array>) {
+  const dataPrefix = "data: ";
+  const maxEventLength = dataPrefix.length + 4 * Math.ceil((SPEECH_FRAME_LIMIT + 4) / 3);
+  let pending = "";
+  return stream.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream<string, Uint8Array>({
+    transform(text, controller) {
+      pending += text;
+      let boundary = pending.indexOf("\n\n");
+      while (boundary !== -1) {
+        const event = pending.slice(0, boundary);
+        pending = pending.slice(boundary + 2);
+        if (!event.startsWith(dataPrefix) || event.length > maxEventLength) {
+          throw new Error("Could not read this response aloud.");
+        }
+        const bytes = atob(event.slice(dataPrefix.length));
+        controller.enqueue(Uint8Array.from(bytes, (byte) => byte.charCodeAt(0)));
+        boundary = pending.indexOf("\n\n");
+      }
+      if (pending.length > maxEventLength + 1) throw new Error("Could not read this response aloud.");
+    },
+  }));
 }
 
 export async function readSpeechStream(
