@@ -24,6 +24,26 @@ development, staging, and production.
 The current hosting provider is Railway, but these boundaries apply on any
 platform.
 
+### Refreshing Debian runtime packages
+
+Railpack installs the web and scheduled services' runtime packages from
+`railpack.json`. Keep the provider defaults and Ghostscript when refreshing
+the explicit Debian packages. Review the package names when the distribution
+changes. The speech worker uses its own pinned Node and Python build stages
+and a separate Python runtime. Refresh both digests and rebuild all stages
+with fresh package lists when applying operating system updates.
+
+A restrictive checkout made the Python renderer readable only by root during
+a local image rehearsal. The Dockerfile sets the renderer read-only for all
+users and checks both entry points as the application user. Test both English
+voices in the resulting image without overriding that user.
+
+Check the actual package versions in the resulting staging images against
+the applicable Debian advisories. Verify Ghostscript, application health,
+speech generation and the next scheduled run. A successful build alone
+cannot confirm the installed revisions. Record the image digests, results
+and any remaining updates privately before promotion.
+
 ### Set up a Railway environment
 
 1. Start from the approved environment and provider mapping. Select the GitHub
