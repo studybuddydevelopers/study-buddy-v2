@@ -14,6 +14,14 @@ links, credentials, private infrastructure details or instructions for exploitin
 security weaknesses. Security-sensitive findings belong in private tracking;
 follow [SECURITY.md](../SECURITY.md).
 
+## Reload checks for progress and grades · 21 December 2026
+
+Two browser assertions matched duplicate text while the document reloaded.
+Worker restarts then hit the fixture login limit. The [student journey
+checks](../tests/e2e/student-journeys.spec.ts) now require exactly one visible
+result in the accessible statistics region or main content. The checks still
+verify the stored answers and scores. Login limits and retries are unchanged.
+
 ## Reading the statuses
 
 - **Corrected in source:** the referenced implementation contains the correction.
