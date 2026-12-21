@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
+import { version as reactVersion } from "react";
 import {
   DEFAULT_OPTIMIZED_IMAGE_WIDTHS,
   getOptimizedImageSrcSet,
@@ -88,7 +89,7 @@ export default function Image({
       height={height}
       data-chat-avatar={dataChatAvatar ? "" : undefined}
       decoding="async"
-      fetchPriority={fetchPriority}
+      {...(reactVersion.startsWith("18.") ? { fetchpriority: fetchPriority } : { fetchPriority })}
       srcSet={srcSet}
       sizes={srcSet ? sizes : undefined}
     />
