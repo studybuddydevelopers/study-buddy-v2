@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import Link from "next/link";
 
 type Variant =
@@ -53,23 +52,8 @@ export default function Button({
   ariaDescribedBy,
   href,
 }: ButtonProps) {
-  useEffect(() => {
-    const body = document.body;
-
-    if (loading) {
-      body.classList.add("cursor-wait");
-    } else {
-      body.classList.remove("cursor-wait");
-    }
-
-    return () => {
-      body.classList.remove("cursor-wait");
-    };
-  }, [loading]);
-
-
   const baseClasses =
-    "inline-flex items-center justify-center font-medium transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 active:scale-95 select-none";
+    "inline-flex items-center justify-center font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 focus:outline-none focus:ring-2 focus:ring-offset-2 motion-safe:active:scale-[.97] select-none";
 
   const variantClasses: Record<Variant, string> = {
     primary:
@@ -101,8 +85,8 @@ export default function Button({
   };
 
   const iconSizeClasses: Record<Size, string> = {
-    sm: "h-8 w-8 text-sm",
-    md: "h-10 w-10 text-base",
+    sm: "h-11 w-11 text-sm",
+    md: "h-11 w-11 text-base",
     lg: "h-12 w-12 text-lg",
   };
 
