@@ -1,7 +1,6 @@
 # AI Bug and Fix History
 
-Last updated: 11 December 2026 (Stage 4.1 validation handoff; older entries
-retain their recorded verification scope). This is a public-safe record of
+Updated 21 December 2026. Older entries retain their recorded verification scope. This is a public-safe record of
 AI-related defects and corrections found in the
 tracked history of this checkout, plus
 previously accepted review outcomes supplied for this project. Related commits
@@ -9,6 +8,22 @@ are grouped into incidents; this is not a claim that every past chat, test run,
 or unrecorded report has been recovered. A commit or unit test proves source
 history, not that a deployed environment was retested. The detailed historical
 review artifacts are not all checked into this branch.
+
+## Written mock exam starts · 21 December 2026
+
+The credit reservation, attempt and answers used separate writes. A failed
+answer write could leave an incomplete attempt and a deducted balance.
+The [start route](../app/api/v1/mock-exams/start/route.ts) now commits these
+together. The rollback test also exposed raw database diagnostics in server
+logs. The route now handles transaction failure with a fixed event and a
+non-cacheable error message. A pending start disables every template until the
+request and navigation settle. Intentional new starts still cost five credits.
+A lost response after commit remains ambiguous, so the client never retries
+a start automatically.
+
+The [lifecycle tests](../app/api/v1/mock-exams/written-paper-lifecycle.e2e.test.ts)
+cover answer order and repeat charges. The [student journeys](../tests/e2e/student-journeys.spec.ts)
+exercise rollback and concurrent starts using disposable PostgreSQL data.
 
 ## How to read this register
 

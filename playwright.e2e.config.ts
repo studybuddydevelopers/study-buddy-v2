@@ -72,6 +72,7 @@ export default defineConfig({
         MARKING_REVIEW_SUPPORT_USER_IDS: "",
         GUARDIAN_WITHDRAWAL_OPERATOR_USER_IDS: fixtureUsers.learner.id,
         PAYSTACK_SECRET_KEY: "e2e-fake-paystack",
+        AI_DAILY_USER_QUOTA: "50",
         AI_CHAT_PROVIDER: "openai",
         AI_CHAT_MODEL: "gpt-4o-mini",
         OPENAI_API_KEY: "e2e-fake-openai",

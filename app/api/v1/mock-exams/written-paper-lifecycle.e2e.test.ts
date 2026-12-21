@@ -479,12 +479,18 @@ function configureInMemoryDatabase() {
   });
 
   const transactionClient = {
+    $queryRaw: dbMocks.queryRaw,
     mockExamInstance: {
+      create: dbMocks.instanceCreate,
       update: dbMocks.instanceUpdate,
       updateMany: dbMocks.instanceUpdateMany,
       findFirst: dbMocks.instanceFindFirst,
     },
     mockExamAnswer: {
+      createManyAndReturn: async ({ data }: { data: unknown[] }) => {
+        const rows = await Promise.all(data.map((row) => dbMocks.answerCreate({ data: row })));
+        return rows.reverse();
+      },
       update: dbMocks.answerUpdate,
       aggregate: dbMocks.answerAggregate,
     },
@@ -608,6 +614,22 @@ describe("written mock-exam lifecycle", () => {
       new Date("2026-09-23T12:00:00.000Z")
     );
     expect(body.instance.id).toBe(state.instances[0].id);
+    expect(body.answers.map((row: TestAnswer) => row.pastQuestionId)).toEqual(
+      body.questions.map((question: { id: string }) => question.id)
+    );
+    expect(body.questions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ answerText: null, explanationText: null }),
+    ]));
+  });
+
+  it("keeps failed transaction details out of the start response", async () => {
+    dbMocks.transaction.mockRejectedValueOnce(new Error("synthetic database detail"));
+    const response = await startWrittenPaper();
+    expect(response.status).toBe(500);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      error: "Unable to start this exam. Check your dashboard before trying again.",
+    });
   });
 
   it("rejects a written paper before creating it when fewer than five credits remain", async () => {
