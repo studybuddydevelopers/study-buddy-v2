@@ -32,18 +32,30 @@ const TABS: NavTab[] = [
 
 export default function BottomNav() {
   const pathname = usePathname();
+  const activeIndex = TABS.findIndex(({ href }) => pathname === href || pathname.startsWith(href + "/"));
 
   return (
     <nav
       aria-label="Primary mobile navigation"
-      className="fixed bottom-0 left-0 right-0 z-50 flex bg-white border-t border-gray-100"
+      className="fixed bottom-0 left-0 right-0 z-50 grid bg-white border-t border-gray-100"
       style={{
+        gridTemplateColumns: `repeat(${TABS.length}, minmax(0, 1fr))`,
         height: "calc(64px + env(safe-area-inset-bottom))",
         paddingBottom: "env(safe-area-inset-bottom)",
       }}
     >
-      {TABS.map(({ label, href, iconName, imageSrc }) => {
-        const isActive = pathname.startsWith(href);
+      {activeIndex >= 0 && (
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden">
+          <span
+            className="flex justify-center transition-none motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"
+            style={{ transform: `translateX(${((activeIndex + 0.5) / TABS.length - 0.5) * 100}%)` }}
+          >
+            <span className="h-1 w-9 rounded-b-full bg-primary-500" />
+          </span>
+        </span>
+      )}
+      {TABS.map(({ label, href, iconName, imageSrc }, index) => {
+        const isActive = index === activeIndex;
         const color = isActive ? ACTIVE_COLOR : INACTIVE_COLOR;
 
         return (
@@ -52,7 +64,7 @@ export default function BottomNav() {
             href={href}
             prefetch={false}
             aria-current={isActive ? "page" : undefined}
-            className="flex flex-1 flex-col items-center justify-center gap-1"
+            className="flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-lg focus-visible:!outline-offset-[-3px]"
           >
             {imageSrc ? (
               <span

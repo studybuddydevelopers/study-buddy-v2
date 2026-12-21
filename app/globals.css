@@ -82,6 +82,7 @@
 
   code, pre, kbd, samp {
     font-family: var(--font-mono);
+    font-variant-numeric: slashed-zero;
   }
 }
 
@@ -130,6 +131,42 @@
 @media (prefers-reduced-motion: reduce) {
   .chat-splash-in { animation: none; transform: scale(1); }
   .chat-splash-out { animation: none; transform: scale(0); }
+}
+
+/* Fragment links should leave a little space above section headings. */
+main :where(section, h1, h2, h3, h4)[id] {
+  scroll-margin-block-start: 1.5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .study-switch-knob {
+    transition: transform 180ms cubic-bezier(.22, 1.25, .44, 1);
+  }
+
+  .study-switch-knob::after {
+    content: "";
+    display: block;
+    height: 100%;
+    background: inherit;
+    border-radius: inherit;
+    transition: transform 120ms ease-out;
+  }
+
+  label:active > input:enabled ~ .study-switch-knob::after {
+    transform: scaleX(1.24);
+  }
+
+  #chat-search-mobile, #chat-search-panel[open], #chat-settings:not([hidden]) {
+    animation: reveal-control 160ms cubic-bezier(.2, .8, .2, 1);
+  }
+
+  #chat-search-mobile { transform-origin: left center; }
+  #chat-settings { transform-origin: top right; }
+
+  @keyframes reveal-control {
+    from { opacity: .4; transform: translateY(-4px) scale(.97); }
+    to { opacity: 1; transform: none; }
+  }
 }
 
 /* Leave room for the fixed mobile navigation when focusing a control. */
