@@ -137,7 +137,12 @@ records the actual verification scope and remaining work.
 ### Public information and account journeys
 
 [The landing page](../app/ClientLanding.tsx) has an illustrated hero and uncropped,
-alternating feature rows. About and Contact introduce the product and support.
+alternating feature rows. **Get Started** opens signup and **Learn More** goes
+straight to the feature overview. About and Contact introduce the product and support.
+When `APP_ORIGIN` is set, public pages with a canonical link use a shared
+1200 × 630 preview. Regenerate it after changing the logo or students artwork
+with `node scripts/render-share-preview.mjs` from the repository root after
+installing the Playwright Chromium browser. Inspect the PNG before committing.
 The footer links to Privacy, Terms, Refunds, Student Privacy, AI Safety, Cookies,
 Accessibility and Content Policy. Do not claim official WAEC affiliation,
 guaranteed grades or licensed content solely because a route or illustration exists.

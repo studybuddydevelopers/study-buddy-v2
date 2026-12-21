@@ -64,9 +64,12 @@ test("practice saves a draft, records the answer and updates progress", async ({
     include: { answers: true },
   })).toMatchObject({ answers: [{ answerText: "2", isCorrect: true }] });
   await page.goto("/progress");
-  await expect(page.getByText("2 correct from 2 submitted answers", { exact: true })).toBeVisible();
+  // During a document reload Next can stream text outside the active view.
+  const progress = page.getByRole("region", { name: "Honest overview statistics" })
+    .getByText("2 correct from 2 submitted answers", { exact: true }).filter({ visible: true });
+  await expect(progress).toHaveCount(1);
   await page.reload();
-  await expect(page.getByText("2 correct from 2 submitted answers", { exact: true })).toBeVisible();
+  await expect(progress).toHaveCount(1);
 });
 
 test("an objective mock resumes saved answers and keeps its grade after duplicate submission", async ({ page, database }) => {
@@ -101,7 +104,8 @@ test("an objective mock resumes saved answers and keeps its grade after duplicat
   expect(duplicate.status()).toBe(400);
   expect(await duplicate.json()).toMatchObject({ error: "Exam already submitted" });
   await page.reload();
-  await expect(page.getByText("Correct", { exact: true })).toBeVisible();
+  const grade = page.getByRole("main").getByText("Correct", { exact: true }).filter({ visible: true });
+  await expect(grade).toHaveCount(1);
   expect(await database.mockExamInstance.findUnique({ where: { id: instance.id }, include: { answers: true } }))
     .toMatchObject({ graded: true, totalScore: 1, answers: [{ userAnswer: "2", score: 1 }] });
 });
