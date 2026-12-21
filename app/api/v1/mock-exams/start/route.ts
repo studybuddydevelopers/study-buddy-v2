@@ -6,6 +6,7 @@ import { readAiAccessRestriction, requireUser } from "@/lib/auth";
 import { buildMockExamMcqChoices } from "@/lib/mock-exam-multiple-choice";
 import { WRITTEN_MOCK_AI_CREDIT_COST } from "@/lib/mock-exam-ai-credits";
 import { parseJsonObjectRequest } from "@/lib/security/request-body";
+import { logSecurityEvent } from "@/lib/security/audit-log";
 import { reserveDailyAiCredits } from "@/lib/security/rate-limit";
 
 export async function POST(req: Request) {
@@ -87,67 +88,62 @@ export async function POST(req: Request) {
     );
   }
 
-  if (template.format === MockExamFormat.WRITTEN) {
-    const creditResponse = await reserveDailyAiCredits(
-      dbUser.id,
-      WRITTEN_MOCK_AI_CREDIT_COST,
-      `You need at least ${WRITTEN_MOCK_AI_CREDIT_COST} AI credits to start this written mock exam. Your daily credits reset tomorrow.`
-    );
-    if (creditResponse) return creditResponse;
-  }
+  const written = template.format === MockExamFormat.WRITTEN;
+  const selected = written
+    ? allQuestions.slice(0, template.questionCount)
+    : [...allQuestions].sort(() => Math.random() - 0.5).slice(0, template.questionCount);
 
-  // -------------------------------------
-  // 5. RANDOMLY SELECT QUESTIONS
-  // -------------------------------------
-  const selected =
-    template.format === MockExamFormat.WRITTEN
-      ? allQuestions.slice(0, template.questionCount)
-      : [...allQuestions]
-          .sort(() => Math.random() - 0.5)
-          .slice(0, template.questionCount);
+  // The learner should only spend credits on an attempt with all its answers.
+  const result = await prisma.$transaction(async (tx) => {
+    if (written) {
+      const response = await reserveDailyAiCredits(
+        dbUser.id,
+        WRITTEN_MOCK_AI_CREDIT_COST,
+        `You need at least ${WRITTEN_MOCK_AI_CREDIT_COST} AI credits to start this written mock exam. Your daily credits reset tomorrow.`,
+        tx
+      );
+      if (response) return { ok: false as const, response };
+    }
 
-  // -------------------------------------
-  // 6. CREATE EXAM INSTANCE
-  // -------------------------------------
-  const instance = await prisma.mockExamInstance.create({
-    data: {
-      userId: dbUser.id,
-      templateId,
-      aiCreditReservedAt:
-        template.format === MockExamFormat.WRITTEN ? new Date() : null,
-    },
-  });
-
-  // -------------------------------------
-  // 7. CREATE ANSWER ROWS FOR EACH QUESTION
-  // -------------------------------------
-  const answerRows = await prisma.$transaction(
-    selected.map((q, index) =>
-      prisma.mockExamAnswer.create({
-        data: {
+    const instance = await tx.mockExamInstance.create({
+      data: {
+        userId: dbUser.id,
+        templateId,
+        aiCreditReservedAt: written ? new Date() : null,
+      },
+    });
+    const answerRows = await tx.mockExamAnswer.createManyAndReturn({
+      data: selected.map((q, index) => {
+        const partOne = q.questionNumber?.startsWith("P2-I-");
+        return {
           mockExamInstanceId: instance.id,
           pastQuestionId: q.id,
-          section:
-            template.format === MockExamFormat.WRITTEN
-              ? q.questionNumber?.startsWith("P2-I-")
-                ? MockExamSection.PART_I
-                : MockExamSection.PART_II
-              : MockExamSection.OBJECTIVE,
+          section: written
+            ? partOne ? MockExamSection.PART_I : MockExamSection.PART_II
+            : MockExamSection.OBJECTIVE,
           displayOrder: index + 1,
-          maxScore:
-            template.format === MockExamFormat.WRITTEN
-              ? q.questionNumber?.startsWith("P2-I-")
-                ? 8
-                : 12
-              : 1,
-        },
-      })
-    )
-  );
+          maxScore: written ? (partOne ? 8 : 12) : 1,
+        };
+      }),
+    });
+    return { ok: true as const, instance, answerRows };
+  }).catch(() => {
+    // Handle failures outside the transaction so Prisma rolls back first.
+    logSecurityEvent("mock_exam_start_failed", "error");
+    return {
+      ok: false as const,
+      response: NextResponse.json(
+        { error: "Unable to start this exam. Check your dashboard before trying again." },
+        { status: 500, headers: { "Cache-Control": "no-store" } }
+      ),
+    };
+  });
 
-  // -------------------------------------
-  // 8. FORMAT RETURN DATA
-  // -------------------------------------
+  if (!result.ok) return result.response;
+  const { instance, answerRows } = result;
+  // PostgreSQL does not guarantee the order of a batch RETURNING result.
+  answerRows.sort((left, right) => (left.displayOrder ?? 0) - (right.displayOrder ?? 0));
+
   const answerPool =
     template.format === MockExamFormat.OBJECTIVE
       ? allQuestions.map((q) => q.answerText)
@@ -192,8 +188,5 @@ export async function POST(req: Request) {
     })),
   };
 
-  // -------------------------------------
-  // 9. RETURN
-  // -------------------------------------
   return NextResponse.json(response);
 }
