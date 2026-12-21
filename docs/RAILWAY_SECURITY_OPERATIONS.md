@@ -149,6 +149,20 @@ known test fixtures are recorded privately. Use harmless standard antivirus
 test files and synthetic documents in staging; never place live malware or
 customer data in the repository.
 
+### Scanner image refresh
+
+Compare the official image by digest and scan its Linux packages before
+deployment. In a disposable scanner and then in the staging scanner, run
+`sh scripts/check-scanner.sh` with the standard EICAR test file on stdin.
+Supply the script from the reviewed checkout. It uses the scanner's own
+client, checks a clean control and fails if the expected detection is absent.
+Keep the fixture out of version control and user storage.
+
+Record the running digest and signature date privately. Preserve the existing
+signature volume and private network. Confirm a successful signature refresh
+and reachability from the staging web service before promotion. Revert to
+the recorded previous digest if a check fails. Keep scanning required.
+
 ## Monitoring and incident response
 
 Application logs use structured, privacy-safe events. They must not contain raw

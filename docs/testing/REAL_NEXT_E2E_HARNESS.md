@@ -154,7 +154,7 @@ tests for fulfilment, renewal, cancellation and refunds.
 
 ## Local execution
 
-Use Node `24.22.3`, Docker and the repository's locked dependencies. The values
+Use the Node version in `.nvmrc`, Docker and the repository's locked dependencies. The values
 below are synthetic and local-only.
 
 ```bash
@@ -162,7 +162,7 @@ docker run --rm --name study-buddy-e2e-postgres \
   -e POSTGRES_PASSWORD=e2e-only-password-not-a-secret-12345 \
   -e POSTGRES_DB=postgres \
   -p 127.0.0.1:55432:5432 \
-  pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+  pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
 
 export E2E_DATABASE_URL='postgresql://postgres:e2e-only-password-not-a-secret-12345@127.0.0.1:55432/studybuddy_e2e'
 export DATABASE_URL="$E2E_DATABASE_URL"

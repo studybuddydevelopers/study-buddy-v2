@@ -24,6 +24,14 @@ development, staging, and production.
 The current hosting provider is Railway, but these boundaries apply on any
 platform.
 
+### Refreshing Debian runtime packages
+
+Railpack installs packages for the web and scheduled services from
+`railpack.json`. Keep the provider defaults and Ghostscript when refreshing
+the explicit packages. Check the installed versions against the applicable
+Debian advisories. Verify Ghostscript, application health and the next
+scheduled run. Record the image digests and results privately.
+
 ## Build and start
 
 Install the locked dependencies and build the production application:

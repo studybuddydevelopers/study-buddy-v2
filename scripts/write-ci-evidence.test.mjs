@@ -20,8 +20,8 @@ test("builds a bounded manifest from explicit CI metadata", () => {
       BROWSER_OUTCOME: "skipped",
       BUILD_OUTCOME: "success",
     },
-    actualNodeVersion: "24.22.3",
-    expectedNodeVersion: "24.22.3",
+    actualNodeVersion: "24.24.0",
+    expectedNodeVersion: "24.24.0",
     exists: (file) => present.has(file),
   });
 
@@ -35,8 +35,8 @@ test("builds a bounded manifest from explicit CI metadata", () => {
 test("normalizes missing or unexpected outcomes and renders a summary", () => {
   const evidence = buildCiEvidence({
     env: { COVERAGE_OUTCOME: "unknown-value" },
-    actualNodeVersion: "24.22.3",
-    expectedNodeVersion: "24.22.3",
+    actualNodeVersion: "24.24.0",
+    expectedNodeVersion: "24.24.0",
     exists: () => false,
   });
 
