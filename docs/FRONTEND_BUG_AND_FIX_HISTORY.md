@@ -155,6 +155,20 @@ inspection stopped at a human-verification screen; no challenge was bypassed.
 | FE-044 | Exam start/save timestamps relied on direct locale formatting in rendering. | [LocalDateTime](../components/LocalDateTime.tsx) and the shared time formatter were adopted (`b83af55`). This records the formatting correction, not a proven explanation for every historical hydration error. | Corrected in source |
 | FE-045 | Exam/practice route parameters and server-page session forwarding were incompatible with framework expectations in earlier implementations. | Async params and server fetch handling were corrected (`a9a73f7`, `64b3eb7`, `862fe00`, `6e79a59`, `9710359`). Current [exam page](../app/exams/[instanceId]/page.tsx) awaits its params. Do not assume these old fixes explain the separate later outage report in FE-059. | Corrected in source for identified compatibility issues |
 
+## Learner controls — 20 December 2026
+
+A failed preferences request used to enable default values as though they
+were saved. Loading now keeps both switches disabled until their values are
+known. A failed change restores the last saved values and offers a retry of
+just that change. Pending navigation follows actual route work. Busy buttons
+no longer change the cursor for the whole page.
+
+A narrow-screen WebKit check caught the tab marker rounding each step to a
+fractional width. Positioning the marker from the full navigation width keeps
+it centred over the current tab. Motion for the indicator, switches and chat panels respects reduced
+motion. See the [control checks](../tests/browser/study-controls.spec.ts) for
+load and save failures, retry, the current route and narrow-screen target sizes.
+
 ## Profile and settings
 
 | ID | Reported problem | Correction and evidence | Status |
