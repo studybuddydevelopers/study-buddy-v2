@@ -10,9 +10,6 @@ export const metadata = createPageMetadata({
   index: false,
 });
 
-export default async function LoginPage() {
-  // Simulate SSR delay
-  await new Promise((r) => setTimeout(r, 800));
-
+export default function LoginPage() {
   return <LoginClient />;
 }

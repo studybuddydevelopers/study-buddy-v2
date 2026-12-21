@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import Button from "@/components/Button";
 import Heading1 from "@/components/Heading1";
@@ -11,9 +10,6 @@ import Image from "@/components/Image";
 import Card from "@/components/Card";
 
 export default function ClientLanding() {
-  const router = useRouter();
-  const [loadingStart, setLoadingStart] = useState(false);
-  const [loadingLearn, setLoadingLearn] = useState(false);
   const [authLinkError, setAuthLinkError] = useState(false);
 
   useEffect(() => {
@@ -32,20 +28,6 @@ export default function ClientLanding() {
 
     return () => window.clearTimeout(timer);
   }, []);
-
-  const handleStart = () => {
-    setLoadingStart(true);
-    setTimeout(() => {
-      router.push("/sign-up");
-    }, 600);
-  };
-
-  const handleLearn = () => {
-    setLoadingLearn(true);
-    setTimeout(() => {
-      setLoadingLearn(false);
-    }, 600);
-  };
 
   return (
     <>
@@ -73,10 +55,8 @@ export default function ClientLanding() {
             <Heading1>Ace your WAEC exams with Study Buddy</Heading1>
 
             <Paragraph size="lg">
-              Prepare for your WAEC exams with our AI-powered learning platform. Get personalised study plans,
-              realistic WAEC-style practice tests, and expert guidance designed to help Nigerian secondary school
-              students master Mathematics and beyond. Study smarter, track your progress, and walk into
-              exam day with confidence.
+              Practise WAEC-style questions, try a timed mock exam and ask your AI tutor
+              to explain a tricky answer. Use your results to choose what to study next.
             </Paragraph>
 
             {/* Buttons */}
@@ -84,9 +64,7 @@ export default function ClientLanding() {
               <Button
                 variant="primary"
                 size="lg"
-                loading={loadingStart}
-                disabled={loadingStart}
-                onClick={handleStart}
+                href="/sign-up"
                 className="w-full rounded-3xl min-[426px]:w-auto"
               >
                 Get Started
@@ -95,9 +73,7 @@ export default function ClientLanding() {
               <Button
                 variant="neutral"
                 size="md"
-                loading={loadingLearn}
-                disabled={loadingLearn}
-                onClick={handleLearn}
+                href="#features"
                 className="w-full rounded-3xl pl-6 pr-6 min-[426px]:w-auto"
               >
                 Learn More
@@ -124,7 +100,7 @@ export default function ClientLanding() {
         </section>
 
         {/* WHY CHOOSE SECTION */}
-        <section className="mt-28">
+        <section id="features" tabIndex={-1} className="mt-28 rounded-xl">
           <Heading1 as="h2" align="center" gutter="md" className="mb-10">
             Why Choose Study Buddy?
           </Heading1>
@@ -147,12 +123,12 @@ export default function ClientLanding() {
 
                 <div className="flex flex-1 flex-col justify-center px-6 py-8 sm:px-10 md:py-10">
                   <Heading6 as="h3" gutter="sm" weight="bold" className="text-left">
-                    Personalized Study Plans
+                    Plan your revision
                   </Heading6>
 
                   <Paragraph variant="superMuted" className="max-w-xl text-left">
-                    Get a study plan tailored to your learning style and pace, ensuring
-                    you cover all the necessary material effectively.
+                    Pick a subject and topic, then use your progress report to see
+                    where a little more practice could help.
                   </Paragraph>
                 </div>
               </div>
@@ -174,12 +150,12 @@ export default function ClientLanding() {
 
                 <div className="flex flex-1 flex-col justify-center px-6 py-8 sm:px-10 md:py-10">
                   <Heading6 as="h3" gutter="sm" weight="bold" className="text-left">
-                    Comprehensive Practice Tests
+                    Practise under exam conditions
                   </Heading6>
 
                   <Paragraph variant="superMuted" className="max-w-xl text-left">
-                    Take full-length WAEC practice exams that replicate test-day conditions,
-                    empowering you to build confidence, track progress, and improve your score.
+                    Try a timed mock exam, review your answers and revisit
+                    the topics you found difficult.
                   </Paragraph>
                 </div>
               </div>
@@ -201,12 +177,12 @@ export default function ClientLanding() {
 
                 <div className="flex flex-1 flex-col justify-center px-6 py-8 sm:px-10 md:py-10">
                   <Heading6 as="h3" gutter="sm" weight="bold" className="text-left">
-                    Expert Guidance
+                    Ask your AI tutor
                   </Heading6>
 
                   <Paragraph variant="superMuted" className="max-w-xl text-left">
-                    Connect with experienced tutors and mentors who can provide
-                    valuable insights and support throughout your preparation journey.
+                    Ask for a step-by-step explanation or another example.
+                    Check important answers against your study materials.
                   </Paragraph>
                 </div>
               </div>

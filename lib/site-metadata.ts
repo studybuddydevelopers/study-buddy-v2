@@ -4,7 +4,7 @@ export const SITE_NAME = "Study Buddy";
 export const DEFAULT_SITE_TITLE =
   "Study Buddy | Smarter WAEC Exam Preparation";
 export const DEFAULT_SITE_DESCRIPTION =
-  "Prepare for WAEC with personalised study plans, realistic practice questions, trusted learning materials and responsible AI study support built for Nigerian students.";
+  "Prepare for WAEC with practice questions, timed mock exams, progress tracking and an AI tutor built for Nigerian students.";
 
 type PageMetadataOptions = {
   title: string;
@@ -24,6 +24,7 @@ export function getMetadataBase(): URL | null {
       return null;
     }
 
+    if (origin.username || origin.password) return null;
     origin.pathname = "/";
     origin.search = "";
     origin.hash = "";
@@ -50,6 +51,15 @@ export function createPageMetadata({
   const metadataBase = getMetadataBase();
   const canonicalUrl = metadataBase && path ? new URL(path, metadataBase) : null;
 
+  const preview = index && canonicalUrl && metadataBase
+    ? {
+        url: new URL("/images/study-buddy-preview.png", metadataBase),
+        width: 1200,
+        height: 630,
+        alt: "Study Buddy — WAEC exam practice for Nigerian students",
+      }
+    : null;
+
   return {
     title: absoluteTitle ? { absolute: title } : title,
     description,
@@ -61,9 +71,11 @@ export function createPageMetadata({
       locale: "en_NG",
       type: "website",
       ...(canonicalUrl ? { url: canonicalUrl } : {}),
+      ...(preview ? { images: [preview] } : {}),
     },
     twitter: {
-      card: "summary",
+      card: preview ? "summary_large_image" : "summary",
+      ...(preview ? { images: [preview] } : {}),
       title: documentTitle,
       description,
     },

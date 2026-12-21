@@ -10,9 +10,6 @@ export const metadata = createPageMetadata({
   index: false,
 });
 
-export default async function ForgotPasswordPage() {
-  // Optional: simulate SSR delay
-  await new Promise((r) => setTimeout(r, 500));
-
+export default function ForgotPasswordPage() {
   return <ForgotPasswordClient />;
 }
