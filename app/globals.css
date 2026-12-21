@@ -169,6 +169,22 @@ main :where(section, h1, h2, h3, h4)[id] {
   }
 }
 
+/* Keep edge cues inside the card padding and away from keyboard focus. */
+@media (max-width: 768px) and (forced-colors: none) {
+  [data-more-cards]:not(:focus-within) {
+    mask-image: linear-gradient(to right,
+      var(--card-left, black), black 12px, black calc(100% - 12px), var(--card-right, black));
+  }
+
+  [data-more-cards="left"], [data-more-cards="both"] {
+    --card-left: transparent;
+  }
+
+  [data-more-cards="right"], [data-more-cards="both"] {
+    --card-right: transparent;
+  }
+}
+
 /* Leave room for the fixed mobile navigation when focusing a control. */
 html {
   scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));

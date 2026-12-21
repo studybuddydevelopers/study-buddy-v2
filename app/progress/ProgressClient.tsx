@@ -164,6 +164,12 @@ function useCardCarousel() {
   return { activeIndex, scrollerRef, showItem, updateActiveItem };
 }
 
+function moreCards(index: number, count: number) {
+  if (count <= 1) return undefined;
+  if (index === 0) return "right";
+  return index === count - 1 ? "left" : "both";
+}
+
 function CarouselDots({
   activeIndex,
   items,
@@ -196,7 +202,7 @@ function CarouselDots({
           aria-current={activeIndex === index ? "true" : undefined}
         >
           <span
-            className={`block rounded-full transition-all ${
+            className={`block rounded-full motion-safe:transition-all motion-reduce:transition-none ${
               activeIndex === index
                 ? "h-2.5 w-2.5 bg-primary-700"
                 : "h-2 w-2 bg-gray-300 group-hover:bg-primary-300"
@@ -222,6 +228,7 @@ function OverviewCarousel({ stats }: { stats: OverviewStat[] }) {
       <div
         ref={scrollerRef}
         onScroll={updateActiveItem}
+        data-more-cards={moreCards(activeIndex, stats.length)}
         className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-[769px]:grid min-[769px]:grid-cols-2 min-[769px]:snap-none min-[769px]:overflow-visible xl:grid-cols-4"
         aria-label="Honest overview statistics"
         role="region"
@@ -254,6 +261,7 @@ function SubjectGoalsCarousel({
       <div
         ref={scrollerRef}
         onScroll={updateActiveItem}
+        data-more-cards={moreCards(activeIndex, goals.length)}
         className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-[769px]:grid min-[769px]:grid-cols-2 min-[769px]:snap-none min-[769px]:overflow-visible"
         aria-label="Subject goal cards"
         role="region"
@@ -335,6 +343,7 @@ function NextActionsCarousel({ actions }: { actions: NextAction[] }) {
       <div
         ref={scrollerRef}
         onScroll={updateActiveItem}
+        data-more-cards={moreCards(activeIndex, actions.length)}
         className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-[769px]:grid min-[769px]:grid-cols-1 min-[769px]:snap-none min-[769px]:overflow-visible lg:grid-cols-2"
         aria-label="Recommended next action cards"
         role="region"
