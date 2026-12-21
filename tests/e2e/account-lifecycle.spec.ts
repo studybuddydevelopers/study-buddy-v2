@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import fixtureUsers from "./support/fixture-users.json";
 
 const APP_ORIGIN = "http://127.0.0.1:3200";
 const MAILBOX = "http://127.0.0.1:55431/outbox";

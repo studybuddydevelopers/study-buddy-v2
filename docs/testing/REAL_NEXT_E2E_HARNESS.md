@@ -15,6 +15,11 @@ both database settings. The exam rollback check temporarily rejects a
 synthetic answer in this database. Use only a loopback PostgreSQL database
 whose name ends in `_e2e`.
 
+The mobile login test imports its synthetic learner from the shared fixture
+file. A scoped release initially depended on an import from a separate
+guardian workflow. Keep the fixture import with the mobile journey when
+preparing an independent release. This test emulates a mobile browser.
+
 It currently proves:
 
 - an anonymous request crosses the real proxy and redirects away from a
