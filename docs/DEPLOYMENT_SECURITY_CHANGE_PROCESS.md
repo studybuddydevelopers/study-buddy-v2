@@ -105,6 +105,19 @@ Do not use production data or credentials in local or CI verification. Treat
 unexpected secret-scanner or dependency findings as security work rather than
 silencing the control.
 
+#### Tunnel image changes
+
+Resolve the upstream release to an immutable image digest, compare the Linux
+package inventory with the deployed image and run its version command offline.
+Keep the current digest for rollback. Apply only the staging service image
+change, keeping private routing, credentials and the existing Access policy.
+Set `STAGING_URL` to the protected HTTPS origin and run
+`node scripts/verify-staging-access.mjs` before and after the change. This
+checks the anonymous redirect without following it or logging login URLs.
+Also verify an authenticated health request through the tunnel. An Access
+redirect alone does not establish origin connectivity. Restore the previous
+image if the connector or the access boundary fails.
+
 ### 4. Verify in staging
 
 1. Deploy the exact candidate revision to the protected staging environment.
