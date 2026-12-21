@@ -70,6 +70,19 @@ coverage threshold and the existing end-to-end assertion remain in place.
 | FE-011 | Progress bars lacked accessible value semantics and could render out-of-range fill widths. | [ProgressBar](../components/ProgressBar.tsx) supplies a labelled progressbar and clamps values (`6049c92`); [tests](../components/ProgressBar.test.tsx) cover values below zero and above 100. | Corrected in source |
 | FE-012 | An inverted preferred-colour-scheme override could darken a light interface inconsistently. | `4aaf22b` removed the incorrect override and explicitly selected the current light scheme in [globals.css](../app/globals.css). This is not implementation of a complete dark theme. | Corrected in source |
 
+## Public pages — 20 December 2026
+
+The home page's **Learn More** control ran a timer without a destination.
+It now points to the feature section. Signup, error recovery and missing-page
+navigation no longer impose simulated waits. The six affected server pages
+render without artificial delays. The route error screen retries the failing
+request. The landing page describes the study tools currently available.
+
+The shared image now uses the fetch priority attribute spelling supported by
+the rendering React version. Public pages include a branded social preview.
+[Page checks](../app/public-pages.test.tsx) and [built-app checks](../tests/e2e/app.spec.ts)
+cover links, image dimensions, preview metadata and delivery.
+
 ## Branding, SVGs and public-page layout
 
 These entries include accepted visual corrections. The icon rollout is complete;
