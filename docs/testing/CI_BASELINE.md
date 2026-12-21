@@ -27,7 +27,12 @@ The workflow checks:
 8. the production application build and the same dependency pruning check
    used by Railpack.
 
-Railpack runs `npm run runtime:prune` after compilation on its build layer.
+Railpack runs `npm run runtime:prune` after compilation on its Linux build layer.
+During the December staging rehearsal, the inherited npm production setting
+kept development packages even with `--omit=dev`. Both preview builds stopped
+at the dependency check. CI now exercises that setting. The Unix pruning
+command clears the inherited production and include options only for the
+child npm process. The build keeps its full development toolchain.
 The check verifies production dependencies, the generated Prisma Client and
 both scheduled entry points without executing jobs. Keep Railpack's separate
 prune layer disabled so the verified build layer supplies the modules. Run

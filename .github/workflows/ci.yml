@@ -98,7 +98,8 @@ jobs:
         run: |
           mkdir -p output/test-results
           npm run build | tee output/test-results/build.log
-          npm run runtime:prune
+          # Exercise the same development-package setting used by Railpack.
+          NODE_ENV=production NPM_CONFIG_PRODUCTION=false npm run runtime:prune
 
       - name: Write CI evidence manifest
         if: ${{ always() }}
