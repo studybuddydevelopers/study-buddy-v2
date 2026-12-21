@@ -1,6 +1,6 @@
 # Real Next.js end-to-end harness
 
-Last reviewed: 25 November 2026
+Last reviewed 21 December 2026
 
 ## Purpose
 
@@ -8,6 +8,12 @@ This harness tests the assembled production build rather than the isolated
 component fixture server. It starts the built Next.js application, a
 deterministic local Supabase Auth and email fake and a disposable pgvector
 PostgreSQL database containing synthetic records only.
+
+The Playwright configuration validates `E2E_DATABASE_URL` before starting
+the application and gives the server that same disposable connection for
+both database settings. The exam rollback check temporarily rejects a
+synthetic answer in this database. Use only a loopback PostgreSQL database
+whose name ends in `_e2e`.
 
 It currently proves:
 
