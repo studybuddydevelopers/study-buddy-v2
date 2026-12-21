@@ -74,3 +74,19 @@ test("a synthetic user logs in and reads database-backed dashboard data", async 
   expect(statsResponse.body.weeklySummary).toMatchObject({ questionsAttempted: 1, correctAnswers: 1 });
   expect(pageErrors).toEqual([]);
 });
+
+test("the public page exposes an absolute preview image and a keyboard-accessible feature link", async ({ page }) => {
+  await page.goto("/");
+  const expected = "http://127.0.0.1:3200/images/study-buddy-preview.png";
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", expected);
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute("content", expected);
+  const response = await page.request.get(expected);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toContain("image/png");
+  const learn = page.getByRole("link", { name: "Learn More" });
+  await learn.press("Enter");
+  await expect(page).toHaveURL(/#features$/);
+  await expect(page.getByRole("heading", { name: "Why Choose Study Buddy?" })).toBeInViewport();
+  await page.getByRole("link", { name: "Get Started" }).first().click();
+  await expect(page).toHaveURL(/\/sign-up$/);
+});
