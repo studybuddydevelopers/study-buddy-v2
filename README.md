@@ -934,8 +934,9 @@ exactly what ran; an isolated test pass does not close live acceptance.
   critical/high advisory affecting the production runtime.
 - Use the exact Node.js version declared by `package.json` and `.nvmrc`; CI and
   Railway builds must use that same runtime contract. The current baseline is
-  Node.js 24.22.3 with matching Node 24 TypeScript definitions and OpenAI SDK
-  7.62.0. The repository rejects installs from unsupported Node runtimes.
+  Node.js 24.24.0. CI reads `.nvmrc`. When updating Node, refresh the engine in
+  both npm manifests and the pinned Node image digest in the speech Dockerfile.
+  Run `npm run verify:node-runtime` and the script tests before opening a PR.
 - The production dependency release at commit `69bb2bbc` passed locked install,
   provenance checks, the fail-closed dependency audit, application and script
   tests, 210 isolated browser checks, production build, protected staging, and

@@ -4,9 +4,9 @@ import { validateNodeRuntime } from "./verify-node-runtime.mjs";
 
 test("accepts one exact Node version across package, nvm and runtime", () => {
   const result = validateNodeRuntime({
-    packageVersion: "24.22.3",
-    nvmVersion: "24.22.3\n",
-    actualVersion: "24.22.3",
+    packageVersion: "24.24.0",
+    nvmVersion: "24.24.0\n",
+    actualVersion: "24.24.0",
   });
 
   assert.deepEqual(result.problems, []);
@@ -14,13 +14,29 @@ test("accepts one exact Node version across package, nvm and runtime", () => {
 
 test("reports configuration and active-runtime mismatches", () => {
   const result = validateNodeRuntime({
-    packageVersion: "24.22.3",
+    packageVersion: "24.24.0",
     nvmVersion: "v24.21.0",
     actualVersion: "20.19.0",
   });
 
   assert.equal(result.problems.length, 2);
   assert.match(result.problems[0], /disagree/);
-  assert.match(result.problems[1], /expected 24\.22\.3/);
+  assert.match(result.problems[1], /expected 24\.24\.0/);
 });
 
+
+test("the lockfile, CI and speech build follow the project's runtime pin", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const read = (file) => readFile(new URL("../" + file, import.meta.url), "utf8");
+  const version = (await read(".nvmrc")).trim();
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(JSON.parse(await read("package.json")).engines.node, version);
+  assert.equal(JSON.parse(await read("package-lock.json")).packages[""].engines.node, version);
+  const ci = await read(".github/workflows/ci.yml");
+  const setups = ci.match(/uses: actions\/setup-node@/g) ?? [];
+  assert.ok(setups.length > 0);
+  assert.equal(ci.match(/node-version-file: \.nvmrc/g)?.length, setups.length);
+  const worker = await read("scripts/speech/Dockerfile.railway");
+  const pinned = worker.match(/^FROM node:([\d.]+)-\S+@sha256:[a-f0-9]{64} AS worker-build$/m);
+  assert.equal(pinned?.[1], version);
+});
