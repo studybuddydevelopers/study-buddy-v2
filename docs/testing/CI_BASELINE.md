@@ -24,7 +24,27 @@ The workflow checks:
 6. Node script tests with JUnit output;
 7. the isolated Chromium/WebKit/touch Playwright suite with HTML and JSON
    results; and
-8. the production application build.
+8. the production application build and the same dependency pruning check
+   used by Railpack.
+
+Railpack runs `npm run runtime:prune` after compilation on its Linux build layer.
+During the December staging rehearsal, the inherited npm production setting
+kept development packages even with `--omit=dev`. Both preview builds stopped
+at the dependency check. CI now exercises that setting. The pruning
+command clears the inherited production and include options only for the
+child npm process. The build keeps its full development toolchain.
+
+The live package check found optional testing and build tools after ordinary
+pruning. The build now temporarily omits development declarations from
+`package.json` during npm pruning and restores the exact file in a finally
+block. The lockfile stays unchanged. A test covers success and failure.
+Verify that the optional tools are absent and a synthetic image still renders.
+The check also verifies production dependencies, the generated Prisma Client and
+both scheduled entry points without executing jobs. Keep Railpack's separate
+prune layer disabled so the verified build layer supplies the modules. Run
+this step only in a disposable build directory. Run `npm ci --include=dev`
+to restore local development packages. The separate E2E job keeps its browser
+dependencies. Check the live image after changes to Railpack or its settings.
 
 This remains a deterministic repository gate. It does not create PostgreSQL,
 start the real Next.js application for browser E2E, call providers, or prove a
