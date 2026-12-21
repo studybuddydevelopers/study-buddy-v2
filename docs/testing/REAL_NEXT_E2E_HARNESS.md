@@ -20,6 +20,14 @@ file. A scoped release initially depended on an import from a separate
 guardian workflow. Keep the fixture import with the mobile journey when
 preparing an independent release. This test emulates a mobile browser.
 
+The release run also reproduced two HTTP 429 failures when independent
+journeys shared a loopback login counter. Keep the account lifecycle setup
+from staging when moving these tests. It validates the disposable database
+and clears only the sign-up and login IP counters before each lifecycle
+case. Limits still apply within each case. Password reset and account
+counters stay intact. Run the complete suite together to catch interactions
+that isolated tests miss.
+
 It currently proves:
 
 - an anonymous request crosses the real proxy and redirects away from a
