@@ -2,7 +2,9 @@ FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc201
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json .npmrc ./
@@ -14,9 +16,11 @@ COPY lib ./lib
 COPY scripts/speech ./scripts/speech
 RUN npx --no-install esbuild scripts/speech/worker.ts --bundle --platform=node --format=esm --packages=external --outfile=speech-worker.mjs
 
-FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 AS speech-build
+FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS speech-build
 
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY scripts/speech/requirements.txt /requirements.txt
 RUN python -m venv /opt/study-buddy-speech \
@@ -27,10 +31,11 @@ RUN python -m venv /opt/study-buddy-speech \
 COPY scripts/speech/provision.py /provision.py
 RUN python /provision.py /voice
 
-FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 AS runtime
+FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS runtime
 
 WORKDIR /app
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends libgomp1 libstdc++6 openssl \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall --yes setuptools wheel pip \
@@ -46,9 +51,11 @@ COPY --from=speech-build /opt/study-buddy-speech /opt/study-buddy-speech
 COPY --from=speech-build /voice /voice
 
 COPY scripts/speech/generate.py ./scripts/speech/generate.py
+RUN chmod 0444 scripts/speech/generate.py
 
 ENV NODE_ENV=production \
     STUDY_BUDDY_VOICE_DIR=/voice \
     STUDY_BUDDY_VOICE_PYTHON=/opt/study-buddy-speech/bin/python
 USER app
+RUN test -r scripts/speech/generate.py && test -r speech-worker.mjs
 CMD ["node", "speech-worker.mjs"]

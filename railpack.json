@@ -1,6 +1,24 @@
 {
   "$schema": "https://schema.railpack.com",
+  "steps": {
+    "build": {
+      "commands": ["...", "npm run runtime:prune"]
+    }
+  },
   "deploy": {
-    "aptPackages": ["...", "ghostscript"]
+    "aptPackages": [
+      "...",
+      "ghostscript",
+      "libc6",
+      "libc-bin",
+      "libc-l10n",
+      "locales",
+      "libzstd1",
+      "libssl3t64",
+      "openssl",
+      "openssl-provider-legacy",
+      "login.defs",
+      "passwd"
+    ]
   }
 }
