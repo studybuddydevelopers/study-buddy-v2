@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { validateE2eDatabaseUrl } from "../../scripts/e2e-database-url.cjs";
 import fixtureUsers from "./support/fixture-users.json";
 
 const APP_ORIGIN = "http://127.0.0.1:3200";
@@ -95,13 +96,24 @@ async function getUserId(page: Page) {
 }
 
 async function withDatabase<T>(operation: (database: PrismaClient) => Promise<T>) {
-  const database = new PrismaClient({ datasourceUrl: process.env.E2E_DATABASE_URL });
+  const database = new PrismaClient({
+    datasourceUrl: validateE2eDatabaseUrl(process.env.E2E_DATABASE_URL).url.toString(),
+  });
   try {
     return await operation(database);
   } finally {
     await database.$disconnect();
   }
 }
+
+test.beforeEach(async () => {
+  // Independent auth journeys share the same loopback IP in the harness.
+  await withDatabase((database) =>
+    database.rateLimitBucket.deleteMany({
+      where: { scope: { in: ["auth:signup:ip", "auth:login:ip"] } },
+    })
+  );
+});
 
 test("sign-up checks age, verifies email once and signs out across tabs", async ({ page, request, context }) => {
   await fillSignUp(page, "too-young@example.test", 12);
