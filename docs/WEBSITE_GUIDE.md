@@ -46,6 +46,7 @@ cleanup; a source regression test guards ownership. This is not site-wide certif
 
 - [NavBar](../components/NavBar.tsx) shows desktop product links at **1110px and wider**.
 - Below 1110px, authenticated learners use the six-tab [BottomNav](../components/BottomNav.tsx): Home, Materials, Exams, Progress, Chat and Profile. Do not restore the legacy mobile menu.
+- The mobile homepage offers a direct **Log In** link. Signed-in learners can use **Log Out** in Profile on mobile or in the header on desktop.
 - The approved profile SVG remains in both navigation variants. Settings is reached through Profile, not an extra bottom-nav tab.
 - [NotificationBell](../components/NotificationBell.tsx) preserves the existing bell and opens the inbox on mobile and desktop. Unknown counts must not be presented as zero.
 - The mobile bar includes the device safe area; the shell reserves footer clearance.
@@ -126,6 +127,10 @@ white to remain visible on light and dark surfaces.
 - Use scoped table headers and distinct names for scrollable regions. The
   cookie table and progress daily-data area are keyboard-focusable; progress
   carousel regions have names distinct from their enclosing sections.
+  Their mobile edge fades indicate the directions with more cards. Keyboard
+  focus and forced colours turn the fades off. The dot buttons still work
+  with touch and keyboard. Account and guardian panels use a dynamic minimum
+  height so browser controls can resize without clipping longer content.
 
 These are implemented behaviours, not proof that every page/state has passed
 assistive-technology testing. The [fix history](FRONTEND_BUG_AND_FIX_HISTORY.md#verification-for-the-accessibility-cleanup)
@@ -136,7 +141,12 @@ records the actual verification scope and remaining work.
 ### Public information and account journeys
 
 [The landing page](../app/ClientLanding.tsx) has an illustrated hero and uncropped,
-alternating feature rows. About and Contact introduce the product and support.
+alternating feature rows. **Get Started** opens signup and **Learn More** goes
+straight to the feature overview. About and Contact introduce the product and support.
+When `APP_ORIGIN` is set, public pages with a canonical link use a shared
+1200 × 630 preview. Regenerate it after changing the logo or students artwork
+with `node scripts/render-share-preview.mjs` from the repository root after
+installing the Playwright Chromium browser. Inspect the PNG before committing.
 The footer links to Privacy, Terms, Refunds, Student Privacy, AI Safety, Cookies,
 Accessibility and Content Policy. Do not claim official WAEC affiliation,
 guaranteed grades or licensed content solely because a route or illustration exists.
@@ -144,6 +154,11 @@ guaranteed grades or licensed content solely because a route or illustration exi
 Login/signup use inline errors, not browser `alert()` popups. Account journeys
 include email verification, age/guardian decisions, password reset, security
 alert/recovery, deletion confirmation, deactivation and deletion-pending views.
+Login, signup, reset requests and password updates accept Enter when the form
+is ready. Login and signup show field errors after leaving a field. A busy
+button describes the work and blocks repeat submission. A failed request keeps
+the form available for correction. If the password changed but account recovery
+could not finish, the page directs the learner to security support.
 Provide distinct checking, incomplete-link, working, success and failure states.
 Never include a real recovery URL or token in screenshots or public examples.
 
@@ -212,6 +227,9 @@ a centred mobile avatar with fitted white backing. Edit profile is a primary
 action; All settings is separate from Quick actions.
 
 `/settings` links to profile details, study preferences and account management.
+If study preferences fail to load, choose **Try again** before changing them.
+A failed save restores the previous choice. **Try again** repeats only the
+failed change, including when the learner was enabling Low Data Mode.
 Profile-origin links use `from=profile` so child screens say **Back to profile**;
 otherwise they return to Settings. There is no additional Password and security
 card in the current settings hub.

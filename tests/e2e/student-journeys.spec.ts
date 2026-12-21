@@ -64,9 +64,12 @@ test("practice saves a draft, records the answer and updates progress", async ({
     include: { answers: true },
   })).toMatchObject({ answers: [{ answerText: "2", isCorrect: true }] });
   await page.goto("/progress");
-  await expect(page.getByText("2 correct from 2 submitted answers", { exact: true })).toBeVisible();
+  // During a document reload Next can stream text outside the active view.
+  const progress = page.getByRole("region", { name: "Honest overview statistics" })
+    .getByText("2 correct from 2 submitted answers", { exact: true }).filter({ visible: true });
+  await expect(progress).toHaveCount(1);
   await page.reload();
-  await expect(page.getByText("2 correct from 2 submitted answers", { exact: true })).toBeVisible();
+  await expect(progress).toHaveCount(1);
 });
 
 test("an objective mock resumes saved answers and keeps its grade after duplicate submission", async ({ page, database }) => {
@@ -76,7 +79,30 @@ test("an objective mock resumes saved answers and keeps its grade after duplicat
   } });
   await page.goto("/exams");
   await page.getByRole("link", { name: /^Quick Practice/ }).click();
-  await page.getByRole("button", { name: "Start practice" }).click();
+  const start = page.getByRole("button", { name: "Start practice" });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let starts = 0;
+  await page.route("**/api/v1/mock-exams/start", async (route) => {
+    starts++;
+    await pending;
+    await route.fulfill({ status: 429, json: { message: "Please try again shortly." } });
+  });
+  try {
+    await start.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    await expect(page.getByRole("button", { name: "Starting…" })).toBeDisabled();
+    await expect.poll(() => starts).toBe(1);
+  } finally {
+    release();
+  }
+  await expect(page.getByText("Please try again shortly.")).toBeVisible();
+  await expect(start).toBeEnabled();
+  await page.unroute("**/api/v1/mock-exams/start");
+  expect(starts).toBe(1);
+  await start.click();
   await expect(page).toHaveURL(/\/exams\/[\w-]+$/);
   const examUrl = page.url();
   const correctChoice = page.getByRole("radiogroup", { name: "Question 1" }).getByRole("radio", { name: /^[A-D]\.\s*2$/ });
@@ -101,7 +127,8 @@ test("an objective mock resumes saved answers and keeps its grade after duplicat
   expect(duplicate.status()).toBe(400);
   expect(await duplicate.json()).toMatchObject({ error: "Exam already submitted" });
   await page.reload();
-  await expect(page.getByText("Correct", { exact: true })).toBeVisible();
+  const grade = page.getByRole("main").getByText("Correct", { exact: true }).filter({ visible: true });
+  await expect(grade).toHaveCount(1);
   expect(await database.mockExamInstance.findUnique({ where: { id: instance.id }, include: { answers: true } }))
     .toMatchObject({ graded: true, totalScore: 1, answers: [{ userAnswer: "2", score: 1 }] });
 });
@@ -221,5 +248,71 @@ test("a marking review becomes a notification and its decision stays private", a
     }
   } finally {
     await peerRequest.dispose();
+  }
+});
+
+test("a written start rolls back on write failure and only one start can use the final credits", async ({ request, database }) => {
+  // The Playwright config validates the loopback-only, disposable _e2e database.
+  const subject = await database.subject.create({
+    data: {
+      name: "Synthetic credit test",
+      pastQuestions: { create: {
+        id: "e2e-credit-test-question",
+        questionText: "Add one and one.",
+        answerText: "Two",
+        questionNumber: "P2-I-1",
+      } },
+      mockTemplates: { create: {
+        title: "Synthetic credit test paper", questionCount: 1, format: "WRITTEN", totalMarks: 8,
+      } },
+    },
+    include: { mockTemplates: true },
+  });
+  const templateId = subject.mockTemplates[0].id;
+  const usageDate = new Date();
+  usageDate.setUTCHours(0, 0, 0, 0);
+  const key = { userId: learner.id, usageDate };
+  const where = { userId_usageDate: key };
+  const previous = await database.aiDailyUsage.findUnique({ where });
+  const start = () => request.post("/api/v1/mock-exams/start", {
+    headers: { Origin: origin }, data: { templateId },
+  });
+  const balance = () => database.aiDailyUsage.findUniqueOrThrow({ where });
+  const attempts = () => database.mockExamInstance.findMany({
+    where: { templateId, userId: learner.id }, include: { answers: true },
+  });
+  try {
+    await database.aiDailyUsage.upsert({
+      where, create: { ...key, requestCount: 45 }, update: { requestCount: 45 },
+    });
+    // Reject only the synthetic answer, after the debit and instance insert.
+    await database.$executeRaw`ALTER TABLE "MockExamAnswer" ADD CONSTRAINT "e2e_reject_credit_answer"
+      CHECK ("pastQuestionId" <> 'e2e-credit-test-question') NOT VALID`;
+    try {
+      const rejected = await start();
+      expect(rejected.status()).toBe(500);
+      expect(await rejected.json()).toEqual({
+        error: "Unable to start this exam. Check your dashboard before trying again.",
+      });
+      expect((await balance()).requestCount).toBe(45);
+      expect(await attempts()).toHaveLength(0);
+    } finally {
+      await database.$executeRaw`ALTER TABLE "MockExamAnswer" DROP CONSTRAINT "e2e_reject_credit_answer"`;
+    }
+
+    const responses = await Promise.all([start(), start()]);
+    expect(responses.map((response) => response.status()).sort()).toEqual([200, 429]);
+    expect((await balance()).requestCount).toBe(50);
+    expect(await attempts()).toMatchObject([{
+      aiCreditReservedAt: expect.any(Date),
+      answers: [{ displayOrder: 1, section: "PART_I", maxScore: 8 }],
+    }]);
+  } finally {
+    await database.subject.delete({ where: { id: subject.id } });
+    if (previous) {
+      await database.aiDailyUsage.update({ where, data: { requestCount: previous.requestCount } });
+    } else {
+      await database.aiDailyUsage.deleteMany({ where: key });
+    }
   }
 });

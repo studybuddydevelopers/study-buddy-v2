@@ -96,7 +96,7 @@ Past Questions
 Mock Exams
 ----------
 - GET `/mock-exams/mock-exam-templates` (auth) — Lists templates with subject, format, duration, marks and question counts. Use `canStart`, `startBlockedReason`, `aiCreditsRequired`, `aiCreditsRemaining` and `aiCreditsResetAt` to explain eligibility; the server rechecks on start.
-- POST `/mock-exams/start` (auth) — Body: `templateId`. Creates an instance and returns `{ instance, questions, answers }` without revealing model answers during the attempt. A written paper reserves 5 AI credits; a new attempt at the same template costs another 5. Show insufficient-credit feedback before navigation.
+- POST `/mock-exams/start` (auth) — Body: `templateId`. Creates an instance and returns `{ instance, questions, answers }` without revealing model answers during the attempt. A written paper reserves 5 AI credits in the same database transaction as the attempt and all answer rows. A failed write rolls back the reservation. A new attempt at the same template costs another 5. Avoid automatic retries after an ambiguous connection failure. Show insufficient-credit feedback before navigation.
 - GET `/mock-exams/instance` (auth) — Query: `instanceId`. Loads the learner's paper, answer state and available result/review information.
 - POST `/mock-exams/save-progress` (auth) — Body: `instanceId`, `answers: [{ answerId, userAnswer }]`. Saves unfinished work; it does not submit the paper.
 - POST `/mock-exams/submit` (auth) — Body: `instanceId`, `answers: [{ answerId, userAnswer }]`. User must own instance and not have submitted already. Saves answers, sets `submittedAt`, returns `{ instanceId, submittedAt, answers }`.

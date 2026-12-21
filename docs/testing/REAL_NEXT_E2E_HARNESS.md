@@ -1,6 +1,6 @@
 # Real Next.js end-to-end harness
 
-Last reviewed: 25 November 2026
+Last reviewed 21 December 2026
 
 ## Purpose
 
@@ -8,6 +8,25 @@ This harness tests the assembled production build rather than the isolated
 component fixture server. It starts the built Next.js application, a
 deterministic local Supabase Auth and email fake and a disposable pgvector
 PostgreSQL database containing synthetic records only.
+
+The Playwright configuration validates `E2E_DATABASE_URL` before starting
+the application and gives the server that same disposable connection for
+both database settings. The exam rollback check temporarily rejects a
+synthetic answer in this database. Use only a loopback PostgreSQL database
+whose name ends in `_e2e`.
+
+The mobile login test imports its synthetic learner from the shared fixture
+file. A scoped release initially depended on an import from a separate
+guardian workflow. Keep the fixture import with the mobile journey when
+preparing an independent release. This test emulates a mobile browser.
+
+The release run also reproduced two HTTP 429 failures when independent
+journeys shared a loopback login counter. Keep the account lifecycle setup
+from staging when moving these tests. It validates the disposable database
+and clears only the sign-up and login IP counters before each lifecycle
+case. Limits still apply within each case. Password reset and account
+counters stay intact. Run the complete suite together to catch interactions
+that isolated tests miss.
 
 It currently proves:
 

@@ -3,34 +3,20 @@
 import Heading1 from "@/components/Heading1";
 import Paragraph from "@/components/Paragraph";
 import Button from "@/components/Button";
-import { useState } from "react";
+import { useTransition } from "react";
 import { useUser } from "./ClientLayoutWrapper";
 
 interface ErrorProps {
   error: Error;
-  reset: () => void;
+  retry: () => void;
 }
 
-export default function GlobalError({ error, reset }: ErrorProps) {
-  const [loadingHome, setLoadingHome] = useState(false);
-  const [loadingReset, setLoadingReset] = useState(false);
-
-  const user = useUser(); // INSTANT user from SSR, no flicker
-
-  const handleHome = () => {
-    setLoadingHome(true);
-    setTimeout(() => {
-      window.location.href = user ? "/dashboard" : "/";
-    }, 600);
-  };
-
-  const handleReset = () => {
-    setLoadingReset(true);
-    setTimeout(() => reset(), 300);
-  };
+export default function GlobalError({ error, retry }: ErrorProps) {
+  const [retrying, startRetry] = useTransition();
+  const user = useUser();
 
   return (
-    <div className="flex flex-col justify-center items-center text-center h-[77vh]">
+    <div className="flex flex-col justify-center items-center text-center min-h-[77svh]">
       <Heading1 gutter="sm">Something went wrong</Heading1>
 
       <Paragraph variant="muted">
@@ -48,23 +34,20 @@ export default function GlobalError({ error, reset }: ErrorProps) {
         </Paragraph>
       )}
 
-      <div className="flex justify-center gap-4 mt-4">
+      <div className="flex flex-wrap justify-center gap-4 mt-4">
         <Button
           variant="neutral"
           size="md"
-          onClick={handleReset}
-          loading={loadingReset}
-          disabled={loadingReset}
+          onClick={() => startRetry(retry)}
+          loading={retrying}
         >
-          Try Again
+          {retrying ? "Retrying…" : "Try Again"}
         </Button>
 
         <Button
           variant="primary"
           size="md"
-          onClick={handleHome}
-          loading={loadingHome}
-          disabled={loadingHome}
+          href={user ? "/dashboard" : "/"}
         >
           Go Home
         </Button>

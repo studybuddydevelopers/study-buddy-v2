@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { validateE2eDatabaseUrl } from "../../scripts/e2e-database-url.cjs";
+import fixtureUsers from "./support/fixture-users.json";
 
 const APP_ORIGIN = "http://127.0.0.1:3200";
 const MAILBOX = "http://127.0.0.1:55431/outbox";
@@ -94,13 +96,24 @@ async function getUserId(page: Page) {
 }
 
 async function withDatabase<T>(operation: (database: PrismaClient) => Promise<T>) {
-  const database = new PrismaClient({ datasourceUrl: process.env.E2E_DATABASE_URL });
+  const database = new PrismaClient({
+    datasourceUrl: validateE2eDatabaseUrl(process.env.E2E_DATABASE_URL).url.toString(),
+  });
   try {
     return await operation(database);
   } finally {
     await database.$disconnect();
   }
 }
+
+test.beforeEach(async () => {
+  // Independent auth journeys share the same loopback IP in the harness.
+  await withDatabase((database) =>
+    database.rateLimitBucket.deleteMany({
+      where: { scope: { in: ["auth:signup:ip", "auth:login:ip"] } },
+    })
+  );
+});
 
 test("sign-up checks age, verifies email once and signs out across tabs", async ({ page, request, context }) => {
   await fillSignUp(page, "too-young@example.test", 12);
@@ -138,6 +151,41 @@ test("sign-up checks age, verifies email once and signs out across tabs", async 
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   expect(await getUserId(page)).toBe(userId);
+});
+
+test("a mobile learner can reach login, submit with Enter and sign out from Profile", async ({ browser }) => {
+  const mobile = await browser.newContext({
+    baseURL: APP_ORIGIN, viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true,
+  });
+  try {
+    const page = await mobile.newPage();
+    await page.goto("/");
+    await page.getByRole("banner").getByRole("link", { name: "Log In", exact: true }).tap();
+    await expect(page).toHaveURL(/\/login$/);
+
+    const email = page.getByLabel(/Email or Phone Number/);
+    const password = page.getByLabel(/^Password/);
+    await email.fill("invalid");
+    await password.fill(fixtureUsers.learner.password);
+    await password.press("Enter");
+    await expect(page.getByText("Enter a valid email or phone number")).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await email.fill(fixtureUsers.learner.email);
+    await password.press("Enter");
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    await page.getByRole("navigation", { name: "Primary mobile navigation" })
+      .getByRole("link", { name: "Profile", exact: true }).tap();
+    await expect(page).toHaveURL(/\/profile$/);
+    await page.getByRole("main").getByRole("button", { name: "Log Out", exact: true }).tap();
+    await expect(page).toHaveURL(/\/login$/);
+    expect((await page.request.get("/api/v1/me")).status()).toBe(401);
+    await page.goto("/dashboard");
+    await expect(page).toHaveURL(/\/unauthorized$/);
+  } finally {
+    await mobile.close();
+  }
 });
 
 for (const approval of [true, false]) {

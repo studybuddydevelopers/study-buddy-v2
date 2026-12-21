@@ -1,6 +1,8 @@
 import { defineConfig } from "@playwright/test";
+import { validateE2eDatabaseUrl } from "./scripts/e2e-database-url.cjs";
 
 const appUrl = "http://127.0.0.1:3200";
+const databaseUrl = validateE2eDatabaseUrl(process.env.E2E_DATABASE_URL).url.toString();
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -41,6 +43,8 @@ export default defineConfig({
       command: "npm start -- --hostname 127.0.0.1 --port 3200",
       url: `${appUrl}/api/health`,
       env: {
+        DATABASE_URL: databaseUrl,
+        DIRECT_URL: databaseUrl,
         NODE_OPTIONS: "--import=./tests/e2e/support/isolate-providers.mjs",
         SUPABASE_SECRET_KEY: "sb_secret_e2e_only",
         RESEND_API_KEY: "e2e-fake-resend",
@@ -51,6 +55,7 @@ export default defineConfig({
         PASSWORD_RESET_RATE_LIMIT_ACCOUNT_MAX: "3",
         MARKING_REVIEW_SUPPORT_USER_IDS: "",
         PAYSTACK_SECRET_KEY: "e2e-fake-paystack",
+        AI_DAILY_USER_QUOTA: "50",
         AI_CHAT_PROVIDER: "openai",
         AI_CHAT_MODEL: "gpt-4o-mini",
         OPENAI_API_KEY: "e2e-fake-openai",

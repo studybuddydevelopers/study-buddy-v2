@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useTransition, useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Heading2 from "@/components/Heading2";
 import TextField from "@/components/TextField";
 import Button from "@/components/Button";
+import { useFormSubmission } from "@/components/useFormSubmission";
 import FormErrorMessage from "@/components/FormErrorMessage";
 import LogoName from "@/components/LogoName";
 import { SbSplashMotionPattern } from "@/components/SbSequentialFillPreview";
@@ -21,6 +22,7 @@ const HAND_ICONS = [FaHandPeace, FaHandPaper, FaHandPointDown];
 
 export default function SignUpClient() {
   const router = useRouter();
+  const [navigating, startNavigation] = useTransition();
   const [firstName, setFirstName] = useState("");
   const [middleNames, setMiddleNames] = useState("");
   const [lastNames, setLastNames] = useState("");
@@ -51,7 +53,7 @@ export default function SignUpClient() {
     guardianEmail: false,
   });
 
-  const [loading, setLoading] = useState(false);
+  const { loading, begin, finish } = useFormSubmission();
 
   const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
   const isValidPhone = (v: string) => /^[0-9+\-() ]{6,}$/.test(v);
@@ -110,7 +112,7 @@ export default function SignUpClient() {
     acceptedTerms;
 
   const handleSignUp = async () => {
-    if (loading) return;
+    if (loading || navigating) return;
     setFormError("");
     if (!isFormValid) return;
     if (captchaEnabled && !captchaToken) {
@@ -118,10 +120,11 @@ export default function SignUpClient() {
       return;
     }
 
-    setLoading(true);
+    if (!begin()) return;
     try {
       const response = await fetch("/api/v1/signup", {
         method: "POST",
+        signal: AbortSignal.timeout(30_000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           firstName,
@@ -149,16 +152,15 @@ export default function SignUpClient() {
         return;
       }
 
-      router.push(
-        response.headers.get("X-Study-Buddy-Next") ||
-          `/verify-email?email=${encodeURIComponent(email)}`
-      );
+      const destination = response.headers.get("X-Study-Buddy-Next") ||
+        `/verify-email?email=${encodeURIComponent(email)}`;
+      startNavigation(() => router.push(destination));
     } catch {
       setFormError(
         "We couldn't create your account. Check your connection and try again."
       );
     } finally {
-      setLoading(false);
+      finish();
       captchaRef.current?.reset();
     }
   };
@@ -175,7 +177,7 @@ export default function SignUpClient() {
   const CurrentIcon = HAND_ICONS[index];
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-start sm:justify-center px-4 py-8 sm:py-12 bg-background">
+    <div className="min-h-svh flex flex-col items-center justify-start sm:justify-center px-4 py-8 sm:py-12 bg-background">
 
       {/* Brand header — visible on mobile, subtle on desktop */}
       <div className="mb-6 flex flex-col items-center gap-2">
@@ -202,7 +204,10 @@ export default function SignUpClient() {
           />
         </div>
 
-        <div className="flex flex-col gap-4">
+        <form method="post" className="flex flex-col gap-4" onSubmit={(event) => {
+          event.preventDefault();
+          void handleSignUp();
+        }}>
 
           {/* Name row — stacks on mobile, side by side on sm+ */}
           <div className="flex flex-col sm:flex-row gap-4">
@@ -214,7 +219,7 @@ export default function SignUpClient() {
                 setFirstName(e.target.value);
                 setFormError("");
               }}
-              onFocus={() => setTouched((t) => ({ ...t, firstName: true }))}
+              onBlur={() => setTouched((t) => ({ ...t, firstName: true }))}
               error={touched.firstName ? errors.firstName : ""}
               className="flex-1"
               autoComplete="given-name"
@@ -227,7 +232,7 @@ export default function SignUpClient() {
                 setLastNames(e.target.value);
                 setFormError("");
               }}
-              onFocus={() => setTouched((t) => ({ ...t, lastNames: true }))}
+              onBlur={() => setTouched((t) => ({ ...t, lastNames: true }))}
               error={touched.lastNames ? errors.lastNames : ""}
               className="flex-1"
               autoComplete="family-name"
@@ -255,7 +260,7 @@ export default function SignUpClient() {
                 setEmail(e.target.value);
                 setFormError("");
               }}
-              onFocus={() => setTouched((t) => ({ ...t, email: true }))}
+              onBlur={() => setTouched((t) => ({ ...t, email: true }))}
               error={touched.email ? errors.email : ""}
               className="flex-1"
               type="email"
@@ -270,7 +275,7 @@ export default function SignUpClient() {
                 setPhoneNumber(e.target.value);
                 setFormError("");
               }}
-              onFocus={() => setTouched((t) => ({ ...t, phoneNumber: true }))}
+              onBlur={() => setTouched((t) => ({ ...t, phoneNumber: true }))}
               error={touched.phoneNumber ? errors.phoneNumber : ""}
               className="flex-1"
               autoComplete="tel"
@@ -287,7 +292,7 @@ export default function SignUpClient() {
               setDateOfBirth(e.target.value);
               setFormError("");
             }}
-            onFocus={() => setTouched((t) => ({ ...t, dateOfBirth: true }))}
+            onBlur={() => setTouched((t) => ({ ...t, dateOfBirth: true }))}
             error={touched.dateOfBirth ? errors.dateOfBirth : ""}
             autoComplete="bday"
           />
@@ -306,7 +311,7 @@ export default function SignUpClient() {
                   setGuardianName(e.target.value);
                   setFormError("");
                 }}
-                onFocus={() => setTouched((t) => ({ ...t, guardianName: true }))}
+                onBlur={() => setTouched((t) => ({ ...t, guardianName: true }))}
                 error={touched.guardianName ? errors.guardianName : ""}
                 autoComplete="name"
               />
@@ -319,7 +324,7 @@ export default function SignUpClient() {
                   setGuardianEmail(e.target.value);
                   setFormError("");
                 }}
-                onFocus={() => setTouched((t) => ({ ...t, guardianEmail: true }))}
+                onBlur={() => setTouched((t) => ({ ...t, guardianEmail: true }))}
                 error={touched.guardianEmail ? errors.guardianEmail : ""}
                 autoComplete="email"
               />
@@ -352,7 +357,7 @@ export default function SignUpClient() {
                 setPassword(e.target.value);
                 setFormError("");
               }}
-              onFocus={() => setTouched((t) => ({ ...t, password: true }))}
+              onBlur={() => setTouched((t) => ({ ...t, password: true }))}
               error={touched.password ? errors.password : ""}
               className="flex-1"
               autoComplete="new-password"
@@ -366,7 +371,7 @@ export default function SignUpClient() {
                 setConfirmedPassword(e.target.value);
                 setFormError("");
               }}
-              onFocus={() =>
+              onBlur={() =>
                 setTouched((t) => ({ ...t, confirmedPassword: true }))
               }
               error={touched.confirmedPassword ? errors.confirmedPassword : ""}
@@ -409,11 +414,11 @@ export default function SignUpClient() {
             variant="primary"
             size="lg"
             className="w-full rounded-xl mt-2"
-            loading={loading}
+            loading={loading || navigating}
             disabled={loading || !isFormValid || (captchaEnabled && !captchaToken)}
-            onClick={handleSignUp}
+            type="submit"
           >
-            Create Account
+            {loading || navigating ? "Creating account…" : "Create Account"}
           </Button>
 
           <p className="text-center text-sm text-gray-600 mt-1">
@@ -426,7 +431,7 @@ export default function SignUpClient() {
             </a>
           </p>
 
-        </div>
+        </form>
       </div>
     </div>
   );

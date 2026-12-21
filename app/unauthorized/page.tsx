@@ -10,9 +10,6 @@ export const metadata = createPageMetadata({
   index: false,
 });
 
-export default async function UnauthorizedPage() {
-  // Optional SSR loading delay to match your style
-  await new Promise((r) => setTimeout(r, 1000));
-
+export default function UnauthorizedPage() {
   return <UnauthorizedClient />;
 }

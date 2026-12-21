@@ -11,7 +11,7 @@ export const metadata = createPageMetadata({
 
 export default function AccountUnavailablePage() {
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-xl items-center px-6 py-12">
+    <div className="mx-auto flex min-h-dvh w-full max-w-xl items-center px-6 py-12">
       <section className="w-full rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
         <Heading1 gutter="sm">This account cannot be used yet</Heading1>
         <p className="leading-relaxed text-gray-700">Study Buddy accounts are currently available only to users aged 13 and over.</p>

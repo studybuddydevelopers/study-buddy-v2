@@ -10,12 +10,9 @@ export const metadata = createPageMetadata({
   index: false,
 });
 
-export default async function NotFound() {
-  // Simulate a server delay
-  await new Promise((r) => setTimeout(r, 1000));
-
+export default function NotFound() {
   return (
-    <div className="flex flex-col justify-center items-center text-center h-[77vh]">
+    <div className="flex flex-col justify-center items-center text-center min-h-[77svh]">
       <Heading1 gutter="sm">Page Not Found</Heading1>
 
       <Paragraph variant="muted">

@@ -175,6 +175,10 @@ temporary exception and its special-case tests were removed; the audit policy
 now blocks every current moderate-or-higher finding without package-specific
 allowances.
 
+The 20 December 2026 audit update resolves development-only Vite and semver
+findings using patched versions in the lockfile. CI verifies a clean install
+and the audit with the repository-pinned Node.js before staging promotion.
+
 Direct Tailwind 4 and client-only Prisma 7 proposals were not released. They
 require separate migration changes and full staging/rollback validation; in
 particular, Prisma CLI and client versions must remain coordinated.

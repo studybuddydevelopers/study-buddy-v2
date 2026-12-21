@@ -163,9 +163,10 @@ export async function enforceAiRequestRateLimits(input: {
 export async function reserveDailyAiCredits(
   accountId: string,
   units = 1,
-  message = "Daily AI quota reached. Try again tomorrow."
+  message = "Daily AI quota reached. Try again tomorrow.",
+  database: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma
 ) {
-  return consumeDailyAiQuota(accountId, units, aiDailyUserQuota(), message);
+  return consumeDailyAiQuota(accountId, units, aiDailyUserQuota(), message, database);
 }
 
 export async function getDailyAiCreditBalance(accountId: string) {
@@ -248,7 +249,8 @@ async function consumeDailyAiQuota(
   userId: string,
   units: number,
   limit: number,
-  message: string
+  message: string,
+  database: Pick<Prisma.TransactionClient, "$queryRaw">
 ) {
   const safeUnits = Math.max(1, Math.floor(units));
   const now = new Date();
@@ -271,7 +273,7 @@ async function consumeDailyAiQuota(
     );
   }
 
-  const rows = await prisma.$queryRaw<Array<{ requestCount: number }>>(Prisma.sql`
+  const rows = await database.$queryRaw<Array<{ requestCount: number }>>(Prisma.sql`
     INSERT INTO "AiDailyUsage"
       ("userId", "usageDate", "requestCount", "createdAt", "updatedAt")
     VALUES

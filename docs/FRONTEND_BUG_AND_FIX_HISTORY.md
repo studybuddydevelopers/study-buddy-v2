@@ -14,6 +14,27 @@ links, credentials, private infrastructure details or instructions for exploitin
 security weaknesses. Security-sensitive findings belong in private tracking;
 follow [SECURITY.md](../SECURITY.md).
 
+## Reload checks for progress and grades · 21 December 2026
+
+Two browser assertions matched duplicate text while the document reloaded.
+Worker restarts then hit the fixture login limit. The [student journey
+checks](../tests/e2e/student-journeys.spec.ts) now require exactly one visible
+result in the accessible statistics region or main content. The checks still
+verify the stored answers and scores. Login limits and retries are unchanged.
+
+## Mobile account screens and progress cards · 21 December 2026
+
+Five account and guardian screens still used a fixed viewport unit. Use a
+dynamic minimum height so short screens follow the visible browser window
+and tall content can scroll. The progress carousels were hiding scrollbars
+without a cue at the edge. On narrow screens a short fade now marks only
+the sides with more cards. Keep the card text, keyboard focus, high-contrast
+view and desktop grids clear. Reduced motion also disables dot resizing
+animations. [Browser checks](../tests/browser/accessibility.spec.ts) cover
+these carousel states alongside the existing touch swipe tests. The global
+motion fallback uses a very short duration that browsers format differently.
+The dot test checks that the transition property is disabled explicitly.
+
 ## Reading the statuses
 
 - **Corrected in source:** the referenced implementation contains the correction.
@@ -34,6 +55,25 @@ not release identifiers. Test links identify coverage, not browser screenshots
 or production evidence. Where a cause was not established, this register does
 not invent one from a similar-looking commit.
 
+## Account forms — 20 December 2026
+
+Login and signup showed errors on first focus. Click-only handlers prevented
+keyboard submission on signup and both reset forms. Reset requests also allowed
+a second submission during the success redirect. An unavailable recovery
+provider could leave a busy form with no way to continue.
+
+The forms now use native submission and a synchronous guard. Validation starts
+on blur, pending states have descriptive labels, and recovery distinguishes a
+failed update from an incomplete account unlock. The [browser checks](../tests/browser/auth-forms.spec.ts)
+reproduced the first-focus and Enter failures before the fix and passed on
+Chromium and WebKit afterwards. These checks use synthetic provider responses.
+
+The first CI run caught a change to the expired-link message and missing
+statement coverage. Reused links now show the expected text from a fixed local
+message. [Initial render tests](../app/auth-forms.test.tsx) check the submission
+method, initial disabled state, neutral confirmation and recovery gate. The
+coverage threshold and the existing end-to-end assertion remain in place.
+
 ## Shared shell, accessibility and navigation
 
 | ID | Reported problem | Correction and evidence | Status |
@@ -50,6 +90,19 @@ not invent one from a similar-looking commit.
 | FE-010 | Small labels and microcopy were difficult to read. | Font tokens, mobile navigation, dashboard microcopy, multi-select options and code labels were enlarged (`13cc5a9`, `087af8b`, `1011607`, `c63a6db`, `81a17a1`). [Tailwind tokens](../tailwind.config.js) make text-xs 15px and text-sm 16px at a 16px root; explicit component/chart sizes still differ. | Corrected in source for targeted text; not a site-wide size guarantee |
 | FE-011 | Progress bars lacked accessible value semantics and could render out-of-range fill widths. | [ProgressBar](../components/ProgressBar.tsx) supplies a labelled progressbar and clamps values (`6049c92`); [tests](../components/ProgressBar.test.tsx) cover values below zero and above 100. | Corrected in source |
 | FE-012 | An inverted preferred-colour-scheme override could darken a light interface inconsistently. | `4aaf22b` removed the incorrect override and explicitly selected the current light scheme in [globals.css](../app/globals.css). This is not implementation of a complete dark theme. | Corrected in source |
+
+## Public pages — 20 December 2026
+
+The home page's **Learn More** control ran a timer without a destination.
+It now points to the feature section. Signup, error recovery and missing-page
+navigation no longer impose simulated waits. The six affected server pages
+render without artificial delays. The route error screen retries the failing
+request. The landing page describes the study tools currently available.
+
+The shared image now uses the fetch priority attribute spelling supported by
+the rendering React version. Public pages include a branded social preview.
+[Page checks](../app/public-pages.test.tsx) and [built-app checks](../tests/e2e/app.spec.ts)
+cover links, image dimensions, preview metadata and delivery.
 
 ## Branding, SVGs and public-page layout
 
@@ -135,6 +188,20 @@ inspection stopped at a human-verification screen; no challenge was bypassed.
 | FE-043 | Review navigation did not lead directly to the individual decision and exact exam answer; the bell previously lacked a real inbox. | Individual case pages, answer anchors and in-app decision notifications were added (`a9962fa`, `78373b9`, `46d51e5`, `4787a31`, `5b28a42`, `a66c215`). [Review-page tests](../app/marking-reviews/[id]/page.test.tsx) and [notification tests](../app/notifications/NotificationsClient.test.tsx) cover presentation. Unknown unread counts are not shown as zero. | UX limitation addressed in source; migration/live acceptance unverified here |
 | FE-044 | Exam start/save timestamps relied on direct locale formatting in rendering. | [LocalDateTime](../components/LocalDateTime.tsx) and the shared time formatter were adopted (`b83af55`). This records the formatting correction, not a proven explanation for every historical hydration error. | Corrected in source |
 | FE-045 | Exam/practice route parameters and server-page session forwarding were incompatible with framework expectations in earlier implementations. | Async params and server fetch handling were corrected (`a9a73f7`, `64b3eb7`, `862fe00`, `6e79a59`, `9710359`). Current [exam page](../app/exams/[instanceId]/page.tsx) awaits its params. Do not assume these old fixes explain the separate later outage report in FE-059. | Corrected in source for identified compatibility issues |
+
+## Learner controls — 20 December 2026
+
+A failed preferences request used to enable default values as though they
+were saved. Loading now keeps both switches disabled until their values are
+known. A failed change restores the last saved values and offers a retry of
+just that change. Pending navigation follows actual route work. Busy buttons
+no longer change the cursor for the whole page.
+
+A narrow-screen WebKit check caught the tab marker rounding each step to a
+fractional width. Positioning the marker from the full navigation width keeps
+it centred over the current tab. Motion for the indicator, switches and chat panels respects reduced
+motion. See the [control checks](../tests/browser/study-controls.spec.ts) for
+load and save failures, retry, the current route and narrow-screen target sizes.
 
 ## Profile and settings
 
