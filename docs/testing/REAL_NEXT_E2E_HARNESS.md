@@ -155,7 +155,7 @@ docker run --detach --rm --name study-buddy-e2e-postgres \
   -e POSTGRES_PASSWORD=e2e-only-password-not-a-secret-12345 \
   -e POSTGRES_DB=postgres \
   -p 127.0.0.1:55432:5432 \
-  pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+  pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
 ```
 
 Wait until `docker exec study-buddy-e2e-postgres pg_isready -h 127.0.0.1 -U postgres`
