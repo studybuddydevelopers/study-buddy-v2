@@ -127,6 +127,10 @@ white to remain visible on light and dark surfaces.
 - Use scoped table headers and distinct names for scrollable regions. The
   cookie table and progress daily-data area are keyboard-focusable; progress
   carousel regions have names distinct from their enclosing sections.
+  Their mobile edge fades indicate the directions with more cards. Keyboard
+  focus and forced colours turn the fades off. The dot buttons still work
+  with touch and keyboard. Account and guardian panels use a dynamic minimum
+  height so browser controls can resize without clipping longer content.
 
 These are implemented behaviours, not proof that every page/state has passed
 assistive-technology testing. The [fix history](FRONTEND_BUG_AND_FIX_HISTORY.md#verification-for-the-accessibility-cleanup)

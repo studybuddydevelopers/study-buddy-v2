@@ -22,6 +22,19 @@ checks](../tests/e2e/student-journeys.spec.ts) now require exactly one visible
 result in the accessible statistics region or main content. The checks still
 verify the stored answers and scores. Login limits and retries are unchanged.
 
+## Mobile account screens and progress cards · 21 December 2026
+
+Five account and guardian screens still used a fixed viewport unit. Use a
+dynamic minimum height so short screens follow the visible browser window
+and tall content can scroll. The progress carousels were hiding scrollbars
+without a cue at the edge. On narrow screens a short fade now marks only
+the sides with more cards. Keep the card text, keyboard focus, high-contrast
+view and desktop grids clear. Reduced motion also disables dot resizing
+animations. [Browser checks](../tests/browser/accessibility.spec.ts) cover
+these carousel states alongside the existing touch swipe tests. The global
+motion fallback uses a very short duration that browsers format differently.
+The dot test checks that the transition property is disabled explicitly.
+
 ## Reading the statuses
 
 - **Corrected in source:** the referenced implementation contains the correction.
