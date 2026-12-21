@@ -1,5 +1,10 @@
 {
   "$schema": "https://schema.railpack.com",
+  "steps": {
+    "build": {
+      "commands": ["...", "npm run runtime:prune"]
+    }
+  },
   "deploy": {
     "aptPackages": ["...", "ghostscript"]
   }
