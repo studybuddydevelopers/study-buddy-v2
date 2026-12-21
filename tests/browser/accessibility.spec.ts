@@ -126,9 +126,14 @@ for (const width of [320, 634, 768, 769]) {
       const scroller = page.getByRole("region", { name, exact: true });
       const second = page.getByRole("button", { name: new RegExp(`^Show ${item} 2:`) });
       if (width < 769) {
+        await expect(scroller).toHaveAttribute("data-more-cards", "right");
+        await expect(scroller).toHaveCSS("mask-image", /linear-gradient/);
+        await scroller.focus();
+        await expect(scroller).toHaveCSS("mask-image", "none");
         await second.focus();
         await page.keyboard.press("Enter");
         await expect(second).toHaveAttribute("aria-current", "true");
+        await expect(scroller).toHaveAttribute("data-more-cards", /^(both|left)$/);
         await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
         // Scroll back using the browser's native horizontal wheel handling,
         // without invoking the component's dot-button handler.
@@ -137,6 +142,7 @@ for (const width of [320, 634, 768, 769]) {
         await expect(page.getByRole("button", { name: new RegExp(`^Show ${item} 1:`) })).toHaveAttribute("aria-current", "true");
       } else {
         await expect(second).toBeHidden();
+        await expect(scroller).toHaveCSS("mask-image", "none");
         expect(await scroller.evaluate((element) => getComputedStyle(element).display)).toBe("grid");
       }
     }
@@ -168,6 +174,17 @@ test("reduced motion keeps text visible and prevents smooth carousel scrolling",
   });
   await page.getByRole("button", { name: /^Show overview card 2:/ }).click();
   await expect(scroller).toHaveAttribute("data-test-scroll-behavior", "auto");
+  const selected = page.getByRole("button", { name: /^Show overview card 2:/ });
+  await expect(selected.locator("span")).toHaveCSS("transition-property", "none");
+});
+
+test("progress edges stay clear in forced colours", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("/progress");
+  const scroller = page.getByRole("region", { name: "Honest overview statistics" });
+  await expect(scroller).toBeVisible();
+  await expect(scroller).toHaveCSS("mask-image", "none");
 });
 
 test("zoom-equivalent 720px layout keeps primary interactions reachable", async ({ page }) => {
