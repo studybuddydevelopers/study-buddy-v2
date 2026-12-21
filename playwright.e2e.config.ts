@@ -51,6 +51,7 @@ export default defineConfig({
         PASSWORD_RESET_RATE_LIMIT_ACCOUNT_MAX: "3",
         MARKING_REVIEW_SUPPORT_USER_IDS: "",
         PAYSTACK_SECRET_KEY: "e2e-fake-paystack",
+        AI_DAILY_USER_QUOTA: "50",
         AI_CHAT_PROVIDER: "openai",
         AI_CHAT_MODEL: "gpt-4o-mini",
         OPENAI_API_KEY: "e2e-fake-openai",

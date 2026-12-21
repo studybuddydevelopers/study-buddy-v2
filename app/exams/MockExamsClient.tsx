@@ -1,7 +1,8 @@
 // app/exams/MockExamsClient.tsx
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useFormSubmission } from "@/components/useFormSubmission";
 import Link from "next/link";
 import Heading1 from "@/components/Heading1";
 import Paragraph from "@/components/Paragraph";
@@ -43,10 +44,12 @@ function displayTitle(template: MockExamTemplate) {
 function TemplateCard({
   template,
   starting,
+  busy,
   onStart,
 }: {
   template: MockExamTemplate;
   starting: boolean;
+  busy: boolean;
   onStart: (template: MockExamTemplate) => void;
 }) {
   const fullMock = isFullMock(template);
@@ -113,10 +116,10 @@ function TemplateCard({
           variant="primary"
           size="sm"
           loading={starting}
-          disabled={starting || startBlocked}
+          disabled={busy || startBlocked}
           onClick={() => onStart(template)}
         >
-          {startBlocked
+          {starting ? "Starting…" : startBlocked
             ? accessNeedsAuthorization
               ? "AI access needed"
               : "No AI credits"
@@ -144,6 +147,10 @@ export default function MockExamsClient({
   );
   const [error, setError] = useState<string | null>(null);
 
+  const submission = useFormSubmission();
+  const [navigating, startNavigation] = useTransition();
+  const busy = submission.loading || navigating;
+
   const handleStart = async (template: MockExamTemplate) => {
     if (template.canStart === false) {
       setError(
@@ -153,11 +160,13 @@ export default function MockExamsClient({
       return;
     }
 
+    if (navigating || !submission.begin()) return;
     setError(null);
     setStartingTemplateId(template.id);
     try {
       const res = await fetch("/api/v1/mock-exams/start", {
         method: "POST",
+        signal: AbortSignal.timeout(30_000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId: template.id }),
       });
@@ -169,12 +178,13 @@ export default function MockExamsClient({
       }
 
       const data = await res.json();
-      router.push(`/exams/${data.instance.id}`);
-    } catch (err) {
-      console.error(err);
-      setError("Unable to start the mock exam right now.");
+      const id = data?.instance?.id;
+      if (typeof id !== "string" || !id) throw new Error("Missing attempt");
+      startNavigation(() => router.push(`/exams/${encodeURIComponent(id)}`));
+    } catch {
+      setError("We could not confirm the start. Check your dashboard for an exam to resume before starting again.");
     } finally {
-      setStartingTemplateId(null);
+      submission.finish();
     }
   };
 
@@ -213,7 +223,8 @@ export default function MockExamsClient({
             <TemplateCard
               key={template.id}
               template={template}
-              starting={startingTemplateId === template.id}
+              busy={busy}
+              starting={busy && startingTemplateId === template.id}
               onStart={handleStart}
             />
           ))}
