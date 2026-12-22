@@ -27,6 +27,19 @@ test("an anonymous visitor is redirected and public routing stays healthy", asyn
   expect(pageErrors).toEqual([]);
 });
 
+test("contact links survive document delivery and hydration", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const path of ["/account-unavailable", "/privacy-policy"]) {
+    const response = await page.goto(path);
+    const policy = response?.headers()["cache-control"];
+    expect(policy).toContain("no-transform");
+    expect(policy).toContain("no-store");
+    await expect(page.locator('a[href="mailto:privacy@studybuddyng.com"]').first()).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
 test("a synthetic user logs in and reads database-backed dashboard data", async ({
   page,
 }) => {
