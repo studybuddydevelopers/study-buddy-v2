@@ -1,3 +1,6 @@
+import { runInNewContext } from "node:vm";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 import { describe, expect, it } from "vitest";
 import { getCaptchaConfig } from "./config";
 
@@ -44,5 +47,32 @@ describe("CAPTCHA public configuration", () => {
         NEXT_PUBLIC_HCAPTCHA_SITE_KEY: "hcaptcha-key",
       }).siteKey
     ).toBe("hcaptcha-key");
+  });
+});
+
+// Simulate the public property replacements in a browser bundle. Next.js
+// does not expose an enumerable process.env object to client components.
+it("keeps the configured CAPTCHA in a browser with no runtime environment", () => {
+  const bundle = buildSync({
+    entryPoints: [fileURLToPath(new URL("./config.ts", import.meta.url))],
+    platform: "browser",
+    bundle: true,
+    format: "iife",
+    globalName: "captcha",
+    write: false,
+    define: {
+      "process.env.NEXT_PUBLIC_CAPTCHA_PROVIDER": '"turnstile"',
+      "process.env.NEXT_PUBLIC_CAPTCHA_ENABLED": '"true"',
+      "process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY": '"fixture-public-key"',
+    },
+  });
+  const config = runInNewContext(
+    bundle.outputFiles[0].text + "\ncaptcha.getCaptchaConfig()",
+    { process: { env: {} } }
+  );
+  expect(config).toMatchObject({
+    enabled: true,
+    provider: "turnstile",
+    siteKey: "fixture-public-key",
   });
 });

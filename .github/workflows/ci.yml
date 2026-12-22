@@ -132,20 +132,6 @@ jobs:
     name: Real Next.js E2E
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    services:
-      postgres:
-        image: pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: e2e-only-password-not-a-secret-12345
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
@@ -171,6 +157,11 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+
+      - name: Start disposable PostgreSQL with pgvector
+        env:
+          POSTGRES_PASSWORD: e2e-only-password-not-a-secret-12345
+        run: sh scripts/start-ci-postgres.sh
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -206,20 +197,6 @@ jobs:
     name: Database migrations, roles and RLS
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      postgres:
-        image: pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: database-security-e2e-only-password
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       CI: "true"
       E2E_DATABASE_URL: postgresql://postgres:database-security-e2e-only-password@127.0.0.1:5432/studybuddy_security_e2e
@@ -229,6 +206,11 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+
+      - name: Start disposable PostgreSQL with pgvector
+        env:
+          POSTGRES_PASSWORD: database-security-e2e-only-password
+        run: sh scripts/start-ci-postgres.sh
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
