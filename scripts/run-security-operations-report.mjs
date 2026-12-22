@@ -69,6 +69,10 @@ async function collectSecuritySummary(periodStart, periodEnd) {
     where: { createdAt: { gte: periodStart, lt: periodEnd } },
     _count: { _all: true },
   });
+  return summarizeSecurityEvents(rows);
+}
+
+export function summarizeSecurityEvents(rows) {
   const events = rows
     .map((row) => ({
       event: row.event,
@@ -93,6 +97,10 @@ async function collectSecuritySummary(periodStart, periodEnd) {
     rateLimitRejections: countFor("rate_limit_exceeded"),
     webhookSignatureFailures: countFor("webhook_signature_failed"),
     csrfFailures: countFor("csrf_validation_failed"),
+    malwareDetections: countFor("malware_detected"),
+    scannerFailures: countFor("malware_scanner_unavailable"),
+    documentFailures:
+      countFor("pdf_content_disarm_failed") + countFor("pdf_content_disarm_unavailable"),
     topEvents: events.slice(0, 20),
   };
 }
@@ -139,7 +147,7 @@ async function collectAiSummary(periodStart, periodEnd) {
   };
 }
 
-async function fetchOpenAiCosts(periodStart, periodEnd) {
+export async function fetchOpenAiCosts(periodStart, periodEnd) {
   const apiKey = process.env.OPENAI_ADMIN_KEY?.trim();
   if (!apiKey) {
     return {
@@ -167,36 +175,51 @@ async function fetchOpenAiCosts(periodStart, periodEnd) {
   }
 
   try {
-    const response = await fetch(url, {
-      headers,
-      signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      return providerCostError(`HTTP_${response.status}`);
-    }
-    const payload = await response.json();
-    const buckets = Array.isArray(payload?.data) ? payload.data : [];
+    const signal = AbortSignal.timeout(REPORT_TIMEOUT_MS);
     const projectId = process.env.OPENAI_COST_PROJECT_ID?.trim();
-    let currency = "usd";
+    const seen = new Set();
     let current = 0;
     let previous = 0;
-
-    for (const bucket of buckets) {
-      const bucketStart = new Date(Number(bucket?.start_time) * 1000);
-      const results = Array.isArray(bucket?.results) ? bucket.results : [];
-      for (const result of results) {
-        if (projectId && result?.project_id !== projectId) continue;
-        const value = Number(result?.amount?.value);
-        if (!Number.isFinite(value)) continue;
-        if (typeof result?.amount?.currency === "string") {
-          currency = result.amount.currency.toLowerCase();
+    for (;;) {
+      const response = await fetch(url, { headers, signal, redirect: "error" });
+      if (!response.ok) return providerCostError(`HTTP_${response.status}`);
+      const payload = await response.json();
+      if (!Array.isArray(payload?.data) || typeof payload.has_more !== "boolean") {
+        return providerCostError("INVALID_COST_RESPONSE");
+      }
+      for (const bucket of payload.data) {
+        const day = bucket?.start_time;
+        if (
+          !Number.isSafeInteger(day) || day % 86400 !== 0 ||
+          day * 1000 < comparisonStart.getTime() || day * 1000 >= periodEnd.getTime() ||
+          !Array.isArray(bucket.results) || seen.has(day)
+        ) {
+          return providerCostError("INVALID_COST_BUCKET");
         }
-        if (bucketStart >= periodStart && bucketStart < periodEnd) {
-          current += value;
-        } else if (bucketStart >= comparisonStart && bucketStart < periodStart) {
-          previous += value;
+        seen.add(day);
+        for (const result of bucket.results) {
+          if (projectId && result?.project_id !== projectId) continue;
+          const value = result?.amount?.value;
+          if (
+            !Number.isFinite(value) ||
+            result.amount.currency?.toLowerCase() !== "usd"
+          ) {
+            return providerCostError("INVALID_COST_AMOUNT");
+          }
+          if (day * 1000 >= periodStart.getTime()) current += value;
+          else previous += value;
         }
       }
+      if (!payload.has_more) break;
+      if (
+        typeof payload.next_page !== "string" || !payload.next_page ||
+        !payload.data.length || payload.next_page === url.searchParams.get("page")
+      ) return providerCostError("INVALID_COST_PAGE");
+      url.searchParams.set("page", payload.next_page);
+    }
+    // Two complete UTC months are requested. A partial window can hide a spike.
+    if (seen.size !== (periodEnd - comparisonStart) / 86400000) {
+      return providerCostError("INCOMPLETE_COST_PERIOD");
     }
 
     const absoluteThreshold = positiveNumberFromEnv(
@@ -204,7 +227,7 @@ async function fetchOpenAiCosts(periodStart, periodEnd) {
     );
     return {
       status: "AVAILABLE",
-      currency,
+      currency: "usd",
       current: roundCurrency(current),
       previous: roundCurrency(previous),
       unusual: costAnomaly({ current, previous, absoluteThreshold }),
@@ -276,7 +299,7 @@ async function collectEvidenceSummary(periodStart, periodEnd) {
   };
 }
 
-function attentionReasons(summary) {
+export function attentionReasons(summary) {
   const reasons = [];
   const loginThreshold = positiveIntegerFromEnv(
     "SECURITY_REPORT_LOGIN_FAILURE_THRESHOLD",
@@ -296,6 +319,9 @@ function attentionReasons(summary) {
   if (summary.security.webhookSignatureFailures > 0) {
     reasons.push("webhook-signature failures recorded");
   }
+  if (summary.security.malwareDetections > 0) reasons.push("malware detected");
+  if (summary.security.scannerFailures > 0) reasons.push("scanner unavailable");
+  if (summary.security.documentFailures > 0) reasons.push("PDF processing failures recorded");
   if (summary.ai.unsettledReservedTokens > 0) {
     reasons.push("unsettled AI token reservations remain");
   }
@@ -319,7 +345,7 @@ function attentionReasons(summary) {
   return reasons;
 }
 
-async function sendReportEmail({ recipients, periodStart, periodEnd, summary }) {
+export async function sendReportEmail({ recipients, periodStart, periodEnd, summary }) {
   const apiKey = requiredEnv("RESEND_API_KEY");
   const from = requiredEnv("TRANSACTIONAL_EMAIL_FROM");
   const month = periodStart.toISOString().slice(0, 7);
@@ -327,6 +353,7 @@ async function sendReportEmail({ recipients, periodStart, periodEnd, summary }) 
   const subject = `${needsAttention ? "Action needed: " : ""}Study Buddy monthly security report — ${month}`;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
+    redirect: "error",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
@@ -343,6 +370,11 @@ async function sendReportEmail({ recipients, periodStart, periodEnd, summary }) 
     signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`REPORT_EMAIL_HTTP_${response.status}`);
+  const receipt = await response.json().catch(() => null);
+  if (typeof receipt?.id !== "string" || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(receipt.id)) {
+    throw new Error("REPORT_EMAIL_RECEIPT_INVALID");
+  }
+  return { status: "ACCEPTED", providerId: receipt.id };
 }
 
 function renderTextReport(periodStart, periodEnd, summary) {
@@ -354,6 +386,8 @@ function renderTextReport(periodStart, periodEnd, summary) {
     "",
     `Security events: ${summary.security.total} total; ${summary.security.warningCount} warnings; ${summary.security.errorCount} errors`,
     `Login failures: ${summary.security.loginFailures}; rate-limit rejections: ${summary.security.rateLimitRejections}; webhook-signature failures: ${summary.security.webhookSignatureFailures}; CSRF failures: ${summary.security.csrfFailures}`,
+    `Malware detections (${summary.security.malwareDetections}), scanner failures (${summary.security.scannerFailures}), PDF processing failures (${summary.security.documentFailures})`,
+    "Review dependency and secret-scanning alerts separately in GitHub.",
     `AI usage: ${summary.ai.consumedTokens} consumed tokens across ${summary.ai.requestCount} requests; maximum daily tokens: ${summary.ai.maxDailyTokens}`,
     `OpenAI cost: ${formatProviderCost(cost)}`,
     `Deletion evidence: ${summary.deletions.completed} completed; ${summary.deletions.failed} currently failed; ${summary.deletions.overdue} overdue; ${summary.deletions.incompleteEvidence} inconsistent completed records`,
@@ -423,7 +457,8 @@ export async function runMonthlySecurityOperationsReport(now = new Date()) {
     ]);
     const summary = { security, ai, deletions, evidence };
     summary.attentionReasons = attentionReasons(summary);
-    await sendReportEmail({ recipients, periodStart, periodEnd, summary });
+    // SENT means the provider accepted this request. Delivery is checked separately.
+    summary.email = await sendReportEmail({ recipients, periodStart, periodEnd, summary });
     await prisma.securityOperationsReportRun.update({
       where: { periodStart_periodEnd: { periodStart, periodEnd } },
       data: {
@@ -435,14 +470,20 @@ export async function runMonthlySecurityOperationsReport(now = new Date()) {
     });
     return { skipped: false, periodStart, periodEnd, summary };
   } catch (error) {
-    const failureCode =
-      error instanceof Error ? error.message.slice(0, 64) : "REPORT_FAILED";
+    const failureCode = reportFailureCode(error);
     await prisma.securityOperationsReportRun.update({
       where: { periodStart_periodEnd: { periodStart, periodEnd } },
       data: { status: "FAILED", failureCode },
     });
     throw error;
   }
+}
+
+export function reportFailureCode(error) {
+  const message = error instanceof Error ? error.message : "";
+  return /^(REPORT_EMAIL_HTTP_\d{3}|REPORT_EMAIL_RECEIPT_INVALID|SECURITY_REPORT_RECIPIENTS_INVALID|RESEND_API_KEY_MISSING|TRANSACTIONAL_EMAIL_FROM_MISSING)$/.test(message)
+    ? message
+    : "REPORT_FAILED";
 }
 
 function requiredEnv(name) {
@@ -498,7 +539,7 @@ async function main() {
     console.error(
       JSON.stringify({
         event: "security_operations_report_failed",
-        reason: error instanceof Error ? error.message : "UNKNOWN",
+        reason: reportFailureCode(error),
       })
     );
     process.exitCode = 1;
