@@ -65,6 +65,6 @@ ENV NODE_ENV=production \
     STUDY_BUDDY_VOICE_DIR=/voice \
     STUDY_BUDDY_VOICE_PYTHON=/opt/study-buddy-speech/bin/python
 USER nonroot
-RUN --network=none ["/usr/local/bin/node", "--check", "speech-worker.mjs"]
-RUN --network=none ["/opt/study-buddy-speech/bin/python", "-B", "scripts/speech/check_voices.py"]
+RUN ["/usr/local/bin/node", "--check", "speech-worker.mjs"]
+RUN ["/opt/study-buddy-speech/bin/python", "-B", "scripts/speech/check_voices.py"]
 CMD ["/usr/local/bin/node", "speech-worker.mjs"]
