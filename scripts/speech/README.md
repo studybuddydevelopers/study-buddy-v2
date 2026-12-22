@@ -31,13 +31,13 @@ until the learner presses Read aloud.
 
 ## Provision a local worker
 
-From the repository root with Python 3.11 installed, create a virtual
+From the repository root with Python 3.13 installed, create a virtual
 environment and download the pinned assets.
 
 ```bash
-python3.11 -m venv output/english-voices/.venv
+python3.13 -m venv output/english-voices/.venv
 output/english-voices/.venv/bin/pip install -r scripts/speech/requirements.txt
-python3.11 scripts/speech/provision.py output/english-voices
+python3.13 scripts/speech/provision.py output/english-voices
 ```
 
 The installer checks the model and speaker file against their published
@@ -138,3 +138,18 @@ After the new staging web revision is healthy and the worker has logged
 `STUDY_BUDDY_CHAT_SPEECH_ENABLED=true` on the staging web service. Test with
 a disposable account and record the deployed revision before considering
 production. Set the flag back to `false` to pause playback during an incident.
+
+## Worker base images
+
+Use the same Debian release in all build and runtime stages. The worker uses
+Trixie with digest-pinned Node and Python images. When refreshing either
+base, compare the Linux amd64 package inventory, then test both voices as
+the unprivileged worker with networking disabled. Keep the comparison and
+sample audio private. Verify the worker starts on staging before release.
+
+The image build runs `check_voices.py` without network access. The check
+requires non-silent 24 kHz mono PCM from each voice and removes the synthetic
+audio. The phonemizer loads a temporary copy of its shared library. A
+non-executable temp mount prevents synthesis even when all packages import.
+Use the worker's isolated temporary directory for this check. Avoid changing
+host mount settings.

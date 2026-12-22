@@ -1,4 +1,4 @@
-FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS worker-build
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS worker-build
 
 WORKDIR /app
 
@@ -16,7 +16,7 @@ COPY lib ./lib
 COPY scripts/speech ./scripts/speech
 RUN npx --no-install esbuild scripts/speech/worker.ts --bundle --platform=node --format=esm --packages=external --outfile=speech-worker.mjs
 
-FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS speech-build
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS speech-build
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
@@ -31,7 +31,7 @@ RUN python -m venv /opt/study-buddy-speech \
 COPY scripts/speech/provision.py /provision.py
 RUN python /provision.py /voice
 
-FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS runtime
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS runtime
 
 WORKDIR /app
 RUN apt-get update \
@@ -50,12 +50,13 @@ COPY --from=worker-build /app/speech-worker.mjs ./speech-worker.mjs
 COPY --from=speech-build /opt/study-buddy-speech /opt/study-buddy-speech
 COPY --from=speech-build /voice /voice
 
-COPY scripts/speech/generate.py ./scripts/speech/generate.py
-RUN chmod 0444 scripts/speech/generate.py
+COPY scripts/speech/generate.py scripts/speech/check_voices.py ./scripts/speech/
+RUN chmod 0444 scripts/speech/generate.py scripts/speech/check_voices.py
 
 ENV NODE_ENV=production \
     STUDY_BUDDY_VOICE_DIR=/voice \
     STUDY_BUDDY_VOICE_PYTHON=/opt/study-buddy-speech/bin/python
 USER app
 RUN test -r scripts/speech/generate.py && test -r speech-worker.mjs
+RUN --network=none "$STUDY_BUDDY_VOICE_PYTHON" -B scripts/speech/check_voices.py
 CMD ["node", "speech-worker.mjs"]
