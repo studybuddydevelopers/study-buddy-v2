@@ -56,11 +56,14 @@ npm run test:database-security
 For a local run, install the PostgreSQL command-line client and check that
 `psql --version` works in your terminal. Follow the harness's [local prerequisites](./REAL_NEXT_E2E_HARNESS.md#local-execution)
 and [database startup](./REAL_NEXT_E2E_HARNESS.md#start-the-disposable-database)
-to start the disposable container and set `E2E_DATABASE_URL`. Run
-`npm run test:database-security`, then stop the container with
-`docker stop study-buddy-e2e-postgres`. Run the browser harness separately
-because the database gate drops its target and shadow databases even when an
-assertion fails.
+to start the disposable container and set `E2E_DATABASE_URL`. Check that
+`$container` holds the ID returned by the startup script. If startup failed,
+stop here and resolve the error.
+
+In the same terminal, run `npm run test:database-security`. After the command
+finishes, even on failure, run `docker stop "$container"`. Run the browser
+harness separately because the database gate drops its target and shadow
+databases even when an assertion fails.
 
 ## Evidence and failure handling
 
