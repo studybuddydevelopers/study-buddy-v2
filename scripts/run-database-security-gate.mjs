@@ -230,6 +230,58 @@ async function expectDatabaseError(action, allowedCodes, description) {
   throw new Error(`${description} unexpectedly succeeded.`);
 }
 
+async function runtimeGrantGaps(admin) {
+  const { rows } = await admin.query(
+    `SELECT
+      (SELECT count(*)::int FROM pg_tables
+        WHERE schemaname = 'public' AND EXISTS (
+          SELECT FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS required(priv)
+           WHERE has_table_privilege($1, format('%I.%I', schemaname, tablename), priv) IS NOT TRUE
+        )) AS "runtimeTableGrantGapCount",
+      (SELECT count(*)::int FROM pg_sequences
+        WHERE schemaname = 'public' AND EXISTS (
+          SELECT FROM unnest(ARRAY['USAGE','SELECT','UPDATE']) AS required(priv)
+           WHERE has_sequence_privilege($1, format('%I.%I', schemaname, sequencename), priv) IS NOT TRUE
+        )) AS "runtimeSequenceGrantGapCount"`,
+    [RUNTIME_ROLE]
+  );
+  return rows[0];
+}
+
+async function verifyPartialGrants(admin, config) {
+  // Use committed changes only in the disposable fixture so the verifier's
+  // separate connection sees the same permissions as a real application.
+  await admin.query(`
+    REVOKE DELETE ON public."PasswordResetSecurityState" FROM ${RUNTIME_ROLE};
+    REVOKE USAGE ON SEQUENCE public."SecurityAuditEvent_id_seq" FROM ${RUNTIME_ROLE};
+    GRANT SELECT ON public."User" TO authenticated;
+  `);
+  try {
+    const result = spawnSync(npmCommand(), ["run", "security:verify-database"], {
+      encoding: "utf8",
+      env: { ...process.env, DATABASE_URL: config.runtimeUrl, DIRECT_URL: config.runtimeUrl },
+    });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 1, "The runtime verifier must reject incomplete grants.");
+    const match = result.stderr.match(/Database security assertions failed: (\{.*\})/);
+    assert.ok(match, "Expected a failed permission check from the runtime verifier.");
+    const failed = JSON.parse(match[1]);
+    assert.equal(failed.passwordResetSecurityRuntimeCrud, false);
+    assert.equal(failed.securityOperationsRuntimeAccess, false);
+    assert.ok(failed.browserCrudGrants > 0);
+    assert.deepEqual(await runtimeGrantGaps(admin), {
+      runtimeTableGrantGapCount: 1,
+      runtimeSequenceGrantGapCount: 1,
+    });
+  } finally {
+    await admin.query(`
+      REVOKE SELECT ON public."User" FROM authenticated;
+      GRANT USAGE ON SEQUENCE public."SecurityAuditEvent_id_seq" TO ${RUNTIME_ROLE};
+      GRANT DELETE ON public."PasswordResetSecurityState" TO ${RUNTIME_ROLE};
+    `);
+  }
+}
+
 async function verifyBrowserRoleDenial(admin) {
   await admin.query("BEGIN");
   try {
@@ -355,6 +407,9 @@ async function collectAndAssertDatabaseEvidence(config) {
       await admin.query("ROLLBACK");
     }
 
+    await verifyPartialGrants(admin, config);
+    runExistingSecurityVerifier(config);
+
     const [security] = (
       await admin.query(
         `SELECT
@@ -372,16 +427,6 @@ async function collectAndAssertDatabaseEvidence(config) {
             AS "browserCrudGrantCount",
           (SELECT count(*)::int
              FROM pg_tables
-            WHERE schemaname = 'public'
-              AND NOT has_table_privilege($1, format('%I.%I', schemaname, tablename), 'SELECT,INSERT,UPDATE,DELETE'))
-            AS "runtimeTableGrantGapCount",
-          (SELECT count(*)::int
-             FROM information_schema.sequences
-            WHERE sequence_schema = 'public'
-              AND NOT has_sequence_privilege($1, format('%I.%I', sequence_schema, sequence_name), 'USAGE,SELECT,UPDATE'))
-            AS "runtimeSequenceGrantGapCount",
-          (SELECT count(*)::int
-             FROM pg_tables
             WHERE schemaname = 'public' AND tableowner = $1) AS "runtimeOwnedTableCount",
           (SELECT count(*)::int
              FROM pg_indexes
@@ -393,6 +438,7 @@ async function collectAndAssertDatabaseEvidence(config) {
       )
     ).rows;
 
+    Object.assign(security, await runtimeGrantGaps(admin));
     assert.equal(security.tableCount, security.rlsTableCount, "Every public table must enable RLS.");
     assert.equal(security.browserCrudGrantCount, 0, "Browser roles must have no direct CRUD grants.");
     assert.equal(security.runtimeTableGrantGapCount, 0, "Runtime role is missing table CRUD grants.");
@@ -443,6 +489,7 @@ async function collectAndAssertDatabaseEvidence(config) {
     return {
       ...security,
       appliedMigrationCount: migrationEvidence.applied,
+      partialGrantsRejected: true,
       browserDirectReadDenied: true,
       browserRlsRowsVisibleAfterTemporaryGrant: 0,
       concurrentIdempotentWriteCount: 8,
@@ -491,7 +538,6 @@ async function main() {
     runIdempotentMigrationDeploy(config);
     runMigrationStatus(config);
     runMigrationDriftCheck(config);
-    runExistingSecurityVerifier(config);
     evidence.assertions = await collectAndAssertDatabaseEvidence(config);
     evidence.status = "passed";
   } catch (error) {
