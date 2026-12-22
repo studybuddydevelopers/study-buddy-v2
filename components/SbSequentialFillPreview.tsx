@@ -949,8 +949,8 @@ function EqualizerFillMark({
     <span
       role="img"
       aria-label={label}
-      className="relative inline-flex shrink-0"
-      style={{ width: size, height: size }}
+      className="relative inline-flex aspect-square max-w-full shrink-0"
+      style={{ width: size }}
     >
       <Image
         src={MARK_SRC}
