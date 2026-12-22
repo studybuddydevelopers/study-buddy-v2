@@ -150,6 +150,14 @@ These commands are not the complete target programme.
 does not start Next.js or prove real authentication, database, middleware,
 provider or deployment behavior.
 
+### Page loading on small screens
+
+Run `npm run test:browser -- page-loading.spec.ts` to keep the actual page
+fallback visible in the browser fixture. The test checks that the loading
+mark stays square, fits the available space and keeps its desktop size.
+Check a fresh navigation as well. Measuring only the settled page can miss
+horizontal scrolling while the loading mark is visible.
+
 ## Evidence and completion rules
 
 Every testing workstream needs:
