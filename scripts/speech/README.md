@@ -31,13 +31,13 @@ until the learner presses Read aloud.
 
 ## Provision a local worker
 
-From the repository root with Python 3.11 installed, create a virtual
+From the repository root with Python 3.13 installed, create a virtual
 environment and download the pinned assets.
 
 ```bash
-python3.11 -m venv output/english-voices/.venv
+python3.13 -m venv output/english-voices/.venv
 output/english-voices/.venv/bin/pip install -r scripts/speech/requirements.txt
-python3.11 scripts/speech/provision.py output/english-voices
+python3.13 scripts/speech/provision.py output/english-voices
 ```
 
 The installer checks the model and speaker file against their published
@@ -125,12 +125,13 @@ The existing private Railway service uses the staging runtime database URL,
 one replica and `RAILWAY_DOCKERFILE_PATH=scripts/speech/Dockerfile.railway`.
 Locate the staging worker near the staging database. The current worker
 and web app are in Railway’s EU West region.
-The image installs the runtime, checks the model files, and starts
-`node speech-worker.mjs`. The service has no public HTTP port. Build it
-locally with Docker if needed.
+Leave the Railway start command empty so Docker starts the worker directly.
+The final image runs as a non-root user and has no shell. Use the build checks,
+worker logs and a disposable queue job for verification. Keep the worker
+private. To reproduce the Railway build locally, run the following command.
 
 ```bash
-docker build -f scripts/speech/Dockerfile.railway -t study-buddy-speech .
+docker build --platform linux/amd64 -f scripts/speech/Dockerfile.railway -t study-buddy-speech .
 ```
 
 After the new staging web revision is healthy and the worker has logged
@@ -138,3 +139,21 @@ After the new staging web revision is healthy and the worker has logged
 `STUDY_BUDDY_CHAT_SPEECH_ENABLED=true` on the staging web service. Test with
 a disposable account and record the deployed revision before considering
 production. Set the flag back to `false` to pause playback during an incident.
+
+## Worker base images
+
+Use the same Debian release in all build and runtime stages. The worker uses
+Trixie with digest-pinned Node, Python and Distroless images. Keep package
+records and licences with copied shared libraries. When refreshing any base,
+compare individual advisory IDs and severities as well as totals in the
+Linux amd64 package inventory. Check that every new match has been reviewed.
+Test both voices through the database queue, then check offline synthesis as
+the unprivileged worker with networking disabled. Keep the comparison and
+sample audio private. Verify the worker starts on staging before release.
+
+The image build runs `check_voices.py` without network access. The check
+requires non-silent 24 kHz mono PCM from each voice and removes the synthetic
+audio. The phonemizer loads a temporary copy of its shared library. A
+non-executable temp mount prevents synthesis even when all packages import.
+Use the worker's isolated temporary directory for this check. Avoid changing
+host mount settings.
