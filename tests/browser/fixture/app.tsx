@@ -10,6 +10,7 @@ import Paragraph from "@/components/Paragraph";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
 import Landing from "@/app/ClientLanding";
+import Loading from "@/app/loading";
 import About from "@/app/about-us/page";
 import Contact from "@/app/contact-us/page";
 import Privacy from "@/app/privacy-policy/page";
@@ -64,6 +65,7 @@ function Controls() {
 const route = window.location.pathname;
 const pages: Record<string, React.ReactNode> = {
   "/controls": <Controls />,
+  "/page-loading": <Loading />,
   "/": <Landing />, "/about-us": <About />, "/contact-us": <Contact />,
   "/privacy-policy": <Privacy />, "/terms-of-service": <Terms />, "/cookie-policy": <Cookies />,
   "/accessibility": <Accessibility />, "/refund-policy": <Refunds />, "/content-policy": <Content />,
