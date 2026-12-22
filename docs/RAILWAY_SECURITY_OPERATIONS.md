@@ -103,6 +103,15 @@ Production thresholds and bypass-resistant tuning are private. Test shared-IP
 scenarios, unknown accounts, enumeration resistance, retries, and lock recovery
 in staging without documenting the live limits or test identities here.
 
+## Verify contact links after an edge change
+
+Email rewriting by a CDN caused a mismatch between delivered HTML and the
+React page. Document loads keep the private, non-cacheable policy and add
+`no-transform`. Open the privacy and account-unavailable pages directly
+through the deployed hostname. Check that the privacy address is a working
+mail link and the browser reports no hydration errors. The local browser
+test checks the header and link. Only the deployed check covers the CDN.
+
 ## Account lifecycle jobs
 
 Run lifecycle work from an isolated scheduled service over private networking.
