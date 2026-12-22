@@ -124,9 +124,16 @@ The report should cover, at minimum:
 - malware and document-processing failures;
 - unusual AI use or provider cost;
 - account-lifecycle failures and overdue work;
-- dependency and secret-scanning status;
+- a reminder to check dependency and secret-scanning alerts in GitHub separately;
 - backup-restoration evidence freshness; and
 - provider-access review evidence freshness.
+
+A report marked `SENT` records acceptance by the email provider. New reports
+keep the receipt ID in the restricted summary. Check the delivery event
+separately for the same reporting month and intended recipients. Server
+acceptance does not prove inbox placement. If delivery is uncertain, check
+the receipt before retrying to avoid duplicate mail. Incomplete cost data
+requires a provider review. Never treat an unavailable cost as zero.
 
 Exact alert thresholds and recipients are private. A missing report is a
 monitoring failure, not proof that the month was uneventful. Backup restoration
