@@ -57,6 +57,28 @@ describe("production route controls", () => {
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 
+  it.each([
+    ["/privacy-policy", "text/html", true],
+    ["/account-unavailable", "text/html,application/xhtml+xml", true],
+    ["/api/health", "text/html", false],
+    ["/logo-icon.svg", "text/html", false],
+    ["/privacy-policy", "text/x-component", false],
+  ] as const)("keeps the document policy scoped to HTML for %s (%s)", async (path, accept, html) => {
+    vi.stubEnv("SUPABASE_URL", "https://project.supabase.co");
+    vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "public-key");
+    const response = await proxy(new NextRequest("https://studybuddy.example" + path, {
+      headers: { accept },
+    }));
+    const policy = response.headers.get("cache-control");
+    if (html) {
+      expect(policy).toContain("private");
+      expect(policy).toContain("no-store");
+      expect(policy).toContain("no-transform");
+    } else {
+      expect(policy).toBeNull();
+    }
+  });
+
   it("rejects declared oversized API requests before authentication", async () => {
     const response = await proxy(
       new NextRequest("https://studybuddy.example/api/v1/contact", {

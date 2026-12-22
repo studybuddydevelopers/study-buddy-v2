@@ -99,6 +99,17 @@ export async function proxy(req: NextRequest) {
     contentSecurityPolicy
   );
 
+  // Rewriting contact links at the edge changes the server HTML before
+  // React hydrates. Keep the existing private page policy on document loads.
+  if (
+    (req.method === "GET" || req.method === "HEAD") &&
+    !pathname.startsWith("/api/") &&
+    !pathname.includes(".") &&
+    req.headers.get("accept")?.includes("text/html")
+  ) {
+    res.headers.set("Cache-Control", "private, no-cache, no-store, max-age=0, must-revalidate, no-transform");
+  }
+
   // Railway only needs process liveness here. Avoid making deployment health
   // depend on an external Supabase Auth request.
   if (pathname === HEALTH_CHECK_PATH) return res;

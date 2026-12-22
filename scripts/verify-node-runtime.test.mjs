@@ -40,3 +40,11 @@ test("the lockfile, CI and speech build follow the project's runtime pin", async
   const pinned = worker.match(/^FROM node:([\d.]+)-\S+@sha256:[a-f0-9]{64} AS worker-build$/m);
   assert.equal(pinned?.[1], version);
 });
+
+test("the Railway speech build keeps the non-root render check executable", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const worker = await readFile(new URL("./speech/Dockerfile.railway", import.meta.url), "utf8");
+  assert.doesNotMatch(worker, /^\s*RUN\s+[^\n]*--network(?:=|\s)/im);
+  const finalStage = worker.slice(worker.lastIndexOf("FROM "));
+  assert.match(finalStage, /USER nonroot[\s\S]*RUN \["\/opt\/study-buddy-speech\/bin\/python", "-B", "scripts\/speech\/check_voices\.py"\]/);
+});

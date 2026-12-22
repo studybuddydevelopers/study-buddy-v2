@@ -17,7 +17,14 @@ export interface CaptchaConfig {
 }
 
 export function getCaptchaConfig(
-  env: CaptchaEnvironment = process.env
+  // Next.js only inlines direct public property reads in the browser.
+  env: CaptchaEnvironment = {
+    NEXT_PUBLIC_CAPTCHA_ENABLED: process.env.NEXT_PUBLIC_CAPTCHA_ENABLED,
+    NEXT_PUBLIC_CAPTCHA_PROVIDER: process.env.NEXT_PUBLIC_CAPTCHA_PROVIDER,
+    NEXT_PUBLIC_CAPTCHA_SITE_KEY: process.env.NEXT_PUBLIC_CAPTCHA_SITE_KEY,
+    NEXT_PUBLIC_HCAPTCHA_SITE_KEY: process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY,
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+  }
 ): CaptchaConfig {
   const configuredProvider = (env.NEXT_PUBLIC_CAPTCHA_PROVIDER ?? "hcaptcha")
     .toLowerCase();

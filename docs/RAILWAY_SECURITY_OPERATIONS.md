@@ -103,6 +103,29 @@ Production thresholds and bypass-resistant tuning are private. Test shared-IP
 scenarios, unknown accounts, enumeration resistance, retries, and lock recovery
 in staging without documenting the live limits or test identities here.
 
+## Verify contact links after an edge change
+
+Email rewriting by a CDN caused a mismatch between delivered HTML and the
+React page. Document loads keep the private, non-cacheable policy and add
+`no-transform`. Open the privacy and account-unavailable pages directly
+through the deployed hostname. Check that the privacy address is a working
+mail link and the browser reports no hydration errors. The local browser
+test checks the header and link. Only the deployed check covers the CDN.
+
+## Verify browser CAPTCHA after a rebuild
+
+The login, signup and password reset forms share the public CAPTCHA
+configuration. Dynamic environment lookups caused server and browser
+rendering to disagree. Keep the direct public property reads and the browser
+bundle regression test. Set the intended public flags, provider and site key
+at build time for each environment. Rebuild after changes. Keep private keys
+out of all public variables.
+
+With protection enabled, check all three pages after hydration and verify the
+challenge loads. Check the corresponding Supabase configuration independently.
+Use an approved disposable account for a full sign-in check. Record any
+outstanding provider verification privately.
+
 ## Account lifecycle jobs
 
 Run lifecycle work from an isolated scheduled service over private networking.

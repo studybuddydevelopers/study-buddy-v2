@@ -151,7 +151,17 @@ Test both voices through the database queue, then check offline synthesis as
 the unprivileged worker with networking disabled. Keep the comparison and
 sample audio private. Verify the worker starts on staging before release.
 
-The image build runs `check_voices.py` without network access. The check
+Railway rejects Dockerfile `RUN --network` flags. The image build checks
+Node syntax and runs `check_voices.py` with the bundled model. Also verify
+the finished image with networking disabled before promotion.
+
+```bash
+docker run --rm --platform linux/amd64 --network none --cap-drop ALL \
+  --entrypoint /opt/study-buddy-speech/bin/python study-buddy-speech \
+  -B scripts/speech/check_voices.py
+```
+
+The check
 requires non-silent 24 kHz mono PCM from each voice and removes the synthetic
 audio. The phonemizer loads a temporary copy of its shared library. A
 non-executable temp mount prevents synthesis even when all packages import.
