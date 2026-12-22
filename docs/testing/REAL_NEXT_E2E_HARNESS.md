@@ -34,7 +34,7 @@ browser layer. It does not start Next.js or PostgreSQL.
 - The setup script rejects non-PostgreSQL URLs, non-loopback hosts and database
   names that do not end in `_e2e` before it can recreate a database.
 - The database is recreated for every run and contains synthetic test data.
-- CI uses a digest-pinned pgvector container and creates only the compatibility
+- CI uses a disposable build from a pinned PostgreSQL base and creates only the compatibility
   roles and schema needed by the complete migration chain.
 - Supabase Auth and transactional email use a localhost-only deterministic HTTP
   fake. Playwright starts the server with synthetic keys and a test preload that
@@ -54,7 +54,7 @@ but the variable must still remain test-only.
 
 The `Real Next.js E2E` job in `.github/workflows/ci.yml`:
 
-1. starts disposable digest-pinned pgvector PostgreSQL;
+1. builds the isolated PostgreSQL image and verifies pgvector on loopback;
 2. installs locked dependencies and Chromium;
 3. recreates the `_e2e` database, applies every Prisma migration and seeds a
    synthetic learner and question attempt;
@@ -151,18 +151,9 @@ synthetic and local-only.
 ### Start the disposable database
 
 ```bash
-docker run --detach --rm --name study-buddy-e2e-postgres \
-  -e POSTGRES_PASSWORD=e2e-only-password-not-a-secret-12345 \
-  -e POSTGRES_DB=postgres \
-  -p 127.0.0.1:55432:5432 \
-  pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
-```
-
-Wait until `docker exec study-buddy-e2e-postgres pg_isready -h 127.0.0.1 -U postgres`
-reports that it is accepting connections. Set the database URL in the same test
-terminal.
-
-```bash
+export POSTGRES_PASSWORD='e2e-only-password-not-a-secret-12345'
+export E2E_POSTGRES_PORT=55432
+container=$(sh scripts/start-ci-postgres.sh)
 export E2E_DATABASE_URL='postgresql://postgres:e2e-only-password-not-a-secret-12345@127.0.0.1:55432/studybuddy_e2e'
 ```
 
@@ -189,7 +180,7 @@ npm run test:e2e:prepare
 npm run build
 npx --no-install playwright install chromium
 npm run test:e2e
-docker stop study-buddy-e2e-postgres
+docker stop "$container"
 ```
 
 The setup step intentionally recreates the validated local `_e2e` database.

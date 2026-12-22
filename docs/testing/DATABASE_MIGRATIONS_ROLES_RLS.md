@@ -1,6 +1,6 @@
 # Database migration, role and RLS gate
 
-Last reviewed: 24 November 2026
+Last reviewed 22 December 2026
 
 ## Purpose
 
@@ -31,7 +31,13 @@ must end in `_e2e`. The primary database cannot itself use the derived
 `_shadow_e2e` name. The setup rejects any URL outside this boundary before a
 destructive database command can run.
 
-CI supplies only synthetic credentials to a digest-pinned service container.
+CI uses synthetic credentials. Both database jobs build the [same image](../../scripts/ci-postgres/Dockerfile)
+on a fresh runner. The base is pinned by digest and the pgvector source by commit
+and checksum. Build tools stay in a separate stage. The [startup script](../../scripts/start-ci-postgres.sh)
+binds the port to loopback and checks extension creation inside a rolled-back
+transaction. Refresh the pins together, scan the final image and run both jobs
+before promotion. These changes do not migrate any shared database.
+
 The runtime password is test-only and the produced evidence contains counts and
 boolean results rather than connection strings or credentials.
 
