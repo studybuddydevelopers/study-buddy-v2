@@ -32,12 +32,13 @@ async function main() {
       ) AS "rlsTables",
       (
         SELECT count(*)::int
-        FROM information_schema.role_table_grants
-        WHERE table_schema = 'public'
-          AND grantee IN ('anon', 'authenticated')
-          AND privilege_type IN (
-            'SELECT', 'INSERT', 'UPDATE', 'DELETE',
-            'TRUNCATE', 'REFERENCES', 'TRIGGER'
+        FROM pg_tables
+        CROSS JOIN (VALUES ('anon'), ('authenticated')) AS browser(role_name)
+        WHERE schemaname = 'public'
+          -- Any effective grant to a browser role is a failure, including inherited grants.
+          AND has_table_privilege(
+            role_name, format('%I.%I', schemaname, tablename),
+            'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'
           )
       ) AS "browserCrudGrants",
       (
@@ -53,31 +54,22 @@ async function main() {
         END
       ) AS "adminAuthorityArtifacts",
       to_regclass('public."AiGlobalDailyUsage"') IS NOT NULL AS "aiBudgetTable",
-      has_table_privilege(
-        current_user,
-        'public."PasswordResetSecurityState"',
-        'SELECT,INSERT,UPDATE,DELETE'
-      ) AND has_table_privilege(
-        current_user,
-        'public."PasswordResetSecurityEvent"',
-        'SELECT,INSERT,UPDATE,DELETE'
+      (
+        SELECT bool_and(
+          has_table_privilege(current_user, 'public."PasswordResetSecurityState"', priv)
+          AND has_table_privilege(current_user, 'public."PasswordResetSecurityEvent"', priv)
+        )
+        FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS required(priv)
       ) AS "passwordResetSecurityRuntimeCrud",
-      has_table_privilege(
-        current_user,
-        'public."SecurityAuditEvent"',
-        'SELECT,INSERT,UPDATE,DELETE'
-      ) AND has_table_privilege(
-        current_user,
-        'public."SecurityOperationsEvidence"',
-        'SELECT,INSERT,UPDATE,DELETE'
-      ) AND has_table_privilege(
-        current_user,
-        'public."SecurityOperationsReportRun"',
-        'SELECT,INSERT,UPDATE,DELETE'
+      (
+        SELECT bool_and(
+          has_table_privilege(current_user, 'public."SecurityAuditEvent"', priv)
+          AND has_table_privilege(current_user, 'public."SecurityOperationsEvidence"', priv)
+          AND has_table_privilege(current_user, 'public."SecurityOperationsReportRun"', priv)
+        )
+        FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS required(priv)
       ) AND has_sequence_privilege(
-        current_user,
-        'public."SecurityAuditEvent_id_seq"',
-        'USAGE,SELECT,UPDATE'
+        current_user, 'public."SecurityAuditEvent_id_seq"', 'USAGE'
       ) AS "securityOperationsRuntimeAccess"
   `);
 

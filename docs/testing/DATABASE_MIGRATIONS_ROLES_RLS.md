@@ -60,6 +60,18 @@ when an assertion fails.
 
 ## Evidence and failure handling
 
+The gate checks each required table and sequence permission individually.
+PostgreSQL accepts a comma-separated list if **any** listed permission is
+available. See [PostgreSQL privilege checks](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE).
+The disposable test temporarily removes individual permissions and adds a
+browser-role grant. It checks the failure reasons, restores the fixture and
+reruns the verifier. Only synthetic accounts and disposable roles are used.
+
+The provisioning test checks every permission granted by the test setup.
+The application verifier checks effective browser permissions, all required
+CRUD permissions on the security tables and sequence usage for audit inserts.
+It does not require the ability to reset the audit sequence.
+
 The gate writes `output/test-results/database-security.json` and CI retains it
 for 14 days. A migration, drift, privilege, RLS, index, transaction,
 concurrency, existing-verifier or cleanup failure makes the job fail.
