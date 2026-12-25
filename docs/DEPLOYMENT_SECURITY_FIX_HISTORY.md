@@ -1,6 +1,6 @@
 # Deployment and Security Fix History
 
-Last updated 22 December 2026
+Last updated 25 December 2026
 
 This is the public-safe historical register for Study Buddy deployment and
 security defects, hardening gaps, operational failures, and their corrections.
@@ -66,6 +66,7 @@ company tracker, not this public repository.
 | SEC-023 | 22 December 2026 | The disposable CI database needed an updated operating system and a bounded network binding. | The database jobs share a checksummed build and loopback startup script. The migration and access tests passed on the new fixture. | Resolved in the test harness. No shared database change. |
 | SEC-024 | 22 December 2026 | The monthly summary could silently accept incomplete spending data, omit file events and lose the email provider receipt. | Report tests cover incomplete results, scanner failures, receipt validation and safe failure logging. A synthetic rehearsal exercised failure, retry and duplicate suppression. | Mitigated. Verify provider delivery independently after the scheduled run. |
 | SEC-025 | 22 December 2026 | Speech dependencies could import successfully even when the runtime could not produce audio. | The worker build renders and checks a synthetic clip for each voice without network access. Both queue jobs passed on a disposable database. | Mitigated on the worker branch. Track residual package review privately. |
+| SEC-026 | 25 December 2026 | Two transitive dependencies in the progress chart and CSS build required updates. | Refreshed the lockfile within the existing version ranges. A clean install, `npm run security:audit-dependencies`, the progress tests and CSS compilation passed without an audit exception. | Resolved in source. Check the private release record for deployment verification. |
 
 ## Open or not independently verified
 
