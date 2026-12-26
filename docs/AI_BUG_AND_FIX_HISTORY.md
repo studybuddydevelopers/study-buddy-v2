@@ -121,6 +121,7 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-054 | Formatting could split decimal working or hide an inconsistent price. A mention of a rate could look like a method. | Preserve decimal spans, normalize currency prefixes for arithmetic checks and require a percentage method with an identified base or worked example. | Offline regression tests; no activation. |
 | AI-055 | Roman and Arabic paper labels could be confused, and monetary amounts could be treated as exam years. | Normalize numbered papers and distinguish contextual year references from numeric answers and labelled money. | Offline regression tests; no activation. |
 | AI-056 | The capability evaluator did not exercise chat persistence. A refusal could still send text for naming, and replay could lose citation data. | Connect development chat through the server selector, use local titles there, store mapped citations and reload them on replay. Unexpected errors finish as retryable failures. | Offline regression tests; no activation. |
+| AI-057 | Older retries could see later turns, and unavailable grounding metadata could prevent saving failure. | Bound context to earlier messages and condition failure writes on the pending attempt. Roll back and save the terminal state without optional metadata when necessary. | Offline regression tests; no activation. |
 
 ### Identity review, 26 December 2026
 
