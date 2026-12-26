@@ -33,6 +33,7 @@ import {
   findMentionedCanonicalConcepts,
   makeSemanticComponent,
   normalizeSemanticBaseConcept,
+  qualifiedFormulaTarget,
   type SemanticComponent,
   type SemanticFacet,
 } from "../semantic-concepts";
@@ -163,6 +164,20 @@ export function extractEvidenceCapability(chunk: AuthorizedEvidenceChunk): Evide
     ]);
   }
 
+  // A definition may follow its formula. Bind only the output of that
+  // particular formula, never another use of the same letter.
+  for (const formula of capability.formulas) {
+    const bindings = capability.symbolDefinitions.filter((symbol) =>
+      symbol.formulaContext?.formulaCapabilityId === formula.id &&
+      symbol.symbol.normalized === formula.outputQuantity &&
+      symbol.polarity === "POSITIVE" && symbol.canonicalConcept &&
+      !/^measured in /i.test(symbol.meaning ?? "")
+    );
+    if (bindings.length === 1) {
+      formula.definedOutput = bindings[0].canonicalConcept;
+      formula.canonicalConcept ??= formula.definedOutput;
+    }
+  }
   attachSemanticComponents(capability);
 
   if (capability.unsafeContent && capability.unsafeContent.length === 0) {
@@ -2094,23 +2109,27 @@ function isExclusiveConditionValue(value: string): boolean {
   );
 }
 
+export function formulaOutputKey(formula: FormulaCapability): string | undefined {
+  if (formula.definedOutput) return formula.definedOutput.id;
+  const output = formula.outputQuantity;
+  return output && !normalizeSymbol(output) ? canonicalizeConcept(output).id : output;
+}
+
 function detectFormulaConflicts(
   capabilities: EvidenceCapability[]
 ): Array<Omit<ConflictCapability, "id">> {
   const grouped = new Map<string, FormulaCapability[]>();
   for (const capability of capabilities) {
     for (const formula of capability.formulas) {
-      const scope = compactStrings([
-        formula.canonicalConcept?.id,
-        formula.outputQuantity,
-      ]).join(":") || "unknown";
+      const output = formulaOutputKey(formula);
+      const scope = compactStrings([formula.canonicalConcept?.id, output]).join(":") || "unknown";
       const key = `formula:${scope}`;
       grouped.set(key, [...(grouped.get(key) ?? []), formula]);
     }
   }
 
   return buildPairwiseConflicts(grouped, "FORMULA_CONFLICT", (left, right) =>
-    left.normalizedExpression !== right.normalizedExpression
+    left.normalizedExpression.replace(/^[^=]+=/, "") !== right.normalizedExpression.replace(/^[^=]+=/, "")
   );
 }
 
@@ -2246,14 +2265,16 @@ function attachFormulaContextsToSymbols(
   formulas: FormulaCapability[]
 ) {
   for (const definition of symbolDefinitions) {
-    if (definition.formulaContext) continue;
+    // A new equation takes precedence over the preceding sentence's context.
+    if (formulas.length === 0) continue;
     const scopedFormulas = formulas.filter((formula) =>
       formula.symbols.some(
         (symbol) => symbol.normalized === definition.symbol.normalized
       )
     );
-    if (scopedFormulas.length !== 1) continue;
-    definition.formulaContext = formulaSymbolContext(scopedFormulas[0]);
+    definition.formulaContext = scopedFormulas.length === 1
+      ? formulaSymbolContext(scopedFormulas[0])
+      : undefined;
   }
 }
 
@@ -2912,6 +2933,8 @@ function inferFormulaConcept(
     .replace(/[:;,]\s*$/g, "")
     .trim();
   const normalizedPrefix = normalizeConceptText(contextText);
+  const qualified = qualifiedFormulaTarget(contextText);
+  if (qualified) return canonicalizeConcept(qualified, state.chunk);
 
   if (/^(?:condition\s+)?use\b/i.test(normalizedPrefix) && state.lastSemanticTarget) {
     return canonicalizeConcept(state.lastSemanticTarget, state.chunk);
@@ -2958,6 +2981,7 @@ function inferFormulaConcept(
   }
 
   const candidates = [
+    normalizedPrefix.match(/^for\s+([^,]+)$/i)?.[1],
     normalizedPrefix.match(/\b(.+?)\s+(?:formula|relation|equation)\s*(?:is|equals?|:)?$/i)?.[1],
     normalizedPrefix.match(/\b(.+?)\s+(?:is|are|equals?)$/i)?.[1],
     normalizedPrefix,
