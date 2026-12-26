@@ -178,6 +178,14 @@ export function extractEvidenceCapability(chunk: AuthorizedEvidenceChunk): Evide
       formula.canonicalConcept ??= formula.definedOutput;
     }
   }
+  // A worked example can be split across sentences. Check the original
+  // amount and its stated follow-up price before it can authorise a method.
+  if (capability.methods.some(method => method.calculationMethodKind?.startsWith("PERCENTAGE_")) &&
+      hasContradictoryPercentageExample(chunk.content)) {
+    for (const method of capability.methods) {
+      if (method.calculationMethodKind?.startsWith("PERCENTAGE_")) delete method.calculationMethodKind;
+    }
+  }
   attachSemanticComponents(capability);
 
   if (capability.unsafeContent && capability.unsafeContent.length === 0) {
@@ -1506,6 +1514,20 @@ function extractMethods(
     });
   }
   return methods;
+}
+
+function hasContradictoryPercentageExample(text: string): boolean {
+  const worked = /(\d+(?:\.\d+)?)\s*(?:percent|%)\s+(discount|increase)\s+on\s+(\d+(?:\.\d+)?)\s+(?:is|equals)\s+([-+]?\d+(?:\.\d+)?)/gi;
+  for (const match of text.matchAll(worked)) {
+    const base = Number(match[3]);
+    const amount = Number(match[1]) / 100 * base;
+    if (!Number.isFinite(amount) || Math.abs(amount - Number(match[4])) > 1e-9) return true;
+    const next = text.slice(match.index + match[0].length, match.index + match[0].length + 128);
+    const result = next.match(/^[.,;]\s*(?:so\s+)?(?:the\s+)?(?:sale price|new (?:price|value))(?: after the (?:discount|increase))?\s+(?:is|equals)\s+([-+]?\d+(?:\.\d+)?)/i);
+    const total = match[2].toLowerCase() === "discount" ? base - amount : base + amount;
+    if (result && Math.abs(total - Number(result[1])) > 1e-9) return true;
+  }
+  return false;
 }
 
 function inferCalculationMethodKind(
