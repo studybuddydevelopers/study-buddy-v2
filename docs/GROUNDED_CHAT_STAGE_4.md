@@ -127,6 +127,17 @@ The candidate fingerprint now includes the shared evidence selector and
 question-scope module. Freeze review inputs separately for any approved run.
 This does not change the legacy chat path or authorize grounded answers.
 
+## Formula presentation
+
+A separate synthetic check on `263b640` found that some correctly scoped
+answers repeated a word as its own definition. The follow-up changes only
+how validated equations are displayed. Keep the formula contract intact:
+removing fields before validation can hide missing variable meanings.
+The revised renderer was checked against the saved formula outputs without
+regenerating answers. All 1,729 local tests, TypeScript and the production
+build passed; lint reported the same two unused helpers. Independent review
+and runtime acceptance remain outstanding.
+
 ## Boundaries And Operations
 
 - Stage 1 general chat is persistent and provider-neutral, but not

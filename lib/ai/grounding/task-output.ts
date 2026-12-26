@@ -1835,8 +1835,15 @@ export function renderStructuredFormulaAnswer(
   answerSegments: GroundedTeachAnswerSegment[];
 } {
   const selectedFacetIds = new Set(output.facetIds);
+  const expression = contract.formulaIdentity.canonicalExpression;
+  const formulaLine = isFormulaNotRequestedExpression(expression)
+    ? null
+    : `The formula is ${expression}.`;
+  // Preserve the validated facet IDs but don't repeat a word from the
+  // equation as its own definition or cite it as an additional claim.
   const variables = contract.allowedSymbols.filter((item) =>
-    selectedFacetIds.has(item.id)
+    selectedFacetIds.has(item.id) &&
+    (!formulaLine || item.symbol.trim().toLowerCase() !== item.meaning.trim().toLowerCase())
   );
   const units = contract.unitFacets.filter((item) => selectedFacetIds.has(item.id));
   const conditions = contract.conditionFacets.filter((item) =>
@@ -1849,11 +1856,6 @@ export function renderStructuredFormulaAnswer(
     (unit) => `- ${unit.quantity} is measured in ${unit.unit}.`
   );
   const conditionLines = conditions.map((condition) => `- ${condition.text}.`);
-  const formulaLine = isFormulaNotRequestedExpression(
-    contract.formulaIdentity.canonicalExpression
-  )
-    ? null
-    : `The formula is ${contract.formulaIdentity.canonicalExpression}.`;
   const text = [
     formulaLine,
     variableLines.length > 0 ? variableLines.join("\n") : null,
