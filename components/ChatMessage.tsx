@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Check, Copy, Flag } from "lucide-react";
+import { Check, Copy, Flag, Square, Volume2 } from "lucide-react";
 import Image from "@/components/Image";
 import ChatMarkdown from "@/components/ChatMarkdown";
 import { SbEqualizerLoadingPattern } from "@/components/SbSequentialFillPreview";
@@ -25,6 +25,8 @@ interface ChatMessageProps {
   citations?: ChatCitationData[];
   onRetry?: () => void;
   onReport?: () => void;
+  onSpeak?: () => void;
+  speechState?: "loading" | "playing" | "idle";
   onCitationClick?: (citation: ChatCitationData) => void;
   retrying?: boolean;
 }
@@ -39,6 +41,8 @@ export default function ChatMessage({
   citations = [],
   onRetry,
   onReport,
+  onSpeak,
+  speechState = "idle",
   onCitationClick,
   retrying = false,
 }: ChatMessageProps) {
@@ -135,6 +139,7 @@ export default function ChatMessage({
         </div>
         {!isUser && !isPending && !isFailed && text && (
           <div className="mt-2 flex items-center gap-2 text-xs text-gray-600">
+            {onSpeak && <button type="button" onClick={onSpeak} aria-label={speechState === "idle" ? "Read response aloud" : "Stop reading response"} title={speechState === "idle" ? "Read response aloud" : "Stop reading response"} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-primary-50 hover:text-primary-700">{speechState === "idle" ? <Volume2 size={18} aria-hidden="true" /> : <Square size={18} aria-hidden="true" />}</button>}
             <button
               type="button"
               onClick={() => void copyResponse()}
