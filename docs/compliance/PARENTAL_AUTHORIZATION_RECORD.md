@@ -29,8 +29,9 @@ For the current direct-to-learner product:
 - guardian approval enables ordinary study. AI access stays paused for
   learners under 18, including those with a previous AI permission record.
   WhatsApp tutoring is unavailable; and
-- withdrawal currently uses the verified privacy-email process while an online
-  guardian self-service route remains pending.
+- a verified privacy-email request starts withdrawal. Only an authorised
+  operator can record it. The later guardian decision link cannot initiate
+  withdrawal.
 
 ## Minimum live-record fields
 
@@ -90,6 +91,16 @@ privacy settings harder to reject than accept.
 
 ## Withdrawal and disputes
 
+**Release checkpoint (26 December 2026).** The staging branch contains
+[operator withdrawal](../../lib/guardian-withdrawal.ts) and
+[follow-up decisions](../../lib/guardian-withdrawal-follow-up.ts). The
+[account lifecycle tests](../../tests/e2e/account-lifecycle.spec.ts) exercise
+these paths with synthetic accounts. Before production release, verify the
+backup restore, required migrations and approved operator access. Record live
+checks of restriction, session termination, both notifications and both
+decision paths in the restricted register. The maximum wait for a decision
+and the retention period for event evidence still need approval.
+
 - Accept withdrawal only through a verified request to
   `privacy@studybuddyng.com`; do not add a self-service route unless the policy
   changes.
@@ -105,8 +116,9 @@ privacy settings harder to reject than accept.
 ### Decisions after withdrawal
 
 Match the verified guardian request to the original withdrawal in the
-restricted privacy register. Keep the account restricted until the decision is
-verified and recorded. Record the outcome and notify the learner and guardian.
+restricted privacy register. The operator sends a link for the requested
+decision. Sending or viewing it leaves the account restricted. The guardian
+must confirm the decision. Record the outcome and notify the learner and guardian.
 
 - **Reauthorisation.** Record a fresh guardian approval against the current
   notices before restoring ordinary study access. Keep the original withdrawal
