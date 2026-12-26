@@ -249,7 +249,16 @@ class InMemoryChatDb {
     }
 
     if (typeof input === "function") {
-      return input(this);
+      const snapshot = structuredClone({
+        chats: this.chats, messages: this.messages, requests: this.requests,
+        groundingAttempts: this.groundingAttempts, citations: this.citations,
+      });
+      try {
+        return await input(this);
+      } catch (error) {
+        Object.assign(this, snapshot);
+        throw error;
+      }
     }
 
     throw new Error("Unsupported transaction input");
@@ -374,8 +383,9 @@ class InMemoryChatDb {
     },
     count: async ({ where }: { where: Partial<MessageRow> }) =>
       this.messages.filter((item) => this.matches(item, where)).length,
-    findMany: async ({ where, orderBy, skip = 0, take }: {
+    findMany: async ({ where, orderBy, skip = 0, take, cursor }: {
       where: Partial<MessageRow>;
+      cursor?: { id: string };
       orderBy?: Array<Record<string, "asc" | "desc">>;
       skip?: number;
       take?: number;
@@ -383,8 +393,9 @@ class InMemoryChatDb {
       const rows = this.messages
         .filter((item) => this.matches(item, where))
         .sort(this.sorter(orderBy));
+      const offset = (cursor ? rows.findIndex(row => row.id === cursor.id) : 0) + skip;
       return rows
-        .slice(skip, take ? skip + take : undefined)
+        .slice(offset, take ? offset + take : undefined)
         .map((message) => this.withMessageRequest(message));
     },
     updateMany: async ({ where, data }: { where: Partial<MessageRow>; data: Partial<MessageRow> }) => {
@@ -792,6 +803,33 @@ describe("development capability chat", () => {
     expect(retry.assistantMessage.id).toBe(result.assistantMessage.id);
     expect(retry.assistantMessage.citations).toHaveLength(1);
     expect(db.messages).toHaveLength(2);
+  });
+
+  it("resolves a retried follow-up only against turns before the original question", async () => {
+    const { service, groundingService } = setup();
+    const generate = vi.spyOn(groundingService, "generate");
+    await service.sendMessage("user-a", "chat-1", input);
+    generate.mockRejectedValueOnce(new Error("interrupted"));
+    const failed = await service.sendMessage("user-a", "chat-1", {
+      message: "What is its unit?", clientRequestId: "follow-up",
+    });
+    await service.sendMessage("user-a", "chat-1", {
+      message: "What is pressure?", clientRequestId: "later",
+    });
+    await service.retryGeneration("user-a", "chat-1", failed.request.id);
+    const prior = generate.mock.calls[1][0].context.recentMessages;
+    expect(prior).toHaveLength(2);
+    expect(prior[0].content).toBe(input.message);
+    expect(generate.mock.calls[3][0].context.recentMessages).toEqual(prior);
+  });
+
+  it("finishes as failed even when the optional attempt record cannot be saved", async () => {
+    const { db, service } = setup();
+    vi.spyOn(db.aiGroundingAttempt, "create").mockRejectedValue(new Error("attempt unavailable"));
+    const result = await service.sendMessage("user-a", "chat-1", input);
+    expect(result.request.status).toBe("FAILED");
+    expect(result.assistantMessage.status).toBe("FAILED");
+    expect(db.citations).toHaveLength(0);
   });
 
   it("uses the server choice only for opted-in chat, never overriding the production or evaluator defaults", async () => {
