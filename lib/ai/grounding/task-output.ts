@@ -950,6 +950,10 @@ function authorisedFormulaCapabilitiesForContract(input: {
   const selectedCapabilityIds = new Set(
     input.units.flatMap((unit) => unit.capabilityIds)
   );
+  // A chunk may describe sibling equations. An explicit formula selection
+  // takes precedence over any broader source or wording match.
+  const selectedFormulas = allFormulas.filter(formula => selectedCapabilityIds.has(formula.id));
+  if (selectedFormulas.length) return uniqueBy(selectedFormulas, formula => formula.id);
   const selectedSourceScopes = new Set(
     input.units.map((unit) => evidenceScopeKey(unit.resourceChunkId, unit.sourceLabel))
   );
@@ -1005,7 +1009,6 @@ function authorisedFormulaCapabilitiesForContract(input: {
   return uniqueBy(
     allFormulas.filter(
       (formula) =>
-        selectedCapabilityIds.has(formula.id) ||
         supportingFormulaCapabilityIds.has(formula.id) ||
         scopedFormulas.some((scoped) => scoped.id === formula.id)
     ),
