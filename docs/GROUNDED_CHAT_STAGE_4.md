@@ -153,6 +153,32 @@ and fake chat. Two insertion orders changed selected order in only two of
 24 pairs. This is not evidence of general order independence or live model
 quality. Keep grounding disabled pending further review and acceptance.
 
+## Identity review
+
+On 26 December 2026, the follow-up evaluation candidate `5479bc7` passed
+1,807 offline tests in 140 files, TypeScript and the production build.
+Lint retained the two existing unused-helper warnings. The original review
+examples were checked with synthetic inputs. A separate AI reviewer verified
+the follow-up corrections, not the quality of real model answers.
+
+- An explicit formula identity limits which definitions can be selected.
+  Requested meanings need their own evidence. Calculations check displayed
+  values against executed steps before returning an answer.
+- Lesson searches restrict source types. Question searches preserve distinct
+  sources until paper and subpart checks. Multiple plausible papers require
+  clarification. These checks operate on the retrieved candidates; they
+  cannot establish uniqueness across the entire corpus.
+- Eligible conflicts can veto an answer even outside the generation budget.
+  Only budgeted evidence can support an answer. This is not proof that all
+  contradictory material will be retrieved or recognized.
+
+The previous isolated run used a different migration set. Do not apply its
+result to this candidate or weaken the schema check. Use a separately
+approved disposable environment matching the candidate and verify both
+search paths, authorization, conflict handling and cleanup. Keep the
+legacy default and grounded chat disabled. See the
+[continuation checkpoint](AI_CONTINUATION.md#latest-offline-candidate).
+
 ## Boundaries And Operations
 
 - Stage 1 general chat is persistent and provider-neutral, but not
