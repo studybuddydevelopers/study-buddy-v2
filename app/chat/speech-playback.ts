@@ -14,7 +14,7 @@ export async function playSpeechFromServer(
   endpoint: string,
   voice: SpeechVoice,
   signal: AbortSignal,
-  onPlaying: () => void,
+  onPlaying: (path: "prefetched" | "streamed", delayMs: number) => void,
   cache: (audio: Blob) => string,
   reuseOpening = false,
   opening?: Uint8Array,
@@ -36,7 +36,7 @@ export async function playSpeechFromServer(
     if (context && context.state !== "closed") void context.close().catch(() => {});
   }
 
-  function schedule(pcm: Uint8Array) {
+  function schedule(pcm: Uint8Array, prepared = false) {
     if (!context || signal.aborted || playAfterDownload) return;
     if (!started && context.state !== "running") {
       playAfterDownload = true;
@@ -63,7 +63,10 @@ export async function playSpeechFromServer(
     nextStart = start + buffer.duration;
     if (!started) {
       started = true;
-      onPlaying();
+      // Estimate first output, including the scheduled lead and available device timing.
+      const delay = Math.max(0, start - context.currentTime) +
+        (context.baseLatency || 0) + (context.outputLatency || 0);
+      onPlaying(prepared ? "prefetched" : "streamed", delay * 1000);
     }
   }
 
@@ -88,7 +91,7 @@ export async function playSpeechFromServer(
       }
       signal.throwIfAborted();
       if (context.state === "running") {
-        schedule(opening);
+        schedule(opening, true);
         if (started) playedOpening = opening;
       }
     }
