@@ -53,7 +53,10 @@ export function normalizeContentForDeduplication(content: string) {
   return content
     .toLowerCase()
     .replace(/\s+/g, " ")
-    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    // A word hyphen is punctuation; an equation's operators are evidence.
+    .replace(/(?<=\p{L})-(?=\p{L})/gu, content.includes("=") ? "-" : "")
+    .replace(/\.(?!\d)/gu, "")
+    .replace(/[^\p{L}\p{N}\s\p{Sm}*/^().%-]/gu, "")
     .trim();
 }
 
