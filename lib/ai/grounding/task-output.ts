@@ -3602,7 +3602,7 @@ function findReferenceResult(input: {
   for (const sourceText of input.sourceTexts) {
     for (const outputToken of outputTokens) {
       const pattern = new RegExp(
-        `\\b${outputToken}\\b\\s*=\\s*[^.;]*=\\s*([-+]?\\d+(?:\\.\\d+)?)(?:\\s*([A-Za-z/%²³]+))?`,
+        `\\b${outputToken}\\b\\s*=\\s*(?:[^.;]|(?<=\\d)\\.(?=\\d))*=\\s*([-+]?\\d+(?:\\.\\d+)?)(?:\\s*([A-Za-z/%²³]+))?`,
         "i"
       );
       const match = sourceText.match(pattern);
