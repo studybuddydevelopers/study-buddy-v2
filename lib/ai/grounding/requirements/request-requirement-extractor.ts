@@ -44,6 +44,7 @@ type RequirementDraft = {
   requiredSemanticComponents?: SemanticComponent[];
   requiredSymbols?: string[];
   requiredInputs?: string[];
+  calculationMethodKind?: import("../capabilities/types").CalculationMethodKind;
   requiredInputConcepts?: string[];
   requiredProbabilityRoles?: RequestRequirement["requiredProbabilityRoles"];
   semanticOwner?: RequestRequirement["semanticOwner"];
@@ -278,6 +279,7 @@ function buildRatioRequirement(question: string): RequirementDraft | undefined {
       requestedFact: compactStrings(["ratio share", ratioValue, extractRatioTotal(question)])
         .join(" "),
       requiredInputConcepts: ["ratio parts", "total amount"],
+      calculationMethodKind: "RATIO_ALLOCATION",
       constraints: compactStrings(["ratio share calculation", ratioValue, extractRatioTotal(question)]),
     };
   }
@@ -882,12 +884,26 @@ function buildCalculationRequirement(question: string): RequirementDraft | undef
   const numericInputs = extractNumericInputs(question);
   if (!target && numericInputs.length === 0) return undefined;
 
+  const calculationTarget = /\b(?:arithmetic\s+)?mean\s+of\b/i.test(question)
+    ? "mean"
+    : cleanCalculationTarget(target);
+
   return {
     kind: "CALCULATION",
-    targetConcepts: compactStrings([cleanCalculationTarget(target)]),
+    targetConcepts: compactStrings([calculationTarget]),
     requiredInputs: numericInputs,
     requiredInputConcepts: extractNamedCalculationInputs(question),
+    calculationMethodKind: percentageCalculationMethodKind(question),
   };
+}
+
+function percentageCalculationMethodKind(
+  question: string
+): import("../capabilities/types").CalculationMethodKind | undefined {
+  if (/\bdiscount\b/i.test(question)) return "PERCENTAGE_DISCOUNT";
+  if (/\bincrease\b/i.test(question)) return "PERCENTAGE_INCREASE";
+  if (/\bpercent(?:age)?\s+of\b|\bpercent\s+of\b/i.test(question)) return "PERCENTAGE_OF";
+  return undefined;
 }
 
 function buildBoundedProbabilityCalculationRequirement(
@@ -1840,7 +1856,8 @@ function assignRequirementId(
       ...semantic.requiredSemanticComponents,
     ]),
     requiredSymbols: optionalUnique(draft.requiredSymbols),
-    requiredInputs: optionalUnique(draft.requiredInputs),
+    requiredInputs: draft.requiredInputs?.length ? [...draft.requiredInputs] : undefined,
+    calculationMethodKind: draft.calculationMethodKind,
     requiredInputConcepts: optionalUnique(draft.requiredInputConcepts),
     requiredProbabilityRoles: draft.requiredProbabilityRoles,
     semanticOwner: draft.semanticOwner,
@@ -2440,22 +2457,46 @@ function extractRequestedSymbols(question: string): string[] {
 }
 
 function extractNumericInputs(question: string): string[] {
-  const inputs = new Set<string>();
+  if (/\b(?:arithmetic\s+)?mean\s+of\b/i.test(question)) {
+    const list = firstMatch(
+      question,
+      /\b(?:arithmetic\s+)?mean\s+of\s+(.+?)(?:\?|\.(?!\d)|$)/i
+    );
+    return [...(list ?? "").matchAll(/[-+]?\d+(?:\.\d+)?/g)].map((match) =>
+      normalizeQuestion(match[0] ?? "")
+    );
+  }
+
+  const inputs: Array<{ value: string; numericStart: number; numericEnd: number }> = [];
+  const addOccurrence = (match: RegExpMatchArray) => {
+    const value = normalizeQuestion(match[0] ?? "");
+    const numeric = /[-+]?\d+(?:\.\d+)?/.exec(match[0] ?? "");
+    if (!value || !numeric || match.index === undefined) return;
+    const numericStart = match.index + numeric.index;
+    const numericEnd = numericStart + numeric[0].length;
+    if (inputs.some((input) =>
+      input.numericStart === numericStart &&
+      input.numericEnd === numericEnd &&
+      input.value === value
+    )) return;
+    inputs.push({ value, numericStart, numericEnd });
+  };
+
   for (const match of question.matchAll(/\b[A-Za-z]\s*=\s*[-+]?\d+(?:\.\d+)?\s*[A-Za-z0-9/^²³%]*\b/g)) {
-    inputs.add(normalizeQuestion(match[0] ?? ""));
+    addOccurrence(match);
   }
   for (const match of question.matchAll(/\b[-+]?\d+(?:\.\d+)?\s*[A-Za-z]+(?:\/[A-Za-z]+)?\b/g)) {
     const input = normalizeQuestion(match[0] ?? "");
-    if (!/\b(?:give|gives|is|are|so|then|from|with|using)\b$/i.test(input)) {
-      inputs.add(input);
+    if (!/\b(?:and|give|gives|is|are|so|then|from|with|using)\b$/i.test(input)) {
+      addOccurrence(match);
     }
   }
   if (/\b(percent|percentage|discount|increase|decrease|sale price|new value)\b/i.test(question)) {
     for (const match of question.matchAll(/\b[-+]?\d+(?:\.\d+)?\b/g)) {
-      inputs.add(normalizeQuestion(match[0] ?? ""));
+      addOccurrence(match);
     }
   }
-  return [...inputs];
+  return inputs.sort((left, right) => left.numericStart - right.numericStart).map((input) => input.value);
 }
 
 function extractNamedCalculationInputs(question: string): string[] {
@@ -2754,7 +2795,7 @@ function optionalSemanticComponents(
   values: SemanticComponent[]
 ): SemanticComponent[] | undefined {
   const unique = new Map<string, SemanticComponent>();
-  for (const value of values) {
+  for (const [index, value] of values.entries()) {
     const key = [
       value.kind,
       value.concept?.baseConcept ?? "",
@@ -2763,6 +2804,7 @@ function optionalSemanticComponents(
       value.relation ?? "",
       value.object ?? "",
       value.text ?? "",
+      value.kind === "QUANTITY" ? String(index) : "",
     ].join(":");
     unique.set(key, value);
   }
