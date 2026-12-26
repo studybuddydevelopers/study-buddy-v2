@@ -120,6 +120,7 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-053 | Multiple requested paper identities could fall back to a lesson, and unnumbered uploaded exam solutions could support one. | Clarify conflicting references without retrieval and keep exam-labelled evidence out of ordinary lesson support. | Offline regression tests; no activation. |
 | AI-054 | Formatting could split decimal working or hide an inconsistent price. A mention of a rate could look like a method. | Preserve decimal spans, normalize currency prefixes for arithmetic checks and require a percentage method with an identified base or worked example. | Offline regression tests; no activation. |
 | AI-055 | Roman and Arabic paper labels could be confused, and monetary amounts could be treated as exam years. | Normalize numbered papers and distinguish contextual year references from numeric answers and labelled money. | Offline regression tests; no activation. |
+| AI-056 | The capability evaluator did not exercise chat persistence. A refusal could still send text for naming, and replay could lose citation data. | Connect development chat through the server selector, use local titles there, store mapped citations and reload them on replay. Unexpected errors finish as retryable failures. | Offline regression tests; no activation. |
 
 ### Identity review, 26 December 2026
 
