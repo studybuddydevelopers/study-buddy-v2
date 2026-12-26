@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AiChatMessageStatus,
   AiChatRole,
@@ -730,6 +730,86 @@ class FakeSearchRepository implements ResourceSearchRepository {
     return null;
   }
 }
+
+describe("development capability chat", () => {
+  const input = { message: "State the formula for speed.", clientRequestId: "speed-1" };
+  function setup(withSubject = true) {
+    const db = new InMemoryChatDb();
+    const subjectId = db.subjects[0].id;
+    db.seedChat({ id: "chat-1", userId: "user-a", subjectId: withSubject ? subjectId : null });
+    const provider = new StructuredSequenceProvider([], [{
+      value: { formulaId: "FORMULA_1", facetIds: ["SYMBOL_1", "SYMBOL_2", "SYMBOL_3"], suggestedQuestions: [] },
+      provider: "fake", model: "fake-structured",
+    }]);
+    const searchRepository = new FakeSearchRepository([
+      retrievedChunk({ subjectId, title: "Speed", content: "Speed = distance / time." }),
+    ]);
+    const groundingService = new GroundedGenerationService({ pipeline: "capability", searchRepository });
+    const service = new ChatService(db as never, provider, { groundedChatEnabled: true, groundingService });
+    return { service, db, provider, searchRepository, groundingService };
+  }
+
+  it("persists only the evidence mapping and replays the same citation on retry, duplicate and reload", async () => {
+    const { service, db, provider } = setup();
+    const first = await service.sendMessage("user-a", "chat-1", input);
+    expect(first.chat.title).toBe("Mathematics");
+    expect(first.assistantMessage.content).toContain("[SOURCE_1]");
+    expect(first.assistantMessage.citations).toMatchObject([{ sourceLabel: "SOURCE_1", resourceChunkId: "chunk-1" }]);
+    const duplicate = await service.sendMessage("user-a", "chat-1", input);
+    const retry = await service.retryGeneration("user-a", "chat-1", first.request.id);
+    const history = await service.listMessages("user-a", "chat-1");
+    for (const answer of [duplicate.assistantMessage, retry.assistantMessage, history.messages[1]]) {
+      expect(answer.citations).toEqual(first.assistantMessage.citations);
+      expect(answer.grounding).toEqual(first.assistantMessage.grounding);
+    }
+    expect(db.groundingAttempts).toMatchObject([{ groundingVersion: "stage4.1-capability-grounding-v1" }]);
+    expect(JSON.stringify(db.groundingAttempts)).not.toContain("Speed = distance / time.");
+    expect(JSON.stringify(first)).not.toContain("generationOutput");
+    expect(db.citations).toHaveLength(1);
+    expect(provider.structuredInvocations).toBe(1);
+    expect(provider.titleInputs).toHaveLength(0);
+  });
+
+  it("does not search or send a title request for a chat without a subject", async () => {
+    const { service, provider, searchRepository } = setup(false);
+    const result = await service.sendMessage("user-a", "chat-1", input);
+    expect(result.chat.title).toBe("Study session");
+    expect(result.assistantMessage.grounding?.insufficientContext).toBe(true);
+    expect(result.assistantMessage.citations).toEqual([]);
+    expect(searchRepository.calls).toBe(0);
+    expect(provider.titleInputs).toHaveLength(0);
+    expect(provider.structuredInvocations + provider.invocations).toBe(0);
+  });
+
+  it("records a safe, retryable failure on an unexpected grounding error", async () => {
+    const { service, db, groundingService } = setup();
+    vi.spyOn(groundingService, "generate").mockRejectedValueOnce(new Error("not for the learner"));
+    const result = await service.sendMessage("user-a", "chat-1", input);
+    expect(result.request.status).toBe("FAILED");
+    expect(result.assistantMessage.status).toBe("FAILED");
+    expect(JSON.stringify(result)).not.toContain("not for the learner");
+    const retry = await service.retryGeneration("user-a", "chat-1", result.request.id);
+    expect(retry.assistantMessage.id).toBe(result.assistantMessage.id);
+    expect(retry.assistantMessage.citations).toHaveLength(1);
+    expect(db.messages).toHaveLength(2);
+  });
+
+  it("uses the server choice only for opted-in chat, never overriding the production or evaluator defaults", async () => {
+    try {
+      vi.stubEnv("AI_GROUNDING_PIPELINE", "capability");
+      expect(new GroundedGenerationService().usesCapability).toBe(false);
+      const { db, provider, groundingService } = setup(false);
+      const service = new ChatService(db as never, provider, { groundedChatEnabled: true });
+      const result = await service.sendMessage("user-a", "chat-1", input);
+      expect(result.assistantMessage.grounding?.insufficientContext).toBe(true);
+      expect(provider.titleInputs).toHaveLength(0);
+      vi.stubEnv("NODE_ENV", "production");
+      expect(groundingService.usesCapability).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
 
 describe("AI default chat titles", () => {
   it("names the first turn, returns the saved title, and does not rename on duplicate or later messages", async () => {
