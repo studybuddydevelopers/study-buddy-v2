@@ -463,8 +463,9 @@ export function buildCalculationContract(
     strictRequestProjection: legacyFamily.quantities.length > 0,
   });
   const quantities = projectedQuantities.active;
-  const authorisedMethods = [
-    ...legacyFamily.methods,
+  // With a complete request-bound plan, worked numbers are reference
+  // material only. Their derived outputs cannot become the new target.
+  const authorisedMethods = legacyFamily.methods.length ? legacyFamily.methods : [
     ...deriveMeanCalculationMethods({
       requestRequirements: options.requestRequirements,
       evidenceCapabilities: options.evidenceCapabilities ?? [],
@@ -949,6 +950,10 @@ function authorisedFormulaCapabilitiesForContract(input: {
   const selectedCapabilityIds = new Set(
     input.units.flatMap((unit) => unit.capabilityIds)
   );
+  // A chunk may describe sibling equations. An explicit formula selection
+  // takes precedence over any broader source or wording match.
+  const selectedFormulas = allFormulas.filter(formula => selectedCapabilityIds.has(formula.id));
+  if (selectedFormulas.length) return uniqueBy(selectedFormulas, formula => formula.id);
   const selectedSourceScopes = new Set(
     input.units.map((unit) => evidenceScopeKey(unit.resourceChunkId, unit.sourceLabel))
   );
@@ -1004,7 +1009,6 @@ function authorisedFormulaCapabilitiesForContract(input: {
   return uniqueBy(
     allFormulas.filter(
       (formula) =>
-        selectedCapabilityIds.has(formula.id) ||
         supportingFormulaCapabilityIds.has(formula.id) ||
         scopedFormulas.some((scoped) => scoped.id === formula.id)
     ),
@@ -3598,7 +3602,7 @@ function findReferenceResult(input: {
   for (const sourceText of input.sourceTexts) {
     for (const outputToken of outputTokens) {
       const pattern = new RegExp(
-        `\\b${outputToken}\\b\\s*=\\s*[^.;]*=\\s*([-+]?\\d+(?:\\.\\d+)?)(?:\\s*([A-Za-z/%²³]+))?`,
+        `\\b${outputToken}\\b\\s*=\\s*(?:[^.;]|(?<=\\d)\\.(?=\\d))*=\\s*([-+]?\\d+(?:\\.\\d+)?)(?:\\s*([A-Za-z/%²³]+))?`,
         "i"
       );
       const match = sourceText.match(pattern);
@@ -3651,6 +3655,11 @@ function deriveRequiredFormulaVariables(
     requiredUnits,
     options.formulas
   );
+  const expressionDisplay = new Map(
+    options.formulas?.flatMap(formula => formula.symbols.map(symbol =>
+      [normalizeFormulaSymbolKey(symbol.display), symbol.display] as const
+    ))
+  );
   const explicitSymbols = units.flatMap((unit) =>
     !unit.allowedUses.includes("SYMBOL")
       ? []
@@ -3667,7 +3676,7 @@ function deriveRequiredFormulaVariables(
         symbol:
           options.requestedSymbolDisplayByKey?.get(
             normalizeFormulaSymbolKey(component.symbol!)
-          ) ?? component.symbol!,
+          ) ?? expressionDisplay.get(normalizeFormulaSymbolKey(component.symbol!)) ?? component.symbol!,
         meaning:
           termMeanings.get(normalizeFormulaSymbolKey(component.symbol!)) ??
           (cleanMeaningPhrase(component.text ?? "") ||

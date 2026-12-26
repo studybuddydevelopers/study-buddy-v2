@@ -59,6 +59,12 @@ Vector search additionally requires:
 Hybrid search combines keyword and vector candidates, but keyword-only
 candidates remain eligible when embeddings are incomplete.
 
+Grounded chat checks the provider, model, dimensions and embedding version
+against the active configuration before sending a query for embedding. The
+vector lookup is pinned to that configuration. If it has been retired, the
+request fails safely instead of using a different index. When **no** index
+was active at query start, keyword-only retrieval remains available.
+
 ## Embedding Configuration Lifecycle
 
 Configuration statuses:

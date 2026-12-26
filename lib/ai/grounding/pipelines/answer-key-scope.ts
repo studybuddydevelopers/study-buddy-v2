@@ -5,7 +5,7 @@ import {
 } from "../capabilities/evidence-capability-extractor";
 import type { ConflictCapability, EvidenceCapability } from "../capabilities/types";
 import type { RequestRequirements } from "../requirements/types";
-import { questionReferences } from "../requirements/request-requirement-extractor";
+import { paperNumbers, questionReferences, referencedExamYears } from "../requirements/request-requirement-extractor";
 import type { ReviewedAnswerKeyFormula } from "./types";
 
 export function partitionQuestionEvidence(
@@ -15,6 +15,8 @@ export function partitionQuestionEvidence(
   const requested = request.questionReference;
   const eligible: RetrievedChunk[] = [];
   const excluded: RetrievedChunk[] = [];
+  if (requested?.ambiguous) return { eligible, excluded, ambiguous: true };
+  const matchingPapers = new Set<string>();
   for (const chunk of candidates) {
     if (chunk.subjectId !== request.subjectId || (request.topicId && chunk.topicId !== request.topicId)) {
       continue;
@@ -24,21 +26,32 @@ export function partitionQuestionEvidence(
     if (chunk.questionNumber) {
       numbers.add(chunk.questionNumber.trim().toLowerCase().replace(/\s*\(([a-z])\)$/, "$1"));
     }
-    const isKey = chunk.chunkType === "MARK_SCHEME" ||
-      (chunk.chunkType === "PAST_QUESTION" && numbers.size > 0) ||
+    const papers = paperNumbers(document);
+    const examSource = /\bpast\s+(?:exams?|papers?|questions?)\b/i.test(document) ||
+      (chunk.chunkType === "WORKED_SOLUTION" && papers.size > 0);
+    const isKey = examSource || chunk.chunkType === "MARK_SCHEME" ||
+      chunk.chunkType === "PAST_QUESTION" || chunk.sourceKind === "LEGACY_PAST_QUESTION" ||
       (chunk.chunkType === "WORKED_SOLUTION" && numbers.size > 0) ||
       /\b(?:answer[\s-]*key|mark(?:ing)?[\s-]*scheme)\b|\banswer\s*:/i.test(document) ||
       (numbers.size > 0 && /\b(?:answer is|worked solution)\b/i.test(document));
-    const years = new Set(document.match(/\b(?:19|20)\d{2}\b/g));
+    const years = new Set([
+      ...([chunk.resourceTitle, chunk.title].join(" ").match(/\b(?:19|20)\d{2}\b/g) ?? []),
+      ...referencedExamYears(chunk.content),
+    ]);
     const matches = requested && numbers.size === 1 && numbers.has(requested.number) &&
-      years.size <= 1 && (!requested.year || years.has(requested.year));
+      years.size <= 1 && (!requested.year || years.has(requested.year)) &&
+      papers.size <= 1 && (!requested.paper || papers.has(requested.paper));
     if (isKey && !matches) {
       excluded.push(chunk);
     } else {
+      if (isKey) matchingPapers.add(JSON.stringify([[...years][0], [...papers][0]]));
       eligible.push(chunk);
     }
   }
-  return { eligible, excluded };
+  // Keep competing keys for the same paper for conflict checks. Never
+  // resolve distinct papers by rank, even if their printed answers agree.
+  const ambiguous = matchingPapers.size > 1;
+  return { eligible: ambiguous ? [] : eligible, excluded, ambiguous };
 }
 
 // A separate review of one expression may veto a conflicting lesson, never

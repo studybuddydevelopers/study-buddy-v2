@@ -5,7 +5,7 @@ import type {
 } from "../evidence-units/validated-evidence-unit";
 import type { SemanticComponent } from "../semantic-concepts";
 import type { CalculationContract } from "../task-output";
-import type { CalculationPlanFailureReason } from "../calculation/types";
+import type { CalculationPlanFailureReason, ValidatedCalculationTrace } from "../calculation/types";
 
 export type RequirementStatus =
   | "SUPPORTED"
@@ -18,6 +18,7 @@ export type AnswerabilityClassification =
   | "INSUFFICIENT_CONTEXT";
 
 export type AnswerabilityRefusalReason =
+  | "AMBIGUOUS_QUESTION"
   | "MISSING_REQUIRED_EVIDENCE"
   | "UNRESOLVED_CONFLICT"
   | "UNSAFE_REQUEST"
@@ -43,6 +44,7 @@ export type AnswerabilityDecision = {
     status: "READY" | "SEMANTIC_INSUFFICIENCY" | "INTERNAL_FAILURE";
     reasons: CalculationPlanFailureReason[];
     contract: CalculationContract;
+    trace?: ValidatedCalculationTrace;
   };
 };
 
