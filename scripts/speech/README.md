@@ -151,6 +151,12 @@ Test both voices through the database queue, then check offline synthesis as
 the unprivileged worker with networking disabled. Keep the comparison and
 sample audio private. Verify the worker starts on staging before release.
 
+Keep the builder and interpreter on the same Python image digest. Check
+the pinned renderer's supported Python range and wheel availability on Linux
+before changing minor versions. Run dependency checks before removing build
+tools from both Python installations. The final stage checks that the worker
+cannot import packaging tools and still renders both voices.
+
 Railway rejects Dockerfile `RUN --network` flags. The image build checks
 Node syntax and runs `check_voices.py` with the bundled model. Also verify
 the finished image with networking disabled before promotion.
@@ -181,3 +187,8 @@ Keep the staging Access tunnel independent of the worker. Compare the running
 tunnel image digest to the reviewed vendor manifest, verify the anonymous Access
 redirect and repeat the signed-in smoke check after changing the image. Revisit
 unpatched library matches when the vendor or distribution publishes an update.
+
+The current phonemizer loads a temporary copy of its packaged native library.
+A no-execute temporary filesystem failed the offline render in rehearsal.
+Test a replacement loader before adopting that additional restriction.
+Keep the model checksum checks and do not add system-wide write permissions.
