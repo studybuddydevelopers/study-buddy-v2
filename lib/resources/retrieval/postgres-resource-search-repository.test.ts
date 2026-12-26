@@ -71,6 +71,14 @@ describe("PostgresResourceSearchRepository", () => {
     })).rejects.toMatchObject({ code: "NO_ACTIVE_EMBEDDING_CONFIGURATION" });
   });
 
+  it("distinguishes retirement during lookup from an active configuration with zero matches", async () => {
+    const retired = new PostgresResourceSearchRepository(fakePrisma({ activeConfig: config(), queryRows: [] }));
+    const empty = new PostgresResourceSearchRepository(fakePrisma({ activeConfig: config(), queryRows: [{ id: null }] }));
+    const query = { queryEmbedding: [1, 2, 3, 4], configurationId: config().id };
+    await expect(retired.vectorSearch(query)).rejects.toMatchObject({ code: "NO_ACTIVE_EMBEDDING_CONFIGURATION" });
+    await expect(empty.vectorSearch(query)).resolves.toEqual([]);
+  });
+
   it("rejects vector dimension mismatches", async () => {
     const repository = new PostgresResourceSearchRepository(
       fakePrisma({ activeConfig: config() })
@@ -132,7 +140,7 @@ describe("PostgresResourceSearchRepository", () => {
 });
 
 function fakePrisma(options: {
-  queryRows?: ReturnType<typeof row>[];
+  queryRows?: Array<ReturnType<typeof row> | { id: null }>;
   activeConfig?: ReturnType<typeof config> | null;
 } = {}) {
   const state = { queryCalls: 0 };
