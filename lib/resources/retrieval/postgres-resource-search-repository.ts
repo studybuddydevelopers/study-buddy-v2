@@ -213,12 +213,14 @@ export class PostgresResourceSearchRepository
       input.queryEmbedding
         ? this.vectorSearch({
             queryEmbedding: input.queryEmbedding,
+            configurationId: input.configurationId,
             filters: input.filters,
             limit: vectorLimit,
           }).catch((error) => {
             if (
               error instanceof RetrievalError &&
-              error.code === "NO_ACTIVE_EMBEDDING_CONFIGURATION"
+              error.code === "NO_ACTIVE_EMBEDDING_CONFIGURATION" &&
+              !input.configurationId
             ) {
               return [];
             }
