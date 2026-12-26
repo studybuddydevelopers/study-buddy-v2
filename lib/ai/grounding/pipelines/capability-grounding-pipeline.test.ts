@@ -1581,6 +1581,34 @@ describe("Stage 4.1 capability grounding pipeline", () => {
     expect(content).toContain("force is measured in newtons");
   });
 
+  it.each([
+    ["State the formula for speed.", "Speed = distance / time.", "distance / time"],
+    ["Give the density formula.", "Density = mass / volume.", "mass / volume"],
+    ["State the formula for power.", "Power: P = voltage x current.", "voltage x current"],
+  ])("renders word equations without circular definitions: %s", async (message, text, expression) => {
+    const { outcome, provider } = await runPipeline({
+      message, chunks: [retrievedChunk(text)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain(expression);
+    expect(outcome.content).not.toMatch(/\b(\w+) means \1\./i);
+    expect(outcome.citations.map((cite) => cite.resourceChunkId)).toEqual(["chunk-1"]);
+    const contract = extractJsonBlock(provider.structuredInputs[0], "formula_contract");
+    expect(contract.requiredFacetIds?.length).toBeGreaterThan(0);
+  });
+
+  it("keeps an explicitly requested meaning alongside plain language terms", async () => {
+    const { outcome } = await runPipeline({
+      message: "Give the pressure formula and define P.",
+      chunks: [retrievedChunk("Pressure: P = force / area, where P means pressure.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("P means pressure.");
+    expect(outcome.content).not.toMatch(/\b(\w+) means \1\./i);
+  });
+
   it("deduplicates exact adjacent accepted prose segments without dropping citations", async () => {
     const provider = new RecordingStructuredProvider("unused", {
       answerSegments: [
