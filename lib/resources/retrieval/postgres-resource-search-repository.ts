@@ -147,38 +147,54 @@ export class PostgresResourceSearchRepository
     }
 
     const vectorLiteral = toVectorLiteral(input.queryEmbedding);
-    const rows = await this.prisma.$queryRaw<ChunkRow[]>`
-      SELECT
-        c."id",
-        c."resourceId",
-        r."title" AS "resourceTitle",
-        r."sourceKind",
-        c."chunkIndex",
-        c."chunkType",
-        c."title",
-        c."content",
-        c."contentHash",
-        c."subjectId",
-        c."topicId",
-        c."questionNumber",
-        NULL::float AS "keywordScore",
-        (e."embedding" OPERATOR(extensions.<=>) ${vectorLiteral}::extensions.vector)::float AS "vectorDistance"
-      FROM "ResourceChunkEmbedding" e
-      JOIN "ResourceChunk" c ON c."id" = e."resourceChunkId"
-      JOIN "Resource" r ON r."id" = c."resourceId"
-      WHERE ${eligibleChunkSql(input.filters)}
-        AND e."configurationId" = ${configuration.id}
-        AND e."status" = ${ResourceChunkEmbeddingStatus.COMPLETED}::"ResourceChunkEmbeddingStatus"
-        AND e."contentHash" = c."contentHash"
-      ORDER BY
-        e."embedding" OPERATOR(extensions.<=>) ${vectorLiteral}::extensions.vector ASC,
-        r."id" ASC,
-        c."chunkIndex" ASC,
-        c."id" ASC
-      LIMIT ${limit}
+    // Use one snapshot for eligibility and hits. A live configuration with
+    // no matches yields a single null row; a retired one yields no rows.
+    const rows = await this.prisma.$queryRaw<Array<ChunkRow | { id: null }>>`
+      SELECT hits.*
+      FROM "ResourceEmbeddingConfiguration" cfg
+      LEFT JOIN LATERAL (
+        SELECT
+          c."id",
+          c."resourceId",
+          r."title" AS "resourceTitle",
+          r."sourceKind",
+          c."chunkIndex",
+          c."chunkType",
+          c."title",
+          c."content",
+          c."contentHash",
+          c."subjectId",
+          c."topicId",
+          c."questionNumber",
+          NULL::float AS "keywordScore",
+          (e."embedding" OPERATOR(extensions.<=>) ${vectorLiteral}::extensions.vector)::float AS "vectorDistance"
+        FROM "ResourceChunkEmbedding" e
+        JOIN "ResourceChunk" c ON c."id" = e."resourceChunkId"
+        JOIN "Resource" r ON r."id" = c."resourceId"
+        WHERE ${eligibleChunkSql(input.filters)}
+          AND e."configurationId" = cfg."id"
+          AND e."status" = ${ResourceChunkEmbeddingStatus.COMPLETED}::"ResourceChunkEmbeddingStatus"
+          AND e."contentHash" = c."contentHash"
+        ORDER BY
+          e."embedding" OPERATOR(extensions.<=>) ${vectorLiteral}::extensions.vector ASC,
+          r."id" ASC,
+          c."chunkIndex" ASC,
+          c."id" ASC
+        LIMIT ${limit}
+      ) hits ON true
+      WHERE cfg."id" = ${configuration.id}
+        AND cfg."status" = 'ACTIVE'
+        AND cfg."provider" = ${configuration.provider}
+        AND cfg."model" = ${configuration.model}
+        AND cfg."dimensions" = ${configuration.dimensions}
+        AND cfg."embeddingVersion" = ${configuration.embeddingVersion}
+      ORDER BY hits."vectorDistance", hits."resourceId", hits."chunkIndex", hits."id"
     `;
-
-    return rows.map((row, index) =>
+    if (!rows.length) {
+      throw new RetrievalError("NO_ACTIVE_EMBEDDING_CONFIGURATION", "The embedding configuration changed.");
+    }
+    const matches = rows.filter((row): row is ChunkRow => row.id !== null);
+    return matches.map((row, index) =>
       toRetrievedChunk(row, {
         keywordRank: null,
         vectorRank: index + 1,
