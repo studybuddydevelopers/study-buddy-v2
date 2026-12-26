@@ -2482,6 +2482,8 @@ function extractRequestedSymbols(question: string): string[] {
 }
 
 function extractNumericInputs(question: string): string[] {
+  // Paper identifiers describe the task, not the operands.
+  question = question.replace(/\b(?:question|q)\s*#?\s*\d+[a-z]?\b/gi, " ");
   if (/\b(?:arithmetic\s+)?mean\s+of\b/i.test(question)) {
     const list = firstMatch(
       question,
@@ -2510,16 +2512,15 @@ function extractNumericInputs(question: string): string[] {
   for (const match of question.matchAll(/\b[A-Za-z]\s*=\s*[-+]?\d+(?:\.\d+)?\s*[A-Za-z0-9/^²³%]*\b/g)) {
     addOccurrence(match);
   }
-  for (const match of question.matchAll(/\b[-+]?\d+(?:\.\d+)?\s*[A-Za-z]+(?:\/[A-Za-z]+)?\b/g)) {
+  for (const match of question.matchAll(/\b[-+]?\d+(?:\.\d+)?\s*[A-Za-z]+(?:\/[A-Za-z]+)?(?:[23]\b|[²³]|(?!\w))/g)) {
     const input = normalizeQuestion(match[0] ?? "");
     if (!/\b(?:and|give|gives|is|are|so|then|from|with|using)\b$/i.test(input)) {
       addOccurrence(match);
     }
   }
-  if (/\b(percent|percentage|discount|increase|decrease|sale price|new value)\b/i.test(question)) {
-    for (const match of question.matchAll(/\b[-+]?\d+(?:\.\d+)?\b/g)) {
-      addOccurrence(match);
-    }
+  if (percentageCalculationMethodKind(question)) {
+    return Array.from(question.matchAll(/[-+]?\d+(?:\.\d+)?(?:\s*(?:percent\b|%))?/gi),
+      match => normalizeQuestion(match[0]));
   }
   return inputs.sort((left, right) => left.numericStart - right.numericStart).map((input) => input.value);
 }
