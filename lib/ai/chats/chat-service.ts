@@ -551,7 +551,7 @@ export class ChatService {
       throw new ChatServiceError("CHAT_NOT_FOUND", 404, "Citation not found.");
     }
 
-    await this.findOwnedActiveChat(this.db, userId, chatId);
+    const chat = await this.findOwnedActiveChat(this.db, userId, chatId);
 
     const citation = await this.db.aiMessageCitation.findFirst({
       where: {
@@ -578,6 +578,8 @@ export class ChatService {
           select: {
             id: true,
             resourceId: true,
+            subjectId: true,
+            topicId: true,
             version: true,
             chunkType: true,
             title: true,
@@ -594,15 +596,17 @@ export class ChatService {
     if (
       !citation ||
       citation.groundingAttempt.assistantMessageId !== citation.messageId ||
-      citation.resourceChunk.resourceId !== citation.resourceId
+      citation.resourceChunk.resourceId !== citation.resourceId ||
+      citation.message.currentGroundingAttemptId !== citation.groundingAttemptId ||
+      citation.contentHash !== citation.resourceChunk.contentHash ||
+      (chat.subjectId && citation.resourceChunk.subjectId !== chat.subjectId) ||
+      (chat.topicId && citation.resourceChunk.topicId !== chat.topicId) ||
+      citation.resource.processingStatus !== ResourceProcessingStatus.PROCESSED ||
+      citation.resource.approvalStatus !== ResourceApprovalStatus.APPROVED ||
+      citation.resource.activeChunkVersion !== citation.resourceChunk.version
     ) {
       throw new ChatServiceError("CHAT_NOT_FOUND", 404, "Citation not found.");
     }
-
-    const isActiveResourceVersion =
-      citation.resource.processingStatus === ResourceProcessingStatus.PROCESSED &&
-      citation.resource.approvalStatus === ResourceApprovalStatus.APPROVED &&
-      citation.resource.activeChunkVersion === citation.resourceChunk.version;
 
     return {
       citation: {
@@ -611,10 +615,9 @@ export class ChatService {
         messageId: citation.messageId,
         groundingAttemptId: citation.groundingAttemptId,
         contentHash: citation.contentHash,
-        contentHashMatches: citation.contentHash === citation.resourceChunk.contentHash,
-        isCurrentForMessage:
-          citation.message.currentGroundingAttemptId === citation.groundingAttemptId,
-        isActiveResourceVersion,
+        contentHashMatches: true,
+        isCurrentForMessage: true,
+        isActiveResourceVersion: true,
       },
       resource: {
         id: citation.resource.id,
