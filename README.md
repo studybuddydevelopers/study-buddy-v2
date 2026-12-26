@@ -121,23 +121,21 @@ changes database structure. None of these words means a feature is live.
 
 ## Where to pick up
 
-GitHub branch states were checked on **13 December 2026**. `main` was
-`e918168` and `staging` was `b2702f9` after merging the voice feature.
+The **26 December 2026** comparison used `main` at `d6f6560` and `staging`
+at `e11807a` before the documentation merges. Check
+the [release checkpoints](./docs/MAINTAINER_REFERENCE.md#release-checkpoints)
+before selecting changes for a release.
 This is a dated handoff, not a live task board or a fresh deployment check.
 The manual acceptance items below remain open in this documentation; consult
 the restricted tracker before repeating checks that another maintainer may
 have completed. Record live results and approvals there; keep credentials in
 the secret manager.
 
-1. **Resume with the physical-phone check when a device is available.** The
-   mobile sign-in and sign-out fixes landed on `staging` in PR #88. Get the
-   staging URL from the team deployment record and sign in through Cloudflare
-   Access with an approved account. Once the phone check
-   passes, prepare a separate release branch from `origin/main` containing
-   the mobile fixes only. Run CI and verify that scoped candidate in a protected
-   test environment before merging its PR to `main`. Do not promote all of
-   `staging` just to release this fix: it also contains the separately gated
-   guardian work below. [Phone steps](#deferred-staging-checks)
+1. **Check the physical-phone evidence.** The mobile sign-in and sign-out
+   changes from PR #88 are already in both branches. No repeat release PR
+   is needed. If the private record lacks a device check for the candidate,
+   follow the [phone steps](#deferred-staging-checks) on protected staging
+   with an approved account. Record the actual revision and device tested.
 2. **Finish the beta checks.** Verify real account emails, monitoring alerts,
    keyboard navigation and the slow-connection experience on the release
    candidate. Complete the isolated backup restore before inviting beta
@@ -151,8 +149,9 @@ the secret manager.
    request. Verify the restore, migrations and operator access before release.
    [Guardian authorisation workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md) ·
    [Database release procedure](./docs/DEPLOYMENT.md#database-changes)
-4. **Continue testing and content work.** Use the testing roadmap to
-   choose the next coverage gap, or work on obtaining and verifying rights for
+4. **Continue testing and content work.** Check the [testing baseline](./docs/testing/README.md#branch-rule)
+   before starting a test branch. Use the [roadmap](./docs/testing/TESTING_ROADMAP.md#current-evidence-by-test-type)
+   to choose the next coverage gap, or work on obtaining and verifying rights for
    contractor material and genuine past papers. When the deferred privacy work
    resumes, use the private tracker for the request workflow and secure export
    delivery. Keep AI and WhatsApp unavailable to under-18s until the assessment
@@ -310,11 +309,11 @@ no push, email delivery, or new external notification provider.
 
 Deployment requirements:
 
-- Apply `20261027090000_add_review_notifications` with the normal staging migration workflow **before** deploying this code; regenerate the Prisma client (included in `npm run build`). This change does not apply the migration automatically.
+- Verify that `20261027090000_add_review_notifications` is applied in the target environment. For a pending migration follow the [database runbook](docs/DEPLOYMENT.md#database-changes) before deploying dependent code. The build regenerates Prisma Client but does not deploy migrations.
 - Confirm the server's database role can select/insert/update/delete `Notification`. Browser-facing `anon` and `authenticated` roles deliberately have no access; RLS is enabled.
 - Notifications begin with decisions made after deployment. Existing decisions remain in Marking reviews and are not retrospectively backfilled.
 - Records contain a review link and read state, not another copy of the learner's answer. They cascade-delete with their account or review.
-- Check an upheld and an adjusted decision on staging with separate support/learner sessions, then verify the unread badge, exact-question link and read controls. Automated route/lifecycle tests use a mocked database; they do not prove a live migration or browser workflow.
+- Check an upheld and an adjusted decision on staging with separate support/learner sessions, then verify the unread badge, exact-question link and read controls. The [browser journey](docs/testing/REAL_NEXT_E2E_HARNESS.md#student-journeys) exercises the learner inbox with a disposable database and a seeded decision. The live support action and delivery still need verification.
 
 ## Product Strategy Reminders
 
@@ -344,7 +343,7 @@ The public-safe compliance and engineering work categories are in
 Exact weaknesses, priorities, owners, dates, and remediation evidence belong in
 the restricted company tracker, not this public repository.
 
-The current beta estimate, recommended free invite-only scope, launch checks, and
+The recommended free invite-only beta scope, launch checks and
 exit criteria are in
 [`BETA_READINESS.md`](./docs/BETA_READINESS.md).
 
@@ -372,7 +371,7 @@ automated suite uses simulated email, so the live delivery checks remain open.
   authentication rate limiting reach the designated company inbox.
 - [ ] On a physical phone, open **Log In** from the staging homepage, submit
   with the phone keyboard, then sign out from **Profile**. Confirm the
-  dashboard requires sign-in before promoting the mobile fixes.
+  dashboard requires sign-in again. Browser emulation alone is not this check.
 - [ ] On the beta release candidate, use a desktop keyboard to navigate through
   sign-in and a study session. Repeat on a slow connection and confirm that
   loading, failure and retry states let the learner continue.
@@ -493,8 +492,8 @@ current defensive posture.
 - Dependabot, secret scanning, and an approved non-production ZAP baseline form
   part of the release checks. Authenticated or active penetration testing needs
   separately signed rules of engagement.
-- The 24 November 2026 dependency baseline is deployed in production on the
-  exact Node.js runtime declared by `package.json` and `.nvmrc`. Its protected
+- The 24 November 2026 dependency release used the runtime pinned at that
+  revision, not necessarily the one in today's checkout. Its protected
   staging and production gates passed, and GitHub reported no open Dependabot
   security alerts after release. The advisory behind the earlier exact
   transitive audit exception was withdrawn, so the obsolete exception and its
@@ -787,13 +786,13 @@ requires a separate decision on active-account recommendation expiry.
 
 The [12 November accessibility change record](docs/FRONTEND_BUG_AND_FIX_HISTORY.md#accessibility-cleanup--12-november-2026)
 lists the corrections, automated/browser evidence and outstanding acceptance
-work. Implementation is local on `feature/site-accessibility-cleanup`; staging
-and production acceptance are not recorded as complete. Keep the
+work. The cleanup and browser fixtures are now in `main`. Verify deployed
+acceptance separately for the release candidate. Keep the
 [shared-control regression tests](components/Accessibility.test.tsx) and
 [Button tests](components/Button.test.tsx) passing when changing these controls.
 Repeatable Chromium/WebKit accessibility and keyboard checks plus Chromium touch
-tests are available through `npm run test:browser` on
-`test/site-accessibility-browser`. See the [browser-test setup and scope](docs/FRONTEND_CHANGE_PROCESS.md#repeatable-isolated-browser-regressions).
+tests are available through `npm run test:browser` in this checkout.
+See the [browser-test setup and scope](docs/FRONTEND_CHANGE_PROCESS.md#repeatable-isolated-browser-regressions).
 They use real UI components with synthetic data, not live accounts or the Next
 server. The [12 November verification follow-up](docs/FRONTEND_BUG_AND_FIX_HISTORY.md#native-browser-zoom-and-user-voiceover-follow-up--12-november-2026)
 records actual 200% Chrome zoom checks on 25 local fixture pages and the user's
@@ -928,8 +927,9 @@ exactly what ran; an isolated test pass does not close live acceptance.
   critical/high advisory affecting the production runtime.
 - Use the exact Node.js version declared by `package.json` and `.nvmrc`; CI and
   Railway builds must use that same runtime contract. The current baseline is
-  Node.js 24.24.0. CI reads `.nvmrc`. When updating Node, refresh the engine in
-  both npm manifests and the pinned Node image digest in the speech Dockerfile.
+  Node.js 24.24.0. CI reads `.nvmrc`. When updating Node, refresh `.nvmrc`,
+  the engine in both npm manifests and every Node image pin in the
+  [web, job and speech builds](docs/DEPLOYMENT.md#railway-container-builds).
   Run `npm run verify:node-runtime` and the script tests before opening a PR.
 - The production dependency release at commit `69bb2bbc` passed locked install,
   provenance checks, the fail-closed dependency audit, application and script
