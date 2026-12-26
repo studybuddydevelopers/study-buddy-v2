@@ -718,7 +718,7 @@ Implemented behind `AI_GROUNDED_CHAT_ENABLED=false` by default:
 - The chat provider contract now supports structured generation without importing OpenAI inside routes or services.
 - `AiGroundingAttempt` stores retrieval and decision metadata, versions, timing and selected evidence metadata. Raw model diagnostics are not part of this record.
 - `AiMessageCitation` stores validated server-controlled labels, historical chunk IDs, content hashes, ranks, and scores.
-- Citation previews are bounded, authenticated, ownership-checked, storage-redacted, and indicate when a cited chunk is no longer from the active resource version.
+- Citation previews require the chat owner, current answer and still-approved active evidence. A withdrawn or changed source no longer returns an excerpt.
 
 Stage 4 still does not add HINT, SOLVE, MARK, public web search, external browsing, unrestricted fallback, or official WAEC marking claims.
 
