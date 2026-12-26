@@ -70,6 +70,10 @@ application data required by server routes, but it must not own schemas or
 tables and must not have superuser, database/role creation, replication, or DDL
 authority. Migration authority is isolated from normal runtime.
 
+Before a database release, use the [migration runbook](./DEPLOYMENT.md#database-changes)
+to match the Railway environment to its Supabase project, select the migration
+credentials, and check the pending set from the approved revision.
+
 After every migration or role change:
 
 1. verify the effective identity and privileges without exposing connection
@@ -162,6 +166,11 @@ Exact alert thresholds and recipients are private. A missing report is a
 monitoring failure, not proof that the month was uneventful. Backup restoration
 and provider-access review require controlled human verification; a cron job
 must not claim to have performed them automatically.
+
+Use the [recovery and access checklist](MAINTAINER_REFERENCE.md#recovery-and-access-reviews)
+for those human checks. The evidence recorder accepts the actual verification
+time and a private case reference once the check is complete. A report's
+delivery and its evidence statuses are separate items to verify.
 
 ## File-processing security
 
