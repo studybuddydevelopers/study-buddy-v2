@@ -442,6 +442,18 @@ describe("formula evidence integrity", () => {
 });
 
 describe("calculation integrity", () => {
+  it.each([89, 90])("does not split a decimal intermediate from the final result %i", async (value) => {
+    const { outcome } = await runPipeline({
+      message: "Calculate the simple interest.",
+      chunks: [retrievedChunk(
+        "Simple interest formula: I = P x R x T / 100. For the loan example, " +
+        "P is 900, R is 5 percent, and T is 2 years, so I = 900.0 x 5 x 2 / 100 = " + value + "."
+      )],
+    });
+    if (value === 90) expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("= 90.") });
+    else expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
   it.each([89, 90])("checks a directly stated interest result of %i against the method", async (value) => {
     const { outcome, provider } = await runPipeline({
       message: "Calculate the simple interest.",
@@ -478,6 +490,8 @@ describe("calculation integrity", () => {
     "A 20 percent discount on 500 is 100. The new price after the discount is 410.",
     "A 10 percent discount on 80 is 12, so the sale price is 68.",
     "A 20 percent discount on 500 is 100, and the sale price is 410.",
+    "A 20 percent discount on 500 is 100, and the sale price is $410.",
+    "A 20 percent discount on 500 is 100. The new price is NGN 410.",
     "A 20 percent discount on 10,000 is 2,000; this makes the new price 8,500.",
   ])("does not authorise a contradictory percentage example: %s", async (text) => {
     const { outcome, provider } = await runPipeline({
@@ -520,7 +534,7 @@ describe("calculation integrity", () => {
     if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("sale price = " + price + ".");
   });
 
-  it.each(["The discount rate is unknown.", "A percentage discount is not specified."])(
+  it.each(["The discount rate is unknown.", "A percentage discount is not specified.", "The discount rate reduces uncertainty."])(
     "rejects a mention without a discount method: %s", async (content) => {
       const { outcome } = await runPipeline({
         message: "Calculate the sale price after a 20 percent discount on 500.",
