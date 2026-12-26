@@ -88,6 +88,14 @@ The calculation integration passed 958 targeted offline tests and TypeScript.
 Lint reported two pre-existing unused helpers. These checks do not reproduce
 the private diagnostic, exercise a paid model or change the release decision.
 
+The formula integration on top of that work restores the reviewed contract
+from `2db6e42`. The provider selects server-issued formula and facet IDs;
+the server renders the expression, symbol meanings, units, conditions and
+source references. [Contract tests](../lib/ai/grounding/pv8-4-authoritative-formula.test.ts)
+check that missing or invented fields do not become facts. The combined
+candidate passed 1,683 offline tests and TypeScript. It retains the newer
+staging provider adapter and is not the historical evaluation candidate.
+
 ## Boundaries And Operations
 
 - Stage 1 general chat is persistent and provider-neutral, but not
