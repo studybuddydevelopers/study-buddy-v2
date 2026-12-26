@@ -74,7 +74,7 @@ test cases and their public-safe documentation.
 ### Refresh a stale testing baseline
 
 On 26 December 2026 the baseline at `d4528ed` had no unique commits and was
-559 commits behind staging (`499b7c3`) and 191 behind main (`3e74c81`). Its
+587 commits behind staging (`e11807a`) and 306 behind main (`d6f6560`). Its
 workflow did not list the testing branch for push or pull request events.
 Use fresh counts, not this snapshot, for the next decision.
 
@@ -93,8 +93,8 @@ Use fresh counts, not this snapshot, for the next decision.
 
 ```bash
 git fetch origin
-git merge-base --is-ancestor 499b7c3 origin/docs/testing-baseline-and-roadmap
-git diff --exit-code 499b7c3 origin/docs/testing-baseline-and-roadmap -- tests .github/workflows package.json package-lock.json
+git merge-base --is-ancestor e11807a origin/docs/testing-baseline-and-roadmap
+git diff --exit-code e11807a origin/docs/testing-baseline-and-roadmap -- tests .github/workflows package.json package-lock.json
 ```
 
 ## Test labels must describe reality
