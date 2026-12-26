@@ -26,11 +26,43 @@ platform.
 
 ### Refreshing Debian runtime packages
 
-Railpack installs packages for the web and scheduled services from
+Railpack installs the web and scheduled services' runtime packages from
 `railpack.json`. Keep the provider defaults and Ghostscript when refreshing
-the explicit packages. Check the installed versions against the applicable
-Debian advisories. Verify Ghostscript, application health and the next
-scheduled run. Record the image digests and results privately.
+the explicit Debian packages. Review the package names when the distribution
+changes. The speech worker uses its own pinned Node and Python build stages
+and a separate Python runtime. Refresh both digests and rebuild all stages
+with fresh package lists when applying operating system updates.
+
+A restrictive checkout made the Python renderer readable only by root during
+a local image rehearsal. The Dockerfile sets the renderer read-only for all
+users and checks both entry points as the application user. Test both English
+voices in the resulting image without overriding that user.
+
+Check the actual package versions in the resulting staging images against
+the applicable Debian advisories. Verify Ghostscript, application health,
+speech generation and the next scheduled run. A successful build alone
+cannot confirm the installed revisions. Record the image digests, results
+and any remaining updates privately before promotion.
+
+### Set up a Railway environment
+
+1. Start from the approved environment and provider mapping. Select the GitHub
+   source branch for the Railway web service and the separate Supabase project
+   for that environment. Keep staging access restricted before using it for
+   any test. [Provider ownership and configuration](MAINTAINER_REFERENCE.md#environment-and-provider-ownership)
+2. Use [`railpack.json`](../railpack.json) for the checked-in system package
+   settings. Confirm Node, the build and start commands, the listener port and
+   the variables on the intended Railway service. The framework build generates
+   the Prisma client. Run the database procedure separately from the web build.
+3. Set the canonical HTTPS origin and match the project's Supabase Auth Site
+   URL, allowed redirects, email templates and CAPTCHA settings. Rebuild after
+   changing browser-exposed `NEXT_PUBLIC_*` settings. [Email and callback configuration](../README.md#email-delivery-notes)
+4. Use `GET /api/health` as the process health check. HTTP 200 confirms that the
+   process responds. Verify login and the affected database read/write flow
+   separately on the deployed revision. [Staging smoke tests](testing/REAL_NEXT_E2E_HARNESS.md#protected-staging-smoke)
+5. Configure any approved jobs, scanning services and external providers in
+   their own service scopes. Record the web revision, migration result, provider
+   delivery checks and rollback target privately before considering promotion.
 
 ## Build and start
 
@@ -65,14 +97,15 @@ file or inject secrets into the client bundle.
 The protected pull-request workflow installs locked dependencies, audits the
 resolved dependency graph, lints, generates framework route types, type-checks,
 runs the application and operational-script suites, and builds the production
-application. Secret scanning remains a separate required check. Tests that use
+application. Secret scanning runs in a separate workflow. Tests that use
 a non-Node command must declare and install that command in CI rather than rely
 on a maintainer workstation or a mutable runner image.
 
 Changes move through protected branches in this order:
 
 1. Run the complete pull-request checks for the staging candidate.
-2. Obtain the required review from a collaborator other than the author.
+2. Satisfy the review and status-check requirements shown on the GitHub PR.
+   Obtain any separate approval required for the change and record it privately.
 3. Merge the exact passing revision into staging and wait for deployment.
 4. Exercise the affected staging journeys and record evidence privately.
 5. Rerun the complete checks on the staging-to-production pull request.
@@ -110,21 +143,149 @@ artifacts, or an unauthorised environment.
 
 ## Database changes
 
-Use an expand/verify/contract deployment approach:
+### Choose the database and find its configuration
 
-1. Back up the target and verify a recent restoration exercise.
-2. Run `npx prisma migrate deploy` from a trusted migration job using the
-   migration identity.
-3. Verify the migration and least-privilege runtime grants without printing
-   credentials or user data.
-4. Deploy compatible application code.
-5. Run staging smoke tests, then production smoke tests with disposable or
-   purpose-built test accounts.
-6. Monitor errors, latency, authentication failures, scheduled work, and
-   provider health during the release window.
+**Railway runs the web app. Supabase hosts its PostgreSQL database.** Select
+the target using the authorised release record. It should map each Railway
+environment to its Supabase project reference, database, runtime identity,
+migration identity, credential location and operator. Get the matching record
+from a maintainer before connecting to a shared database.
 
-Do not run `prisma db push` against production. Do not work around missing
-runtime grants by placing an owner credential in the web service.
+| Task | Database | Where to get the configuration |
+| --- | --- | --- |
+| Develop or rehearse | Disposable development PostgreSQL with pgvector | Create a new local `.env` from [`.env.example`](../.env.example) after checking for existing files, or use the [disposable test database](./testing/REAL_NEXT_E2E_HARNESS.md#start-the-disposable-database) |
+| Release to staging | Supabase project assigned to the protected Railway `staging` environment | Use the staging migration job or approved staging credential store. An authorised workstation can use an ignored `.env.staging.local` populated from that store |
+| Release to production | Supabase project assigned to the production Railway environment | Use the production migration job or approved administrative runner with the production migration secret injected for that run |
+
+An env filename or a Git branch alone cannot identify the database. `.env` may
+already contain shared credentials on a maintainer's machine. `.env.example`
+lists settings and placeholders. A fresh clone gets its live configuration
+through the approved private access process.
+
+For a new feature, use disposable PostgreSQL for local verification and the
+mapped staging database for the first authorised shared trial. If a handoff
+says “default” or leaves the target open, carry on locally and ask the release
+owner for the approved staging mapping before any shared migration. Production
+has a separate release decision.
+
+In Railway, select the project and intended environment, open the web service,
+and check its **Variables** and active deployment revision against the release
+record. Check the database target through the configuration owner or secret
+store if a variable is sealed. Use that step to confirm where the app reads and
+writes. Obtain migration credentials through the separate migration runner or
+secret store. [Railway service variables](https://docs.railway.com/variables)
+
+In Supabase, open the matching project and select **Connect**. For a migration,
+use the approved direct PostgreSQL connection, or the **Session pooler** if
+the runner needs IPv4. Match the project reference, database, schema and role
+against the private record for both URLs. Project references can appear in a
+direct hostname or a shared-pooler username. A database called `postgres` or a
+shared host name alone is insufficient to identify a project. Use the issued
+role credentials and approved TLS settings. [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres)
+
+| Variable | How Study Buddy uses it |
+| --- | --- |
+| `DATABASE_URL` | Prisma Client uses this for normal reads and writes. The Railway web service uses its dedicated runtime identity here |
+| `DIRECT_URL` | The pinned Prisma CLI uses this for migration status and deployment. Set the migration role's direct or session-mode URL in the migration runner. Avoid transaction pooling for migration commands |
+
+Give the migration runner both variables for the same target. Keep the
+migration role's credential out of the web service variables, including its
+`DIRECT_URL`. Supabase browser and API keys serve separate application APIs.
+[Repository datasource](../prisma/schema.prisma) ·
+[Prisma `directUrl` reference](https://www.prisma.io/docs/orm/v7/reference/prisma-config-reference#datasourcedirecturl-removed)
+
+### Check before applying
+
+1. Identify the exact approved release commit and use a clean checkout of it.
+   Run `git status --short` and `git rev-parse HEAD`. Review `prisma/migrations/`
+   for the planned changes. `migrate deploy` applies **every pending migration**
+   it finds there, including a migration in a dirty checkout. Keep new SQL
+   compatible with the currently deployed app while it is still serving traffic.
+2. Rehearse the migration in the [isolated database gate](./testing/DATABASE_MIGRATIONS_ROLES_RLS.md).
+   For a shared release, confirm the intended backup and restoration evidence.
+   Stage first. Production requires its own approval and verified restore
+   evidence before the database change.
+3. In the authorised runner with the intended database variables, check the
+   target and pending set. Use the repository-pinned version installed with
+   `npm ci`.
+
+   ```bash
+   npx --no-install prisma migrate status --schema=prisma/schema.prisma
+   ```
+
+   Compare the datasource and each pending migration privately with the approved
+   plan. `migrate status` can exit with code 1 for expected pending migrations
+   as well as connection or migration-history errors. An unexpected target,
+   additional pending migration, failed migration or divergent history must
+   be resolved before applying. [Prisma CLI status](https://www.prisma.io/docs/orm/v6/reference/prisma-cli-reference#migrate-status)
+
+#### Load an explicit staging env file
+
+Use this option when an authorised maintainer is running the staging check on a
+workstation. Run it at the repo root of the reviewed checkout. Set up the file
+from approved credentials and confirm `git check-ignore -- .env.staging.local`
+lists it. Prisma 5 can auto-load `.env`. This command reads both connection
+strings from the named file and supplies them explicitly to the CLI. It stops
+if either value is missing or invalid and leaves the shell's environment alone.
+
+```bash
+node --input-type=module - .env.staging.local status <<'NODE'
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+
+const [file, action] = process.argv.slice(2);
+if (!['status', 'deploy'].includes(action)) {
+  throw new Error('Choose status or deploy.');
+}
+const { DATABASE_URL, DIRECT_URL } = parseEnv(readFileSync(file, 'utf8'));
+for (const [name, value] of Object.entries({ DATABASE_URL, DIRECT_URL })) {
+  const url = value && URL.parse(value);
+  if (!url || !['postgresql:', 'postgres:'].includes(url.protocol) || !url.hostname) {
+    throw new Error(`The selected file must define a PostgreSQL URL for ${name}.`);
+  }
+}
+const result = spawnSync(
+  'npx', ['--no-install', 'prisma', 'migrate', action, '--schema=prisma/schema.prisma'],
+  { stdio: 'inherit', env: { ...process.env, DATABASE_URL, DIRECT_URL } },
+);
+process.exitCode = result.status ?? 1;
+NODE
+```
+
+Review the status output and project mapping before choosing `deploy`. Use
+the same reviewed checkout and env file for the apply and the final status
+check. Keep the output private because it includes database metadata.
+
+### Apply and verify the Railway release
+
+1. With the target, pending set and approval verified, run the migration from
+   the migration job or controlled runner before releasing dependent web code.
+   The repository's `npm run build` generates Prisma Client. Check the chosen
+   Railway environment and its service settings for any separately configured
+   migration hook before starting. Railway pre-deploy commands receive that
+   service's variables, so a web hook would need access to the migration
+   credential. Use the separate approved migration runner. [Railway pre-deploy commands](https://docs.railway.com/deployments/pre-deploy-command)
+
+   ```bash
+   npx --no-install prisma migrate deploy --schema=prisma/schema.prisma &&
+     npx --no-install prisma migrate status --schema=prisma/schema.prisma
+   ```
+
+2. Confirm the planned migration names have completed in `_prisma_migrations`
+   and the approved checkout reports no pending migrations. Verify grants
+   using `npm run security:verify-database` with the normal runtime credentials
+   for the same target. Stop promotion on any failed migration or grant check
+   and follow the [recovery procedure](#rollback).
+3. Deploy the compatible app revision in Railway and confirm the environment,
+   commit, deployment health and impacted read/write journeys. Record the
+   migration result, revision, runtime check, smoke-test outcome and rollback
+   owner in the restricted release record. Monitor errors and scheduled work
+   after release.
+
+Use `migrate dev`, `db push`, and reset commands only on disposable development
+databases. Apply reviewed migration files on staging and production. Review
+seeding, backfills, and migration repairs as separate operations.
 
 ## Scheduled services
 
@@ -133,6 +294,18 @@ Each service receives only the variables needed for its job and has no public
 domain. The private operations record contains the schedule, destination,
 authentication value, timeout, retry policy, failure alert, and last successful
 test.
+
+| Job | Start command and configuration boundary |
+| --- | --- |
+| Account lifecycle | `npm run cron:account-lifecycle`. The scheduler calls the web service using the matching `ACCOUNT_DELETION_CRON_SECRET`. For a Railway private origin, set `ACCOUNT_LIFECYCLE_CRON_ORIGIN` to the approved same-environment private HTTP origin and include the web service's listener port. `APP_ORIGIN` remains the public browser origin. |
+| Monthly security report | `npm run cron:security-operations-report`. Give the runner the reporting database connection, Resend configuration and recipients. Add the organisation cost key and project filter only when authorised for the report. [Reporting and evidence](RAILWAY_SECURITY_OPERATIONS.md#security-operations-reporting) |
+| Recommendations callback | The separate server callback uses `RECOMMENDATIONS_CRON_SECRET`. Check the private deployment record for whether this job is configured and for its approved scheduler. |
+
+For a failed lifecycle invocation, confirm the Railway environment, private
+service destination and listener port before retrying. Verify the matching web
+deployment responds, then check the job's success event and the expected staged
+outcome on synthetic data. Keep the job authentication isolated and the live
+network address private.
 
 Do not document those live values in GitHub. A successful process exit is not
 enough: verify the intended database or email outcome and record privacy-safe
