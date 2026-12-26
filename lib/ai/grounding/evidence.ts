@@ -13,6 +13,7 @@ export interface SelectEvidenceInput {
   candidates: RetrievedChunk[];
   query?: string;
   questionReference?: { number: string };
+  retainNonExactMatches?: boolean;
   tokenBudget?: number;
   maxChunks?: number;
 }
@@ -31,14 +32,14 @@ export function selectGroundingEvidence(input: SelectEvidenceInput) {
   for (const candidate of input.candidates) {
     if (selected.length >= maxChunks) break;
     const number = input.questionReference
-      ? candidate.questionNumber?.trim().toLowerCase()
+      ? candidate.questionNumber?.trim().toLowerCase().replace(/\s*\(([a-z])\)$/, "$1")
       : candidate.questionNumber;
     if (number && !requestedQuestionNumbers.has(number) && /\banswer\s*:/i.test(candidate.content)) {
       continue;
     }
     if (
       selected.length > 0 &&
-      topHasExactSupport &&
+      topHasExactSupport && !input.retainNonExactMatches &&
       candidate.exactSignals.length === 0
     ) {
       continue;
