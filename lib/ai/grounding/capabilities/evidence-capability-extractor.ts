@@ -180,10 +180,10 @@ export function extractEvidenceCapability(chunk: AuthorizedEvidenceChunk): Evide
   }
   // A worked example can be split across sentences. Check the original
   // amount and its stated follow-up price before it can authorise a method.
-  if (capability.methods.some(method => method.calculationMethodKind?.startsWith("PERCENTAGE_")) &&
-      hasContradictoryPercentageExample(chunk.content)) {
+  if (capability.methods.some(method => method.calculationMethodKind?.startsWith("PERCENTAGE_"))) {
+    const invalid = contradictoryPercentageMethods(chunk.content);
     for (const method of capability.methods) {
-      if (method.calculationMethodKind?.startsWith("PERCENTAGE_")) delete method.calculationMethodKind;
+      if (method.calculationMethodKind && invalid.has(method.calculationMethodKind)) delete method.calculationMethodKind;
     }
   }
   attachSemanticComponents(capability);
@@ -1206,6 +1206,7 @@ function extractNumericValues(
   }
 
   if (isCalculationLikeSentence(sentence.text)) {
+    const operation = percentageOperation(sentence.text);
     const seen = new Set(values.map((item) => `${item.value}:${item.unit ?? ""}`));
     for (const match of sentence.text.matchAll(/\b([-+]?\d+(?:\.\d+)?)\s*(percent|%|[A-Za-z0-9/²³]+)?\b/gi)) {
       const value = Number(match[1]);
@@ -1219,6 +1220,7 @@ function extractNumericValues(
           state,
           span: sliceSentenceSpan(sentence, match.index ?? 0, spanLength),
           quantity: inferNumericQuantity(sentence.text, match.index ?? 0, unit),
+          qualifier: operation,
           value,
           unit,
           role: inferNumericRole(inferNumericQuantity(sentence.text, match.index ?? 0, unit), unit),
@@ -1516,22 +1518,34 @@ function extractMethods(
   return methods;
 }
 
-function hasContradictoryPercentageExample(text: string): boolean {
-  const worked = /(\d+(?:\.\d+)?)\s*(?:percent|%)\s+(discount|increase)\s+on\s+(\d+(?:\.\d+)?)\s+(?:is|equals)\s+([-+]?\d+(?:\.\d+)?)/gi;
-  for (const match of text.matchAll(worked)) {
-    const base = Number(match[3]);
-    const amount = Number(match[1]) / 100 * base;
-    if (!Number.isFinite(amount) || Math.abs(amount - Number(match[4])) > 1e-9) return true;
-    if (match.index === undefined) return true;
-    const end = match.index + match[0].length;
-    const next = text.slice(end, end + 128);
-    const result = next.match(/^[.,;]\s*(?:so\s+)?(?:the\s+)?(?:sale price|new (?:price|value))(?: after the (?:discount|increase))?\s+(?:is|equals)\s+([-+]?\d+(?:\.\d+)?)/i);
-    const total = match[2].toLowerCase() === "discount" ? base - amount : base + amount;
-    if (result && Math.abs(total - Number(result[1])) > 1e-9) return true;
-  }
-  return false;
+function percentageOperation(text: string) {
+  return text.match(/(?:percent|%)\s+(discount|increase)\s+on\b/i)?.[1]?.toLowerCase();
 }
 
+function normalizeGroupedAmounts(text: string) {
+  return text.replace(/\b\d{1,3}(?:,\d{3})+\b/g, value => value.replaceAll(",", ""));
+}
+
+function contradictoryPercentageMethods(text: string) {
+  const invalid = new Set<NonNullable<MethodCapability["calculationMethodKind"]>>();
+  const normalized = normalizeGroupedAmounts(text);
+  const worked = /(\d+(?:\.\d+)?)\s*(?:percent|%)\s+(discount|increase)\s+on\s+(\d+(?:\.\d+)?)\s+(?:is|equals)\s+([-+]?\d+(?:\.\d+)?)/gi;
+  for (const match of normalized.matchAll(worked)) {
+    const discount = match[2].toLowerCase() === "discount";
+    const base = Number(match[3]);
+    const amount = Number(match[1]) / 100 * base;
+    const total = discount ? base - amount : base + amount;
+    // Only attach a neighbouring price/value to this example: no intervening
+    // quantities or additional sentences. Connective wording is immaterial.
+    const next = normalized.slice((match.index ?? 0) + match[0].length);
+    const result = next.match(/^[.,;]?[^\d.!?;]{0,60}?\b(?:sale price|new (?:price|value))(?: after the (?:discount|increase))?\s*(?:(?:is|equals|=|of)\s*)?([-+]?\d+(?:\.\d+)?)/i);
+    if (!Number.isFinite(total) || Math.abs(amount - Number(match[4])) > 1e-9 ||
+        (result && Math.abs(total - Number(result[1])) > 1e-9)) {
+      invalid.add(discount ? "PERCENTAGE_DISCOUNT" : "PERCENTAGE_INCREASE");
+    }
+  }
+  return invalid;
+}
 function inferCalculationMethodKind(
   text: string
 ): import("./types").CalculationMethodKind | undefined {
@@ -1545,7 +1559,7 @@ function inferCalculationMethodKind(
     /\b(?:total\s+parts?|parts?|share|split|divide|multiply|labelled\s+part|add)\b/i.test(text)
   ) return "RATIO_ALLOCATION";
   if (/\b(?:unknown|unspecified|unavailable|missing|not|never|cannot)\b/i.test(text)) return undefined;
-  const worked = /\d+(?:\.\d+)?\s*(?:percent|%)\s+(?:discount|increase)\s+on\s+\d+(?:\.\d+)?\s+(?:is|equals)\s+\d/i.test(text);
+  const worked = /\d+(?:\.\d+)?\s*(?:percent|%)\s+(?:discount|increase)\s+on\s+\d+(?:\.\d+)?\s+(?:is|equals)\s+\d/i.test(normalizeGroupedAmounts(text));
   if (/\bdiscount\b/i.test(text) && (worked ||
     (/\b(?:subtract|reduce|deduct)\w*\b/i.test(text) && /\b(?:percentage|percent|rate)\b/i.test(text)))) {
     return "PERCENTAGE_DISCOUNT";
