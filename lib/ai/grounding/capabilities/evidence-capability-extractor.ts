@@ -1439,6 +1439,11 @@ function extractMethods(
   state: CapabilityState
 ): MethodCapability[] {
   const text = sentence.text;
+  const calculationMethodKind =
+    inferCalculationMethodKind(text) ??
+    (hasCalculationMethodAnchor(text)
+      ? inferCalculationMethodKind(state.chunk.content)
+      : undefined);
   const matches = [
     text.match(/\b(?:finding|calculating|working\s+out|determining)\s+(.+?)\s+requires\s+(.+)$/i),
     text.match(/\b(.+?)\s+method\s*:\s*(.+)$/i),
@@ -1457,7 +1462,7 @@ function extractMethods(
       : null,
   ].filter((match): match is RegExpMatchArray => Boolean(match));
 
-  return matches.map((match) => {
+  const methods: MethodCapability[] = matches.map((match) => {
     const target = cleanConcept(match[1] ?? "");
     return {
       id: nextCapabilityId(state, "method"),
@@ -1468,8 +1473,61 @@ function extractMethods(
       method: target,
       stepsText: cleanMeaning(`${match[2] ?? ""}` || text),
       canonicalConcept: target ? canonicalizeConcept(target, state.chunk) : undefined,
+      calculationMethodKind,
     };
   });
+  if (calculationMethodKind && !methods.some((method) => method.calculationMethodKind === calculationMethodKind)) {
+    const method = calculationMethodKind.toLowerCase().replaceAll("_", " ");
+    methods.push({
+      id: nextCapabilityId(state, "method"),
+      resourceChunkId: state.chunk.resourceChunkId,
+      sourceLabel: state.chunk.sourceLabel,
+      evidenceSpan: sentence,
+      confidence: "HIGH",
+      method,
+      stepsText: method,
+      canonicalConcept: canonicalizeConcept(method, state.chunk),
+      calculationMethodKind,
+    });
+  }
+  return methods;
+}
+
+function inferCalculationMethodKind(
+  text: string
+): import("./types").CalculationMethodKind | undefined {
+  const hasLabelledRatio =
+    /\b[A-Za-z][A-Za-z -]{0,30}\s*:\s*[A-Za-z][A-Za-z -]{0,30}\s*(?:=|is)?\s*\d+(?:\.\d+)?\s*:\s*\d/i.test(text);
+  if (
+    (/\bratio\b/i.test(text) || hasLabelledRatio) &&
+    (hasLabelledRatio ||
+      /\bratio\b.{0,80}\d+(?:\.\d+)?\s*(?::|to)\s*\d/i.test(text) ||
+      /\bratio(?:\s+allocation)?\s+method\b/i.test(text)) &&
+    /\b(?:total\s+parts?|parts?|share|split|divide|multiply|labelled\s+part|add)\b/i.test(text)
+  ) return "RATIO_ALLOCATION";
+  if (
+    /\b(?:percent(?:age)?\s+)?discount\b/i.test(text) &&
+    /\b(?:percentage|percent|rate|subtract|original|sale\s+price)\b/i.test(text)
+  ) {
+    return "PERCENTAGE_DISCOUNT";
+  }
+  if (
+    /\b(?:percent(?:age)?\s+)?increase\b/i.test(text) &&
+    /\b(?:percentage|percent|rate|add|original|new\s+value)\b/i.test(text)
+  ) {
+    return "PERCENTAGE_INCREASE";
+  }
+  if (/\bpercentage[- ]of\b|\bpercent\s+of\b/i.test(text)) {
+    return "PERCENTAGE_OF";
+  }
+  return undefined;
+}
+
+function hasCalculationMethodAnchor(text: string): boolean {
+  return (
+    /\b(?:ratio|percentage|percent|discount|increase)\b/i.test(text) ||
+    /\b[A-Za-z][A-Za-z -]{0,30}\s*:\s*[A-Za-z][A-Za-z -]{0,30}\s*(?:=|is)?\s*\d+(?:\.\d+)?\s*:\s*\d/i.test(text)
+  );
 }
 
 function extractEventFacts(
