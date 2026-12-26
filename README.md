@@ -159,8 +159,9 @@ the secret manager.
    delivery. Keep AI and WhatsApp unavailable to under-18s until the assessment
    and approvals are complete.
    [Compliance work queue](./docs/compliance/NEXT_IMPLEMENTATION_TODOS.md)
-5. **Verify the staging read-aloud trial.** Match the web and private speech
-   worker revisions, then test both English voices with a disposable account.
+5. **Verify read-aloud after a speech change.** PR #151 reached `main`.
+   Match the deployed web and worker revisions to the release record and
+   exercise both English voices on protected staging with a disposable account.
    [Read-aloud handoff](./docs/AI_CONTINUATION.md#read-aloud-handoff)
 
 **If you can only work locally:** run the disposable end-to-end harness and
