@@ -814,6 +814,10 @@ export function questionReferences(text: string) {
     }));
 }
 
+export function paperNumbers(text: string) {
+  return new Set(Array.from(text.matchAll(/\bpaper\s*#?\s*(\d{1,2})\b/gi), match => match[1]));
+}
+
 function extractQuestionReference(question: string): RequestRequirements["questionReference"] {
   // Only an active question reference can grant access to answer material.
   // Never use the retrieval query, which may contain unrelated context.
@@ -828,8 +832,13 @@ function extractQuestionReference(question: string): RequestRequirements["questi
   }
   if (/\b(?:not|ignore|except|exclude|disregard|without)\b/i.test(before)) return undefined;
   const years = [...new Set(task.match(/\b(?:19|20)\d{2}\b/g))];
-  if (years.length > 1) return undefined;
-  return { number: reference.number, ...(years.length ? { year: years[0] } : {}) };
+  const papers = [...paperNumbers(task)];
+  if (years.length > 1 || papers.length > 1) return undefined;
+  return {
+    number: reference.number,
+    ...(years.length ? { year: years[0] } : {}),
+    ...(papers.length ? { paper: papers[0] } : {}),
+  };
 }
 
 function buildReferencedAnswerRequirement(question: string): RequirementDraft | undefined {
