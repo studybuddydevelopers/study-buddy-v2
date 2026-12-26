@@ -46,6 +46,7 @@ import {
 } from "../task-output";
 import type { CalculationPlanFailureReason } from "../calculation/types";
 import { executeCalculationPlan } from "../calculation/deterministic-calculation-executor";
+import { partitionQuestionEvidence, reviewedFormulaConflicts } from "./answer-key-scope";
 import type {
   CapabilityGroundingCitation,
   CapabilityGroundingOutcome,
@@ -119,9 +120,10 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       };
     }
 
+    const { eligible, excluded } = partitionQuestionEvidence(candidates, requestRequirements);
     const selectedEvidence = selectGroundingEvidence({
-      candidates,
-      query: retrievalQuery,
+      candidates: eligible,
+      questionReference: requestRequirements.questionReference,
       tokenBudget: DEFAULT_EVIDENCE_TOKEN_BUDGET,
       maxChunks: DEFAULT_MAX_EVIDENCE_CHUNKS,
     });
@@ -134,7 +136,10 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       content: item.chunk.content,
     }));
     const evidenceCapabilities = extractEvidenceCapabilities({ chunks: authorizedChunks });
-    const conflicts = detectCapabilityConflicts(evidenceCapabilities);
+    const conflicts = [
+      ...detectCapabilityConflicts(evidenceCapabilities),
+      ...reviewedFormulaConflicts(excluded, evidenceCapabilities, this.options.reviewedAnswerKeyFormulas),
+    ];
     const answerabilityDecision = decideAnswerability({
       requestRequirements,
       evidenceCapabilities,
@@ -145,6 +150,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       answerabilityDecision,
     });
     const diagnosticsBase = buildDiagnostics({
+      detectedConflicts: conflicts,
       retrievalQuery,
       requestRequirements,
       evidenceCapabilities,
@@ -765,6 +771,7 @@ function describeRequestedTask(
 }
 
 function buildDiagnostics(input: {
+  detectedConflicts: CapabilityPipelineDiagnostics["detectedConflicts"];
   retrievalQuery: string;
   requestRequirements: CapabilityPipelineDiagnostics["requestRequirements"];
   evidenceCapabilities: EvidenceCapability[];
@@ -777,9 +784,7 @@ function buildDiagnostics(input: {
     retrievalQuery: input.retrievalQuery,
     requestRequirements: input.requestRequirements,
     evidenceCapabilities: input.evidenceCapabilities,
-    detectedConflicts: input.evidenceCapabilities.flatMap(
-      (capability) => capability.conflicts
-    ),
+    detectedConflicts: input.detectedConflicts,
     answerabilityDecision: input.answerabilityDecision,
     validatedEvidenceUnits: input.answerabilityDecision.validatedEvidenceUnits,
     taskOutputMode: input.taskOutputMode,

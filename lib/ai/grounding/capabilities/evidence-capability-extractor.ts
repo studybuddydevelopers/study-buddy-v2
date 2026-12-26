@@ -2115,7 +2115,7 @@ export function formulaOutputKey(formula: FormulaCapability): string | undefined
   return output && !normalizeSymbol(output) ? canonicalizeConcept(output).id : output;
 }
 
-function detectFormulaConflicts(
+export function detectFormulaConflicts(
   capabilities: EvidenceCapability[]
 ): Array<Omit<ConflictCapability, "id">> {
   const grouped = new Map<string, FormulaCapability[]>();
