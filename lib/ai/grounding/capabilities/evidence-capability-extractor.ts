@@ -1522,7 +1522,9 @@ function hasContradictoryPercentageExample(text: string): boolean {
     const base = Number(match[3]);
     const amount = Number(match[1]) / 100 * base;
     if (!Number.isFinite(amount) || Math.abs(amount - Number(match[4])) > 1e-9) return true;
-    const next = text.slice(match.index + match[0].length, match.index + match[0].length + 128);
+    if (match.index === undefined) return true;
+    const end = match.index + match[0].length;
+    const next = text.slice(end, end + 128);
     const result = next.match(/^[.,;]\s*(?:so\s+)?(?:the\s+)?(?:sale price|new (?:price|value))(?: after the (?:discount|increase))?\s+(?:is|equals)\s+([-+]?\d+(?:\.\d+)?)/i);
     const total = match[2].toLowerCase() === "discount" ? base - amount : base + amount;
     if (result && Math.abs(total - Number(result[1])) > 1e-9) return true;
