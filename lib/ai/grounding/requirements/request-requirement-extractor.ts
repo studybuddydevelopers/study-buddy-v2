@@ -363,17 +363,17 @@ function buildFormulaAndUnitRequirement(
   const unitIntent = question.replace(/\bper\s+unit\s+(?=[a-z])/gi, "");
   if (!/\b(?:units?|measured\s+in)\b/i.test(unitIntent)) return undefined;
 
+  const unitsOnly = isUnitsOnlyFormulaScopeQuestion(question);
   const formulaish =
     /\bformula\b/i.test(question) ||
     /\b(?:equation|relation)\b/i.test(question) ||
-    (/\b[A-Za-z]\s*=\s*[A-Za-z0-9]/.test(question) &&
-      !isUnitsOnlyFormulaScopeQuestion(question)) ||
-    (/\blaw\b/i.test(question) && !isUnitsOnlyFormulaScopeQuestion(question)) ||
+    (/\b[A-Za-z]\s*=\s*[A-Za-z0-9]/.test(question) && !unitsOnly) ||
+    (/\blaw\b/i.test(question) && !unitsOnly) ||
     /\bone\s+formula\b/i.test(question);
   const concept = inferFormulaUnitTarget(question, context);
   if (!concept) return undefined;
 
-  if (isUnitsOnlyFormulaScopeQuestion(question)) {
+  if (unitsOnly) {
     const unitRequirements = buildUnitsOnlyRequirements(question, concept);
     return {
       kind: "MULTI_PART",
@@ -439,6 +439,10 @@ function buildFormulaAndUnitRequirement(
 
 function isUnitsOnlyFormulaScopeQuestion(question: string): boolean {
   if (/\b(?:formula|equation|relation)\b/i.test(question)) return false;
+  // "State the law and give the units" asks for both, unlike "in the law, give the units".
+  if (/\b(?:state|give|write|explain|what is)\s+(?:(?!units?\b)[\w'\u2019-]+\s+){0,4}law\b/i.test(question)) {
+    return false;
+  }
   return (
     /\bwhat\s+units?\s+(?:are|is)\s+used\b/i.test(question) ||
     /\b(?:give|state|list)\s+(?:the\s+)?units?\s+(?:for|of)\b/i.test(question) ||
@@ -2408,7 +2412,8 @@ function detectPresentationStyle(question: string): PresentationStyle | undefine
 }
 
 function extractFormulaConcept(question: string): string {
-  const qualified = qualifiedFormulaTarget(question);
+  const [formulaClause] = question.split(/[?.]\s+(?=define|name|identify|explain)\b/i, 1);
+  const qualified = qualifiedFormulaTarget(formulaClause);
   if (qualified) return qualified;
   const shapeArea =
     firstMatch(question, /\barea\s+of\s+(?:a\s+)?(circle|triangle|rectangle|parallelogram)\s+formula\b/i) ??
