@@ -15,6 +15,7 @@ import type {
 import {
   binaryExpression,
   constantExpression,
+  renderCalculationExpression,
   valueExpression,
 } from "./calculation/deterministic-calculation-executor";
 
@@ -466,6 +467,7 @@ export function buildCalculationContract(
     ...deriveMeanCalculationMethods({
       requestRequirements: options.requestRequirements,
       evidenceCapabilities: options.evidenceCapabilities ?? [],
+      selectedCapabilityIds,
       quantities,
     }),
     ...deriveCalculationMethodsFromAnswerabilityPaths({
@@ -709,13 +711,15 @@ function derivePercentageAdapter(input: {
   );
   const operation = requirement?.kind;
   if (!operation) return undefined;
-  const rateText = input.requiredInputs.find((value) => /%|percent/i.test(value));
+  const rates = input.requiredInputs.filter((value) => /%|percent/i.test(value));
+  if (rates.length !== 1) return undefined;
+  const rateText = rates[0];
   const rate = Number(rateText?.match(/[-+]?\d+(?:\.\d+)?/)?.[0]);
   const bareValues = input.requiredInputs
     .filter((value) => !/%|percent/i.test(value))
     .map((value) => Number(value.trim()))
-    .filter(Number.isFinite)
-    .filter((value) => value !== rate);
+    .filter(Number.isFinite);
+  if (bareValues.length !== 1) return undefined;
   const base = bareValues[0];
   if (!Number.isFinite(rate) || !Number.isFinite(base)) return undefined;
   const quantities: CalculationContract["quantities"] = [
@@ -2384,6 +2388,7 @@ function isSpecializedEvidenceOperandRole(role: string) {
 function deriveMeanCalculationMethods(input: {
   requestRequirements?: RequestRequirements;
   evidenceCapabilities: EvidenceCapability[];
+  selectedCapabilityIds: Set<string>;
   quantities: CalculationContract["quantities"];
 }): CalculationContract["authorisedMethods"] {
   if (!input.requestRequirements) return [];
@@ -2401,6 +2406,7 @@ function deriveMeanCalculationMethods(input: {
   const method = input.evidenceCapabilities
     .flatMap((capability) => capability.methods)
     .find((candidate) =>
+      input.selectedCapabilityIds.has(candidate.id) &&
       candidate.canonicalConcept?.id === "mean" &&
       /add(?:ing)?\s+(?:all\s+)?(?:the\s+)?values?.*divid(?:e|ing).*number\s+of\s+values/i.test(
         candidate.stepsText
@@ -2425,7 +2431,7 @@ function deriveMeanCalculationMethods(input: {
     inputQuantityKeys: values.map((quantity) => quantity.calculationKey),
     operation: "MEAN",
     expressionAst: binaryExpression("DIVIDE", sum, constantExpression(values.length)),
-    expression: `${values.map((quantity) => quantity.value).join(" + ")} / ${values.length}`,
+    expression: `(${values.map((quantity) => quantity.value).join(" + ")}) / ${values.length}`,
     result: numberToText(result),
     sourceLabels: [method.sourceLabel],
   })];
@@ -2555,7 +2561,9 @@ function pathInputQuantities(
             value: numberToText(input.value ?? NaN),
             role: `${conceptKey}Value`,
             origin: "GIVEN_INPUT" as const,
-            authority: "MATCHED_REQUIRED_EVIDENCE_OPERAND" as const,
+            authority: input.sourceCapabilityId
+              ? "MATCHED_REQUIRED_EVIDENCE_OPERAND" as const
+              : "REQUEST_EXPLICIT_OPERAND" as const,
             unit: input.unit,
             sourceLabels: uniqueStrings([
               input.sourceLabel,
@@ -2625,11 +2633,9 @@ function deriveCalculationMethodsFromAnswerabilityPaths(input: {
     if (!expressionAst) return [];
     const result = evaluateExpressionForContract(expressionAst, values);
     if (result === undefined) return [];
-    const referenceResult = findReferenceResult({
-      outputQuantity,
-      formulaText,
-      sourceTexts,
-    });
+    const referenceResult = path.availableInputs.some(operand => !operand.sourceCapabilityId)
+      ? undefined
+      : findReferenceResult({ outputQuantity, formulaText, sourceTexts });
 
     return [
       createCalculationMethod({
@@ -2643,7 +2649,7 @@ function deriveCalculationMethodsFromAnswerabilityPaths(input: {
         ),
         operation: operationForExpression(expressionAst),
         expressionAst,
-        expression: renderFormulaExpressionTemplate(expressionAst, values),
+        expression: renderCalculationExpression(expressionAst, values),
         result: numberToText(result),
         resultUnit: inferResultUnit({
           outputQuantity,
@@ -3536,26 +3542,6 @@ function evaluateExpressionForContract(
               : left / right;
       return Number.isFinite(result) ? result : undefined;
     }
-  }
-}
-
-function renderFormulaExpressionTemplate(
-  expression: CalculationExpression,
-  values: Map<string, number>
-): string {
-  switch (expression.kind) {
-    case "VALUE":
-      return numberToText(values.get(normalizeCalculationKey(expression.quantityKey)) ?? NaN);
-    case "CONSTANT":
-      return numberToText(expression.value);
-    case "ADD":
-      return `${renderFormulaExpressionTemplate(expression.left, values)} + ${renderFormulaExpressionTemplate(expression.right, values)}`;
-    case "SUBTRACT":
-      return `${renderFormulaExpressionTemplate(expression.left, values)} - ${renderFormulaExpressionTemplate(expression.right, values)}`;
-    case "MULTIPLY":
-      return `${renderFormulaExpressionTemplate(expression.left, values)} * ${renderFormulaExpressionTemplate(expression.right, values)}`;
-    case "DIVIDE":
-      return `${renderFormulaExpressionTemplate(expression.left, values)} / ${renderFormulaExpressionTemplate(expression.right, values)}`;
   }
 }
 
