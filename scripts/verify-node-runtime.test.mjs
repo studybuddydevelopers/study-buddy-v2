@@ -24,7 +24,8 @@ test("reports configuration and active-runtime mismatches", () => {
   assert.match(result.problems[1], /expected 24\.24\.0/);
 });
 
-test("the lockfile and CI follow the project's runtime pin", async () => {
+
+test("the lockfile, CI and speech build follow the project's runtime pin", async () => {
   const { readFile } = await import("node:fs/promises");
   const read = (file) => readFile(new URL("../" + file, import.meta.url), "utf8");
   const version = (await read(".nvmrc")).trim();
@@ -35,4 +36,15 @@ test("the lockfile and CI follow the project's runtime pin", async () => {
   const setups = ci.match(/uses: actions\/setup-node@/g) ?? [];
   assert.ok(setups.length > 0);
   assert.equal(ci.match(/node-version-file: \.nvmrc/g)?.length, setups.length);
+  const worker = await read("scripts/speech/Dockerfile.railway");
+  const pinned = worker.match(/^FROM node:([\d.]+)-\S+@sha256:[a-f0-9]{64} AS worker-build$/m);
+  assert.equal(pinned?.[1], version);
+});
+
+test("the Railway speech build keeps the non-root render check executable", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const worker = await readFile(new URL("./speech/Dockerfile.railway", import.meta.url), "utf8");
+  assert.doesNotMatch(worker, /^\s*RUN\s+[^\n]*--network(?:=|\s)/im);
+  const finalStage = worker.slice(worker.lastIndexOf("FROM "));
+  assert.match(finalStage, /USER nonroot[\s\S]*RUN \["\/opt\/study-buddy-speech\/bin\/python", "-B", "scripts\/speech\/check_voices\.py"\]/);
 });
