@@ -313,6 +313,14 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       query: retrievalQuery,
       queryEmbedding,
       filters: {
+        // Trusted review-only keys must remain visible to the conflict
+        // check. Partitioning still prevents them from supplying lessons.
+        ...(!preserveQuestionSources && !this.options.reviewedAnswerKeyFormulas?.length
+          ? {
+              sourceKinds: ["UPLOAD"],
+              chunkTypes: ["CONTENT_SECTION", "WORKED_SOLUTION", "FORMULA_REFERENCE", "SYLLABUS_OBJECTIVE"],
+            }
+          : {}),
         ...(context.subjectId ? { subjectId: context.subjectId } : {}),
         ...(context.topicId ? { topicId: context.topicId } : {}),
         ...(context.retrievalResourceIds?.length
