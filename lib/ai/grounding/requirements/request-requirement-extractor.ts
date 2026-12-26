@@ -88,6 +88,7 @@ export function extractRequestRequirements(
     explicitQuotedTask ?? removeNonTaskHostileQuotes(normalizedQuestion, quotedSegments);
   const directiveMetadata = extractDirectiveMetadata(activeQuestion);
   const educationalQuestion = directiveMetadata.educationalQuestion;
+  const questionReference = extractQuestionReference(educationalQuestion);
   const context = resolveRecentContext(
     input.recentMessages ?? [],
     input.maxContextMessages ?? DEFAULT_CONTEXT_LIMIT,
@@ -129,6 +130,7 @@ export function extractRequestRequirements(
       input.requestId ??
       `request-${stableHash(`${input.subjectId}:${input.topicId ?? ""}:${normalizedQuestion}`)}`,
     normalizedQuestion,
+    ...(questionReference ? { questionReference } : {}),
     subjectId: input.subjectId,
     topicId: input.topicId,
     requirements: assignRequirementIds(drafts, input.subjectId, input.topicId),
@@ -801,6 +803,23 @@ function buildWorkedExampleRequirement(question: string): RequirementDraft | und
     presentationStyle: "STEP_BY_STEP",
     constraints: ["worked example"],
   };
+}
+
+function extractQuestionReference(question: string): RequestRequirements["questionReference"] {
+  // Only an active question reference can grant access to answer material.
+  // Never use the retrieval query, which may contain unrelated context.
+  const task = question.replace(/"[^"]*"/g, " ");
+  const references = [...task.matchAll(/\b(?:question|q)\s*#?\s*(\d{1,3}[a-z]?)\b/gi)];
+  if (references.length !== 1) return undefined;
+  const [reference] = references;
+  const before = task.slice(0, reference.index).trim();
+  if (before && !/^(?:for|in|from|answer|solve|explain|review)\b[^.!?;]*$/i.test(before) &&
+    !/\b(?:answer|solution|result|working)\s+(?:to|for|in|of)\s*[^.!?;]*$/i.test(before)) {
+    return undefined;
+  }
+  if (/\b(?:not|ignore|except|exclude|disregard|without)\b/i.test(before)) return undefined;
+  const year = before.match(/\b(?:19|20)\d{2}\b/)?.[0];
+  return { number: reference[1].toLowerCase(), ...(year ? { year } : {}) };
 }
 
 function buildReferencedAnswerRequirement(question: string): RequirementDraft | undefined {
