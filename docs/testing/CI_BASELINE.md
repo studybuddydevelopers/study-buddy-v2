@@ -28,9 +28,13 @@ The **Full CI** job checks:
 7. the isolated Chromium/WebKit/touch Playwright suite with HTML and JSON
    results; and
 8. the production application build and the same dependency pruning check
-   used by Railpack.
+   used by the [web Dockerfile](../../ops/web/Dockerfile).
 
-Railpack runs `npm run runtime:prune` after compilation on its Linux build layer.
+The web image runs `npm run runtime:prune` after compilation. The
+[scheduled job image](../../ops/jobs/Dockerfile) copies only the selected
+runtime files. Check the [service build recipes](../DEPLOYMENT.md#railway-container-builds)
+when matching a CI result to a deployed image.
+
 During the December staging rehearsal, the inherited npm production setting
 kept development packages even with `--omit=dev`. Both preview builds stopped
 at the dependency check. CI now exercises that setting. The pruning
@@ -43,11 +47,11 @@ pruning. The build now temporarily omits development declarations from
 block. The lockfile stays unchanged. A test covers success and failure.
 Verify that the optional tools are absent and a synthetic image still renders.
 The check also verifies production dependencies, the generated Prisma Client and
-both scheduled entry points without executing jobs. Keep Railpack's separate
-prune layer disabled so the verified build layer supplies the modules. Run
-this step only in a disposable build directory. Run `npm ci --include=dev`
+both scheduled entry points without executing jobs. Run this step only in
+a disposable build directory. Run `npm ci --include=dev`
 to restore local development packages. The separate E2E job keeps its browser
-dependencies. Check the live image after changes to Railpack or its settings.
+dependencies. The retained [Railpack file](../../railpack.json) is a fallback.
+Verify the actual image and runtime separately after a builder change.
 
 Two additional jobs run in the same
 [workflow](../../.github/workflows/ci.yml). **Real Next.js E2E** uses disposable
@@ -56,7 +60,10 @@ synthetic provider services. **Database migrations, roles and RLS** applies the
 migration chain and checks privileges in a disposable database. See the
 [E2E harness](REAL_NEXT_E2E_HARNESS.md#ci-execution) and
 [database gate](DATABASE_MIGRATIONS_ROLES_RLS.md#ci-and-local-command).
-Protected staging acceptance has separate provider and human evidence.
+The [secret scan](../../.github/workflows/secret-scan.yml) reports `trufflehog`
+separately on pull requests. Check it alongside the three CI jobs on the same
+revision. Verify the current base branch and required checks on GitHub before
+merging. Protected staging acceptance has separate provider and human evidence.
 
 ## Coverage baseline
 
