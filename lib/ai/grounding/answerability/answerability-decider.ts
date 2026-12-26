@@ -2757,9 +2757,9 @@ function unitDefinitionMatchesFormulaSymbol(
   );
 }
 
-function formulaSymbolQuantityConcepts(
+export function formulaSymbolQuantityConcepts(
   symbol: string,
-  formula: FormulaCapability
+  formula?: FormulaCapability
 ): string[] {
   const mapped: Record<string, string[]> = {
     a: ["acceleration"],
@@ -2773,7 +2773,7 @@ function formulaSymbolQuantityConcepts(
   };
   const key = normalizedText(symbol);
   const concepts = mapped[key] ?? [];
-  if (formula.outputQuantity === key && formula.canonicalConcept?.id) {
+  if (formula?.outputQuantity === key && formula.canonicalConcept?.id) {
     const target = formula.canonicalConcept.id;
     // An equation may be named after a law rather than its output. Only
     // narrow the unit aliases when the heading identifies a quantity.
