@@ -52,6 +52,10 @@ import type {
   RequirementResult,
   RequirementStatus,
 } from "./types";
+import {
+  assessCalculationReadiness,
+  isStructuredCalculationRequest,
+} from "../calculation/calculation-readiness";
 
 export type DecideAnswerabilityInput = {
   requestRequirements: RequestRequirements;
@@ -132,7 +136,7 @@ export function decideAnswerability(
   const conflictIds = uniqueStrings(requirementResults.flatMap((result) => result.conflictIds));
   const classification = allSupported ? "SUPPORTED" : "INSUFFICIENT_CONTEXT";
 
-  return {
+  const decision: AnswerabilityDecision = {
     classification,
     requirementResults,
     validatedEvidenceUnits: allSupported ? validatedEvidenceUnits : [],
@@ -141,6 +145,48 @@ export function decideAnswerability(
       : chooseRefusalReason(input.requestRequirements, requirementResults, conflictIds),
     conflictIds: conflictIds.length > 0 ? conflictIds : undefined,
     calculationPaths: calculationPaths.length > 0 ? calculationPaths : undefined,
+  };
+
+  if (
+    decision.classification === "SUPPORTED" &&
+    isStructuredCalculationRequest(input.requestRequirements)
+  ) {
+    const readiness = assessCalculationReadiness({
+      requestRequirements: input.requestRequirements,
+      answerabilityDecision: decision,
+      evidenceCapabilities: scopedEvidence,
+      validatedEvidenceUnits,
+    });
+    decision.calculationReadiness = readiness;
+    if (readiness.status === "SEMANTIC_INSUFFICIENCY") {
+      return downgradeCalculationReadiness(decision, readiness.reasons);
+    }
+  }
+
+  return decision;
+}
+
+function downgradeCalculationReadiness(
+  decision: AnswerabilityDecision,
+  reasons: NonNullable<AnswerabilityDecision["calculationReadiness"]>["reasons"]
+): AnswerabilityDecision {
+  const missingComponents = reasons.map((reason) =>
+    reason.toLowerCase().replaceAll("_", " ")
+  );
+  return {
+    ...decision,
+    classification: "INSUFFICIENT_CONTEXT",
+    validatedEvidenceUnits: [],
+    refusalReason: "MISSING_REQUIRED_EVIDENCE",
+    requirementResults: decision.requirementResults.map((result) => ({
+      ...result,
+      status: "MISSING",
+      supportingEvidenceUnitIds: [],
+      missingComponents: uniqueStrings([
+        ...result.missingComponents,
+        ...missingComponents,
+      ]),
+    })),
   };
 }
 
@@ -581,9 +627,26 @@ function evaluateCalculationRequirement(
         );
   }
 
+  const requiredMethodSupport = findRequiredCalculationMethodSupport(
+    requirement,
+    context
+  );
+  if (requirement.calculationMethodKind && requiredMethodSupport.length === 0) {
+    return buildMatch(
+      requirement.id,
+      "MISSING",
+      [],
+      [`calculation method:${requirement.calculationMethodKind}`]
+    );
+  }
+
   const ratioShareSupport = findRatioShareCalculationSupport(requirement, context);
   if (ratioShareSupport.length > 0) {
-    return buildMatch(requirement.id, "SUPPORTED", ratioShareSupport);
+    return buildMatch(
+      requirement.id,
+      "SUPPORTED",
+      uniqueSupportRefs([...ratioShareSupport, ...requiredMethodSupport])
+    );
   }
 
   const paths = buildCalculationPaths(requirement, context);
@@ -594,7 +657,11 @@ function evaluateCalculationRequirement(
         ? findExplicitInputCalculationSupport(requirement, context)
         : [];
     if (explicitInputFallback.length > 0) {
-      return buildMatch(requirement.id, "SUPPORTED", explicitInputFallback);
+      return buildMatch(
+        requirement.id,
+        "SUPPORTED",
+        uniqueSupportRefs([...explicitInputFallback, ...requiredMethodSupport])
+      );
     }
 
     const missing = paths.length > 0
@@ -620,6 +687,7 @@ function evaluateCalculationRequirement(
       .map((input) => input.sourceCapabilityId)
       .filter((id): id is string => Boolean(id))
       .map((id) => supportRef(requirement.id, id, ["CALCULATE"])),
+    ...requiredMethodSupport,
   ]);
 
   return buildMatch(requirement.id, "SUPPORTED", supportRefs);
@@ -633,18 +701,59 @@ function findExplicitInputCalculationSupport(
   if (explicitInputs.length === 0 || (requirement.requiredInputConcepts ?? []).length > 0) {
     return [];
   }
-  const calculationFact = findCalculationFact(requirement, context);
+  const methodAuthority = findCalculationMethodAuthority(requirement, context);
+  const calculationFact = methodAuthority ?? findCalculationFact(requirement, context);
   if (!calculationFact) return [];
 
-  const inputNumerics = explicitInputs
+  const evidenceInputs = explicitInputs.filter((input) => !containsNumericLiteral(input));
+  const inputNumerics = evidenceInputs
     .map((input) => findNumericInput(input, context))
     .filter((numeric): numeric is NumericCapability => Boolean(numeric));
-  if (inputNumerics.length !== explicitInputs.length) return [];
+  if (inputNumerics.length !== evidenceInputs.length) return [];
 
   return uniqueSupportRefs([
     supportRef(requirement.id, calculationFact.id, ["CALCULATE"]),
     ...inputNumerics.map((numeric) => supportRef(requirement.id, numeric.id, ["CALCULATE"])),
   ]);
+}
+
+function findRequiredCalculationMethodSupport(
+  requirement: RequestRequirement,
+  context: MatchContext
+): CapabilitySupportRef[] {
+  if (!requirement.calculationMethodKind) return [];
+  const method = findCalculationMethodAuthority(requirement, context);
+  return method?.calculationMethodKind === requirement.calculationMethodKind
+    ? [supportRef(requirement.id, method.id, ["CALCULATE", "PROCESS"])]
+    : [];
+}
+
+function containsNumericLiteral(value: string): boolean {
+  return /[-+]?\d+(?:\.\d+)?/.test(value);
+}
+
+function findCalculationMethodAuthority(
+  requirement: RequestRequirement,
+  context: MatchContext
+) {
+  if (requirement.calculationMethodKind) {
+    const typed = context.methods.find(
+      (method) => method.calculationMethodKind === requirement.calculationMethodKind
+    );
+    if (typed) return typed;
+  }
+  const targetIds = new Set(canonicalTargetIds(requirement, context.request));
+  if (targetIds.size === 0) return undefined;
+
+  return context.methods.find((method) => {
+    const methodConceptIds = new Set([
+      method.canonicalConcept?.id,
+      ...(method.semanticComponents ?? []).map(
+        (component) => component.concept?.baseConcept
+      ),
+    ].filter((value): value is string => Boolean(value)));
+    return [...targetIds].some((target) => methodConceptIds.has(target));
+  });
 }
 
 function evaluateComparisonRequirement(
@@ -2941,52 +3050,7 @@ function findRatioShareCalculationSupport(
     return [];
   }
 
-  const ratio = requested.match(/\b(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\b/);
-  const total = requested.match(/\btotal\s+(\d+(?:\.\d+)?)\b/i)?.[1];
-  const matchingCapabilities = context.evidenceCapabilities.filter((capability) => {
-    const sourceContent = capability.sourceContent ?? "";
-    const raw = sourceContent.toLowerCase();
-    const normalized = normalizedText(sourceContent);
-    const hasRatio = ratio
-      ? ratioEvidenceMatches(raw, ratio[1] ?? "", ratio[2] ?? "")
-      : /\bratio\b/.test(normalized);
-    const hasTotal = total
-      ? new RegExp(`\\b${escapeRegExp(total)}(?:\\.0+)?\\b`).test(raw) &&
-        /\b(?:total|learners?|pupils?|students?)\b/i.test(raw)
-      : /\btotal\b.{0,40}\d/.test(raw);
-    const hasAllocationMethod =
-      /\b(?:parts?|share|labelled|multiply|divide|boys?|girls?|group)\b/i.test(raw);
-    return hasRatio && hasTotal && hasAllocationMethod;
-  });
-
-  return uniqueSupportRefs(
-    matchingCapabilities.flatMap((capability) =>
-      capabilityIdsForEvidenceCapability(capability).map((id) =>
-        supportRef(requirement.id, id, ["CALCULATE", "PROCESS"])
-      )
-    )
-  );
-}
-
-function ratioEvidenceMatches(text: string, left: string, right: string): boolean {
-  const leftNumber = escapeRegExp(left);
-  const rightNumber = escapeRegExp(right);
-  return (
-    new RegExp(`\\b\\w[\\w -]{0,30}:\\w[\\w -]{0,30}\\s*(?:=|is)?\\s*${leftNumber}\\s*:\\s*${rightNumber}\\b`, "i").test(text) ||
-    new RegExp(`\\bratio\\b.{0,80}\\b${leftNumber}\\s*(?::|to)\\s*${rightNumber}\\b`, "i").test(text) ||
-    new RegExp(`\\b[A-Za-z][A-Za-z -]{0,30}\\s+(?:use|uses|are|is)\\s+${leftNumber}\\s+parts?\\b.{0,120}\\b[A-Za-z][A-Za-z -]{0,30}\\s+(?:use|uses|are|is)\\s+${rightNumber}\\s+parts?\\b`, "i").test(text)
-  );
-}
-
-function capabilityIdsForEvidenceCapability(capability: EvidenceCapability): string[] {
-  return uniqueStrings([
-    ...capability.formulas.map((item) => item.id),
-    ...capability.symbolDefinitions.map((item) => item.id),
-    ...capability.numericValues.map((item) => item.id),
-    ...capability.explicitFacts.map((item) => item.id),
-    ...capability.methods.map((item) => item.id),
-    ...capability.conceptDefinitions.map((item) => item.id),
-  ]);
+  return findRequiredCalculationMethodSupport(requirement, context);
 }
 
 function isBoundedProbabilityRequirement(requirement: RequestRequirement): boolean {
@@ -3157,13 +3221,24 @@ function buildMatch(
 }
 
 function uniqueSupportRefs(refs: CapabilitySupportRef[]): CapabilitySupportRef[] {
-  const seen = new Set<string>();
-  return refs.filter((ref) => {
-    const key = `${ref.requirementId}:${ref.capabilityId}:${ref.allowedUses.join(",")}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const unique = new Map<string, CapabilitySupportRef>();
+  for (const ref of refs) {
+    const key = [ref.requirementId, ref.capabilityId].join("\0");
+    const existing = unique.get(key);
+    unique.set(key, {
+      requirementId: ref.requirementId,
+      capabilityId: ref.capabilityId,
+      allowedUses: uniqueAllowedUses([
+        ...(existing?.allowedUses ?? []),
+        ...ref.allowedUses,
+      ]),
+    });
+  }
+  return [...unique.values()];
+}
+
+function uniqueAllowedUses(uses: AllowedEvidenceUse[]): AllowedEvidenceUse[] {
+  return [...new Set(uses)];
 }
 
 function chooseRefusalReason(
