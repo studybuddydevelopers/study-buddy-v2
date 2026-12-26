@@ -82,46 +82,50 @@ back, activate the previous completed configuration after validating coverage.
 The first release stores embeddings as `extensions.vector(1536)`, matching
 `text-embedding-3-small`.
 
-The metadata records provider, model, dimensions, and version, but the live
-table currently only supports 1,536-dimensional vectors. Changing embedding
-models or dimensions requires a controlled schema migration and re-indexing plan.
-Do not switch embedding dimensions without rebuilding the affected vector data.
+The metadata records provider, model, dimensions and version. The checked-in
+vector column accepts 1,536 dimensions. A model change requires new embeddings
+and a reviewed re-indexing and activation plan even at the same dimensions.
+A dimension change also requires a schema migration.
 
 ## Commands
 
-Rebuild chunk search text:
+Confirm the [database target](DEPLOYMENT.md#database-changes) and authorised
+inputs first. These scripts use the environment of the process that launches
+them. Checking out `staging` does not select `.env.staging.local`. For local
+checks use a disposable database and synthetic data. Keep command output private because
+search results include the query and resource excerpts.
+
+**Provider-free checks.** These examples preview search-text changes and
+perform a keyword lookup. The rebuild preview counts would-be updates.
+Omitting `--dry-run` from the [rebuild](../scripts/rebuild-resource-search-text.ts)
+writes changed search text.
 
 ```bash
 npm run resources:rebuild-search-text -- --dry-run
-npm run resources:rebuild-search-text -- --limit=10000 --batch-size=200
+npm run resources:search -- --mode=keyword --query="Sample mathematics exercise"
 ```
 
-Embed approved active chunks:
+**Database writes and provider use.** Verify the target, authorised corpus,
+provider and budget before any operation that can generate embeddings.
 
-```bash
-npm run resources:embed-chunks -- --dry-run
-npm run resources:embed-chunks -- --limit=100 --batch-size=32
-```
+| Command | Behaviour to check before running |
+| --- | --- |
+| [`npm run resources:embed-chunks`](../scripts/embed-resource-chunks.ts) | The [embedding service](../lib/resources/retrieval/embedding-service.ts) resolves provider configuration even with `--dry-run`. Preview skips embedding calls but can [write coverage counts](../lib/resources/retrieval/resource-embedding-repository.ts) for an existing configuration. Normal runs can send eligible chunks and store vectors. |
+| [`npm run resources:search`](../scripts/search-resources.ts) | Defaults to keyword search. Vector mode embeds the query. Hybrid mode only embeds it when `--with-vector` is present. |
+| [`npm run resources:evaluate-retrieval`](../scripts/evaluate-retrieval.ts) | Defaults to hybrid mode. Even keyword evaluation refreshes stored coverage when a configuration is active. Specify an approved split explicitly. An omitted or unrecognised split selects all cases. |
 
-Activate a configuration only after evaluation and coverage review:
+For both search and evaluation, `--mode=vector` calls the embedding provider
+even without `--with-vector`. Use `--mode=keyword` without that flag to avoid
+query embedding. Hybrid without vectors is not evidence of vector quality.
+For disclosed development evaluation, use `--split=development` and verify
+the selected cases first. Do not run a holdout as a setup check.
 
-```bash
-npm run resources:embed-chunks -- --activate --min-coverage=1
-```
-
-Run retrieval evaluation:
-
-```bash
-npm run resources:search -- --mode=keyword --query="WAEC Mathematics question 5"
-npm run resources:evaluate-retrieval -- --mode=keyword --split=development
-npm run resources:evaluate-retrieval -- --mode=vector --with-vector --split=development
-npm run resources:evaluate-retrieval -- --mode=hybrid --with-vector --split=holdout --cases=docs/reports/retrieval-holdout.json
-```
-
-The evaluation script defaults to hybrid mode. Add `--mode=keyword`,
-`--mode=vector`, or `--mode=hybrid` to compare branches. Add `--with-vector`
-only when the configured embedding provider may be used. Normal tests use the
-fake provider and do not call paid APIs.
+Activation is a separate approval decision after evaluation and coverage
+review. The embedding CLI ignores `--activate` during a dry run. On a live
+run, it processes chunks before attempting activation.
+Check the returned activation result and active configuration explicitly.
+An activation rejection can appear in the report even when the process exits
+successfully.
 
 ## Evaluation
 
