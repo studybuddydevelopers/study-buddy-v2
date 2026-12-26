@@ -35,6 +35,7 @@ root. Use the target and credentials described in the linked procedure.
 | `npm run test:e2e:prepare`, `npm run test:e2e` | Recreate the approved disposable database, then test a built Next.js app using synthetic data. Run the build between preparation and the test. [Harness](testing/REAL_NEXT_E2E_HARNESS.md#local-execution) |
 | `npm run test:database-security` | Check migration history, grants and RLS on disposable PostgreSQL. Requires the `psql` client. The gate drops its target and shadow databases. [Database gate](testing/DATABASE_MIGRATIONS_ROLES_RLS.md#ci-and-local-command) |
 | `npm run security:audit-dependencies` | Apply the repository's dependency advisory gate to the locked dependency tree. [Dependency change process](DEPLOYMENT_SECURITY_CHANGE_PROCESS.md#dependency-or-security-advisory) |
+| `npm run runtime:prune` | Build-image check only. Removes development dependencies and checks the runtime installation. Use a disposable build directory after compilation, never a shared development checkout. [CI baseline](testing/CI_BASELINE.md#what-the-gate-covers) |
 
 GitHub runs Full CI, Real Next.js E2E, and the database migration and role gate
 from the [CI workflow](../.github/workflows/ci.yml). Secret scanning and the
@@ -130,14 +131,17 @@ provider controls and opt-in test log output belong to disposable test setup.
 
 ## Release checkpoints
 
-Repository states verified on 13 December 2026. A shared environment check
-needs the deployed revision and the relevant private evidence.
+Repository comparison on 26 December 2026: `origin/main` at `3e74c81` and
+`origin/staging` at `499b7c3`. Refresh the references and compare the files
+before promotion. A shared environment check needs the deployed revision and
+the relevant private evidence.
 
 | Work | Verified source state | Next evidence |
 | --- | --- | --- |
-| Chat read-aloud | PR #102 added the private queue in staging. The voice replacement uses British English and American English. | Match the web and worker revisions and verify real playback before production. [Voice handoff](AI_CONTINUATION.md#read-aloud-handoff) |
-| Mobile auth | PR #88 merged to `staging`. | Physical-phone use of the actual release candidate, then a scoped production PR. [Deferred staging checks](../README.md#deferred-staging-checks) |
-| Guardian withdrawal | PRs #82 and #83 merged to `staging`. | Verified restoration, intended migrations, operator access and protected smoke evidence before production release. [Guardian workflow](compliance/PARENTAL_AUTHORIZATION_RECORD.md#decisions-after-withdrawal) |
+| Chat read-aloud | Staging only: private queue, progressive playback and opening preparation for British and American English. | Match the web and worker revisions and verify real playback before production. [Voice handoff](AI_CONTINUATION.md#read-aloud-handoff) |
+| Mobile auth | The sign-in and sign-out changes from PR #88 are in both branches. | Verify physical-phone evidence on the candidate. Do not repeat the merge. [Deferred staging checks](../README.md#deferred-staging-checks) |
+| Guardian withdrawal | Staging only: PRs #82 and #83 introduced withdrawal and follow-up decisions. | Verified restoration, intended migrations, operator access and protected smoke evidence before production release. [Guardian workflow](compliance/PARENTAL_AUTHORIZATION_RECORD.md#decisions-after-withdrawal) |
+| Testing baseline | `docs/testing-baseline-and-roadmap` at `d4528ed` lacked the newer CI jobs, triggers and E2E work on staging at `499b7c3`. | [Check and refresh the baseline](testing/README.md#refresh-a-stale-testing-baseline) with the testing maintainer before starting a dependent test branch. |
 | Beta | Readiness gates are tracked in the beta and private launch records. | Live email and alert checks, backup restoration, privacy readiness, accessibility and co-founder approval. [Beta readiness checklist](BETA_READINESS.md#required-before-inviting-beta-users) |
 
 ## Keep the docs in sync
