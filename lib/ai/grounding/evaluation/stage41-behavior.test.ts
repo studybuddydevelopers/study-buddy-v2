@@ -17,7 +17,6 @@ const establishedNonCapabilityBoundary = new Set([
   "lib/ai/embeddings/errors.ts",
   "lib/ai/embeddings/fake-provider.ts",
   "lib/ai/grounding/classification.ts",
-  "lib/ai/grounding/evidence.ts",
   "lib/ai/grounding/grounded-generation-service.ts",
   "lib/ai/grounding/pipelines/legacy-grounding-pipeline.ts",
   "lib/resources/retrieval/errors.ts",
@@ -55,5 +54,7 @@ describe("Stage 4.1 behavior identity surface", () => {
 
     expect([...missing].sort()).toEqual([]);
     expect(manifest.has("lib/ai/grounding/calculation/calculation-readiness.ts")).toBe(true);
+    expect(manifest.has("lib/ai/grounding/evidence.ts")).toBe(true);
+    expect(manifest.has("lib/ai/grounding/pipelines/answer-key-scope.ts")).toBe(true);
   });
 });
