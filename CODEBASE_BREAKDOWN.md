@@ -93,6 +93,9 @@ solely from a model's existence.
 
 Use the [client API reference](app/api/v1/README.md) for contracts. Production
 credentials, staff access and operational evidence belong in private channels.
+For AI work, read the [AI continuation checkpoint](docs/AI_CONTINUATION.md)
+before following an evaluation branch: a source tree or test result from one
+checkout does not establish the state of another candidate.
 
 ## Verification
 

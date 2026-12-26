@@ -1,6 +1,6 @@
 # Real Next.js end-to-end harness
 
-Last reviewed 21 December 2026
+Last reviewed: 25 November 2026
 
 ## Purpose
 
@@ -8,25 +8,6 @@ This harness tests the assembled production build rather than the isolated
 component fixture server. It starts the built Next.js application, a
 deterministic local Supabase Auth and email fake and a disposable pgvector
 PostgreSQL database containing synthetic records only.
-
-The Playwright configuration validates `E2E_DATABASE_URL` before starting
-the application and gives the server that same disposable connection for
-both database settings. The exam rollback check temporarily rejects a
-synthetic answer in this database. Use only a loopback PostgreSQL database
-whose name ends in `_e2e`.
-
-The mobile login test imports its synthetic learner from the shared fixture
-file. A scoped release initially depended on an import from a separate
-guardian workflow. Keep the fixture import with the mobile journey when
-preparing an independent release. This test emulates a mobile browser.
-
-The release run also reproduced two HTTP 429 failures when independent
-journeys shared a loopback login counter. Keep the account lifecycle setup
-from staging when moving these tests. It validates the disposable database
-and clears only the sign-up and login IP counters before each lifecycle
-case. Limits still apply within each case. Password reset and account
-counters stay intact. Run the complete suite together to catch interactions
-that isolated tests miss.
 
 It currently proves:
 
@@ -86,6 +67,12 @@ The `Real Next.js E2E` job in `.github/workflows/ci.yml`:
 The job is independent of the existing full CI job, so a failure in either
 layer blocks the pull request when both checks are required.
 
+The read-aloud spec uses the real queue and a synthetic WAV renderer in CI.
+It checks that playback begins while the next phrase is still being
+generated, then checks cached replay, stop and the saved voice preference.
+To test the actual British and American English voices, supply the locally
+provisioned Kokoro runtime and asset paths. [Read-aloud verification](../../scripts/speech/README.md#local-verification)
+
 ## Student journeys
 
 The [student journey suite](../../tests/e2e/student-journeys.spec.ts) follows
@@ -125,6 +112,9 @@ After local setup and a fresh seed, run just this suite with
   deletion state and that the user can still cancel.
 
 Run `npm test -- lib/email-provider-contract.test.ts` for the Resend tests.
+The suite needs permission to listen on a loopback socket. If the runner reports
+`listen EPERM` for `127.0.0.1`, rerun in an environment that permits the local
+fixture server. Keep its traffic on loopback with synthetic settings.
 After the local harness setup below, run
 `npm run test:e2e -- provider-email.spec.ts account-lifecycle.spec.ts` for the
 browser cases. These cases use synthetic inboxes. Live delivery and callback
@@ -154,14 +144,22 @@ tests for fulfilment, renewal, cancellation and refunds.
 
 ## Local execution
 
-Use the Node version in `.nvmrc`, Docker and the repository's locked dependencies. The values
-below are synthetic and local-only.
+Start Docker and [install the repository's locked dependencies](../../README.md#install-dependencies).
+Run the following in a dedicated test terminal. The connection values are
+synthetic and local-only.
+
+### Start the disposable database
 
 ```bash
 export POSTGRES_PASSWORD='e2e-only-password-not-a-secret-12345'
 export E2E_POSTGRES_PORT=55432
 container=$(sh scripts/start-ci-postgres.sh)
 export E2E_DATABASE_URL='postgresql://postgres:e2e-only-password-not-a-secret-12345@127.0.0.1:55432/studybuddy_e2e'
+```
+
+### Run the browser tests
+
+```bash
 export DATABASE_URL="$E2E_DATABASE_URL"
 export DIRECT_URL="$E2E_DATABASE_URL"
 export APP_ORIGIN='http://127.0.0.1:3200'
