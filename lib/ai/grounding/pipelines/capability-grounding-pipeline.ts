@@ -124,6 +124,8 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
     const selectedEvidence = selectGroundingEvidence({
       candidates: eligible,
       questionReference: requestRequirements.questionReference,
+      // A ranking signal must not suppress the other side of a contradiction.
+      retainNonExactMatches: true,
       tokenBudget: DEFAULT_EVIDENCE_TOKEN_BUDGET,
       maxChunks: DEFAULT_MAX_EVIDENCE_CHUNKS,
     });
@@ -292,6 +294,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
     context: GroundingPipelineContext,
     retrievalQuery: string
   ): Promise<RetrievedChunk[]> {
+    if (context.retrievalResourceIds?.length === 0) return [];
     const searchRepository =
       this.options.searchRepository ?? new PostgresResourceSearchRepository();
     const activeConfiguration = await searchRepository.getActiveEmbeddingConfiguration();
