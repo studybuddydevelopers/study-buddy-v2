@@ -111,6 +111,7 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-044 | Question-specific keys could be treated as lesson evidence, and order or shared symbols could hide or misapply conflicts. | Check paper and subpart identity across titles and content; retain contrary evidence for the capability decision; preserve mathematical distinctions during deduplication. | Synthetic boundary, order, scoped conflict and fingerprint tests. Grounded chat remains disabled. |
 | AI-045 | Formula answers could swap unit meanings, mix definitions across equations, omit requested terms, or reject addition and subtraction. | Bind variables to quantities and scoped equation references, cite validated definitions, and retain additive expressions. See [formula evidence tests](../lib/ai/grounding/pipelines/capability-grounding-pipeline.test.ts). | 1,063 offline grounding and retrieval tests passed. Not release approval. |
 | AI-046 | General requests for symbol meanings could import a definition from a different equation. | Resolve each symbol against the selected formula and preserve the expression's letter case. Reject incomplete symbolic explanations before generation. | Offline regression tests; no activation. |
+| AI-047 | Different papers could supply the same question number or lose their identity during deduplication. | Preserve candidates for question lookups, match numbered papers and ask for clarification across ambiguous paper or year references. | Offline regression tests; no activation. |
 
 ## AI-assisted written marking
 
