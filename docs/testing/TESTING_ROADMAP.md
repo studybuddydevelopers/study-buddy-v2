@@ -1,40 +1,29 @@
 # Testing baseline and roadmap
 
-Last reviewed: 24 November 2026. AI evaluation checkpoint updated:
-11 December 2026.
+Original review: 24 November 2026. AI evaluation checkpoint: 11 December
+2026. Test inventory refreshed against staging `499b7c3` on 26 December 2026.
 
-Source revision reviewed: `45fbb9d60279c0265dcaea1eb73de23fd376041b`
+Original source revision: `45fbb9d60279c0265dcaea1eb73de23fd376041b`
 
 ## Current test lanes and historical baseline
 
 Full CI, the built-app E2E harness and the disposable database migration and
 role gate are now implemented. Read [the testing programme](README.md) for
 current commands and [the CI baseline](CI_BASELINE.md#what-the-gate-covers) for
-the job breakdown. The counts and gaps below describe the original November
-scan. Use the dated workstream notes and current workflow for changes since
-that revision.
+the job breakdown. Only the original scan uses the November counts. The
+[current inventory](#current-evidence-by-test-type) and [journey matrix](#product-and-trust-boundary-matrix)
+describe the later staging revision.
 
 ### Original finding at the baseline revision
 
 Study Buddy has a substantial deterministic test suite, especially around AI
 grounding, security helpers, chat behavior, authentication handlers and
-isolated accessibility interactions. The principal risk is not a lack of unit
-tests. It is the gap between those tests and the assembled service:
+isolated accessibility interactions. The original scan found a gap between
+those tests and the assembled service. At that revision, Playwright used
+the fixture server, route tests generally mocked Auth, Prisma and providers,
+and CI lacked disposable migration replay and coverage floors.
 
-- the current Playwright suite does not start Next.js and mocks every request;
-- route/workflow tests usually mock authentication, Prisma and providers;
-- migration tests inspect schema or SQL text rather than applying every
-  migration to disposable PostgreSQL;
-- provider contracts and full authenticated release-candidate journeys are not
-  automated end to end; and
-- coverage, performance, resilience, visual, fuzz/property and recovery gates
-  are not yet part of complete CI.
-
-The programme therefore prioritises a real application harness, disposable
-database verification, authorization/account-lifecycle journeys and release
-evidence before adding broad numbers of more isolated tests.
-
-## Scan basis and limitations
+## Original scan and limitations
 
 This review inspected application routes and pages, tests, Prisma migrations,
 test configuration, CI/security workflows, scripts, AI evaluation tooling and
@@ -51,11 +40,11 @@ Snapshot at the reviewed revision:
   grouped route tests cover some additional handlers, so the remaining 48 are
   not automatically classified as wholly untested;
 - 51 App Router page files;
-- CI runs dependency audit, lint, Next type generation, TypeScript, Vitest,
+- CI ran dependency audit, lint, Next type generation, TypeScript, Vitest,
   Node script tests, the isolated Playwright suite and a production build;
-- a weekly staging ZAP baseline exists, and a TruffleHog workflow scans pull
+- a weekly staging ZAP baseline existed, and a TruffleHog workflow scanned pull
   requests and `main` pushes; and
-- a live database security verifier exists, but ordinary CI does not create a
+- a live database security verifier existed, but ordinary CI did not create a
   database and run it.
 
 Counts describe test structure, not behavioral completeness. A passing mocked
@@ -64,29 +53,34 @@ only a triage signal.
 
 ## Current evidence by test type
 
+Source inventory checked on 26 December 2026. The [workflow](../../.github/workflows/ci.yml)
+defines three jobs. Check their results on the exact revision under review.
+The original inventory above is historical. An implemented check here does
+not establish a passing run or live acceptance.
+
 | Test type | Current position | Main gap / required next evidence |
 | --- | --- | --- |
 | Formatting/static/lint/type/build | Present in full CI | Add explicit config/environment validation and retain exact runtime version across local, CI and Railway |
 | Dependency/SCA and secret scanning | npm audit gate, Dependabot and TruffleHog present | Record response SLA, review transitive/runtime exposure, and verify scheduled/manual scan evidence remains current |
-| Unit tests | Broad coverage, particularly `lib/ai`, resources and security helpers | Establish coverage baseline and change-based ratchet; target high-risk uncovered branches rather than chasing one global percentage |
+| Unit tests | [Vitest coverage floors](../../vitest.config.ts) apply globally and to selected modules in Full CI | Target uncovered high-risk branches and raise floors as sustained coverage improves |
 | Component tests | Present for shared controls and selected clients | Expand to forms and stateful screens not exercised by the fixture browser or real E2E |
-| Handler tests | Present for important auth, webhook, chat, notification and review paths | Build a method-by-method authorization/validation matrix for all 60 route files and cover missing negative paths |
+| Handler tests | [Route inventory and HTTP tests](./API_AUTHORIZATION_MATRIX.md) complement in-process handler checks | Check new inputs and denial paths. An inventory entry alone does not test a handler's behaviour. |
 | Workflow integration | Present for selected chat, subscription and written-paper flows | Reduce boundary mocking selectively; rename misleading `e2e` tests unless they become true E2E |
-| Schema/migration source assertions | Present for selected AI/resource migrations | Apply the complete migration chain to disposable PostgreSQL, run Prisma drift checks and verify actual grants/RLS/indexes |
-| Database integration | Live verifier exists outside ordinary CI | Test runtime and migration roles, cross-account denial, transactions, concurrency, idempotency and rollback compatibility |
-| Fixture browser/accessibility | Six Playwright specs across Chromium, WebKit and touch | Keep this fast layer, but do not use it as assembled-app evidence |
+| Schema/migration source assertions | Selected migration tests plus [disposable replay and drift checks](./DATABASE_MIGRATIONS_ROLES_RLS.md) in CI | Review data compatibility and rollback for the proposed migration |
+| Database integration | The disposable database job checks runtime grants, RLS, indexes and representative writes. HTTP tests check learner isolation. | Verify the target environment separately and exercise new concurrency and recovery paths |
+| Fixture browser/accessibility | [Isolated Playwright specs](../../tests/browser) across Chromium, WebKit and touch | Keep this fast layer, but do not use it as assembled-app evidence |
 | Real Next.js E2E | Production-build harness is enforced in CI with anonymous and authenticated database-backed journeys | Expand browsers and launch-critical journeys through the later workstreams below |
-| Provider contract/sandbox | Mostly mocked unit contracts; some production smoke history | Add controlled fake-server contracts and bounded staging sandbox checks for Supabase, Resend, OpenAI, Paystack and WhatsApp |
+| Provider contract/sandbox | Local substitutes cover [Auth and email](./REAL_NEXT_E2E_HARNESS.md#auth-and-email-contracts), chat completion and [Paystack](./REAL_NEXT_E2E_HARNESS.md#payments-and-scheduled-jobs) | Verify affected providers only in a separately approved environment. Local checks cannot prove delivery, answer quality or settlement. |
 | Accessibility | axe/keyboard/reflow checks are strong for fixture states; some manual evidence exists | Test real route transitions/authenticated pages; add screen reader, 200%/400% zoom, increased text, reduced motion and physical-device checks |
 | Browser/device compatibility | Chromium/WebKit fixture projects; limited touch sizes | Add Firefox and a supported-device/browser matrix against the assembled app; verify mobile keyboard, safe areas and network degradation |
 | Visual regression | Not present | Add stable screenshots for critical states with reviewed baselines; do not substitute screenshots for semantic/accessibility assertions |
-| Performance/scalability | Rules and manual guidance exist | Establish budgets and run browser performance, API load, spike, soak and database-pool tests only in approved isolated environments |
+| Performance/scalability | [Speech latency benchmark](../../scripts/speech/README.md#measure-playback-latency) for local read-aloud checks; broader [performance guidance](../PERFORMANCE_AND_LOW_DATA_RULEBOOK.md) | Establish budgets and run browser performance, API load, spike, soak and database-pool tests only in approved isolated environments |
 | Reliability/resilience | Timeouts/retries have unit coverage in places | Add fault injection for provider/database/network failure, duplicate jobs/webhooks, restart behavior and graceful recovery |
 | Security SAST/DAST | Dependency, secret and anonymous ZAP baseline present | Evaluate CodeQL or equivalent SAST; add authenticated, authorised staging DAST and manual business-logic testing under rules of engagement |
 | Fuzz/property/mutation | Not systematic | Add schema/body/parser/property tests to security-critical pure functions; trial mutation testing on a bounded module before wider use |
 | AI/RAG evaluation | Extensive deterministic fixtures and historical failed/consumed acceptance work; grounding remains disabled | Start from the [AI continuation checkpoint](../AI_CONTINUATION.md) and restricted record. Resolve the open policy/validation gate before planning another fresh benchmark or provider run |
 | Academic/content quality | Seed and content logic tests exist | Add duplicate/provenance/licence/syllabus/answer/rubric validation and qualified teacher sampling before publishing real learning material |
-| Privacy/compliance | Policies and lifecycle controls exist; selected automated tests present | Prove guardian/withdrawal, DSAR/export, retention, deletion propagation, log redaction and backup behavior in controlled end-to-end checks |
+| Privacy/compliance | [Account lifecycle](../../tests/e2e/account-lifecycle.spec.ts) exercises withdrawal, follow-up decisions and deletion with synthetic identities | Verify live guardian notices, DSAR/export, deletion propagation, log redaction and backup recovery under separate approval |
 | Operations/observability/DR | Health, cron scripts, monitoring guidance and manual evidence process exists | Test alert delivery, missed-job detection, rollback, backup restoration, recovery objectives and deletion non-resurrection |
 | Exploratory/usability/UAT | Ad hoc evidence only | Create scenario charters, learner/support acceptance scripts and a repeatable sign-off record |
 | Independent review | Procurement-ready scope exists | Commission separately before large public/paid launch; automation cannot self-certify this gate |
@@ -98,25 +92,27 @@ and recovery coverage where applicable.
 
 | Area | Existing useful evidence | Highest-priority missing tests |
 | --- | --- | --- |
-| Registration, verification, login/logout | Handler tests, feedback tests, navbar state tests | Real browser/cookie/redirect journey, expired/reused links, session refresh/revocation, Turnstile-enabled staging, multi-tab state |
-| Password recovery and abuse lock | Route/client/helper tests | Complete email-link browser journey, shared-network behavior, alert/lock/recovery timing, replay and revocation against staging Auth |
-| Age and guardian authorization | Age/account helper tests and implemented routes | Adult/minor boundary dates, guardian approve/deny/expire/resend/withdrawal, restricted-session enforcement across every AI/WhatsApp route |
-| Profile/settings/account lifecycle | Selected component and lifecycle tests | Real persistence, validation/concurrency, deactivate/delete-confirm/cancel/purge, retention notices and scheduled processing |
-| Chat, history, citations and reports | Strong service/handler/fixture-browser coverage | Real Next/database journey, cross-account object denial, refresh/retry/idempotency, pagination/search, report-to-support lifecycle |
-| Materials, practice and past questions | Resource and progress unit tests | Browser/API/database journeys, draft conflicts, grading correctness, duplicate attempts, source/provenance gates, empty/error states |
-| Mock exams and AI marking/review | In-process lifecycle and marking tests | Real database transactions, simultaneous submissions, credit accounting, provider failure, evidence snapshots, learner/support browser journey |
-| Progress/dashboard/notifications | Service and selected component/route tests | Database-backed calculation fixtures, read-state concurrency, exact-link behavior and full browser refresh/polling states |
-| Payments/subscriptions | Webhook and ownership tests | Paystack test-mode checkout/verify/webhook contract, signature/replay/idempotency, amount/currency/reference integrity, renewal/cancel/refund behavior before enablement |
+| Registration, verification, login/logout | [Login, cookies and reload](../../tests/e2e/app.spec.ts), synthetic verification and cross-tab logout | Protected staging with real email, CAPTCHA and session refresh |
+| Password recovery and abuse lock | [Email callback tests](../../tests/e2e/provider-email.spec.ts) and synthetic lock/recovery journey | Delivery, timing, replay and revocation against staging Auth |
+| Age and guardian authorization | [Account lifecycle](../../tests/e2e/account-lifecycle.spec.ts) covers approval, denial, expiry, resend, withdrawal and follow-up decisions | Verify guardian notices and restrictions on the protected release candidate |
+| Profile/settings/account lifecycle | Synthetic deactivation, reactivation, deletion, cancellation and scheduled purge | Concurrent settings changes, deployed retention notices and deletion propagation |
+| Chat, history, citations and reports | [Student journeys](../../tests/e2e/student-journeys.spec.ts) cover search, reopen, retry and reporting. [API checks](./API_AUTHORIZATION_MATRIX.md) cover ownership. | Multi-page history and staff review through the browser. Citation checks remain separate from grounded release approval. |
+| Chat read-aloud | [Speech E2E](../../tests/e2e/chat-speech.spec.ts) exercises the queue, preparation, playback, replay and preference storage with synthetic audio by default. | Verify intelligibility and timing with provisioned voices and the paired web and worker revisions. [Speech handoff](../AI_CONTINUATION.md#read-aloud-handoff) |
+| Materials, practice and past questions | Draft recovery, submission, quiz review and progress after reload | Draft conflicts, duplicate attempts, source rights and empty/error states |
+| Mock exams and AI marking/review | Objective save, resume, grade and duplicate submission. Written review uses a pre-marked paper and seeded decision. | Concurrent submission, credit accounting, marking failure and actual support decision journey |
+| Progress/dashboard/notifications | Seeded dashboard, progress update and private review notification with read state | More calculation fixtures, concurrent read updates and polling across reloads |
+| Payments/subscriptions | [Synthetic verification and webhook delivery](../../tests/e2e/payments-cron.spec.ts) cover ownership and duplicate charges | Approved Paystack sandbox checkout, subscription lifecycle and refund checks before enablement |
 | WhatsApp | Signature, flow and retention tests | Provider sandbox callback/retry/dedup, consent/age restriction, deletion command and cross-channel identity behavior before enablement |
-| Email | Template-generating code and route tests | Link origin/expiry/replay, sender/reply-to, delivery/bounce/suppression, account/guardian/deletion/abuse messages in staging |
+| Email | [Local sender and recovery contracts](./REAL_NEXT_E2E_HARNESS.md#auth-and-email-contracts) check links, addressing and failure handling | Verify actual delivery, bounce and suppression behaviour on staging |
 | Upload/ingestion/CDR | Scanner/extraction unit tests; no approved public route | Isolated ClamAV/Ghostscript integration, signatures, decompression/output limits and cleanup before any route is exposed |
-| Scheduled jobs | Cron script tests | Authenticated invocation, duplicate/late/missed run, partial failure, alerting and database outcome in staging |
+| Scheduled jobs | Script tests and simulated catch-up, duplicate and retry cases for retention and recommendations | Verify deployed scheduling, alerting and database outcomes on staging |
 | Proxy, CSP and headers | Proxy/config/header unit tests and ZAP baseline | Deployed Cloudflare/Railway header chain, redirect/cookie behavior, CSP violation review and cache separation for authenticated content |
 
 ## Prioritised implementation workstreams
 
-The order below is intentional. Create each branch from the latest accepted
-testing baseline, not the original baseline commit.
+These are the original workstream objectives and exit criteria. Use the
+evidence tables above to identify unfinished checks. Follow the
+[testing branch rule](./README.md#branch-rule) before starting implementation.
 
 ### Priority 0 — make the evidence trustworthy
 
