@@ -62,7 +62,8 @@ approvals are held in the restricted company tracker, not this public repo.
 
 The local integration sequence starts at staging snapshot `9dab6c1`, then
 `fix/ai-calculation-readiness` (`09919f5`), `fix/ai-formula-contract`
-(`dd3ce28`) and `fix/ai-formula-scope`. Each depends on the preceding branch.
+(`dd3ce28`), `fix/ai-formula-scope` (`7962be4`) and
+`fix/ai-answer-key-scope`. Each depends on the preceding branch.
 See [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
 These are independent fixes tested on synthetic inputs. They do not recreate
 the missing tracing checkout or establish a pass on the original cases.
@@ -79,11 +80,12 @@ shared-environment work. Do not assume this stack has been released.
    result, reviewer decision, and stop conditions. Verify that the candidate
    and evidence are accessible and match before running anything. If they are
    unavailable or disagree, stop and report the gap; do not reconstruct a pass.
-3. The next **decision**, not an already authorized code change, is the
-   evidence-authority and formula-scoping policy for the unresolved diagnostic.
-   After that decision, the owner may approve a bounded correction and its
-   provider-free regression checks. Preserve both refusal and supported-answer
-   controls. Do not infer the policy from one synthetic fixture.
+3. Review the [answer-key boundary](GROUNDED_CHAT_STAGE_4.md#answer-key-boundary)
+   and formula scoping in the combined candidate. The next step is an
+   independent review of the source, the approved evidence policy, and the
+   trace and fixture provenance. Obtain the missing diagnostic checkout and
+   original reviewer record, or agree a separate replacement protocol with
+   the owner. A replacement must not be presented as the historical result.
 4. Only a separately approved protocol may authorize database or real-provider
    evaluation. Freeze the exact candidate and synthetic inputs first. Never
    rerun a consumed holdout as fresh acceptance, reuse real student data, or
