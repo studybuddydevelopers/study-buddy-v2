@@ -52,6 +52,12 @@ export type ValidatedEvidenceUnit = {
   allowedUses: AllowedEvidenceUse[];
   semanticComponents?: SemanticComponent[];
   semanticQuantityBindings?: SemanticQuantityBinding[];
+  methodAuthorities?: Array<{
+    kind: import("../capabilities/types").CalculationMethodKind;
+    capabilityId: string;
+    sourceLabel: string;
+    resourceChunkId: string;
+  }>;
 };
 
 export type CapabilitySupportRef = {
@@ -120,6 +126,15 @@ export function buildValidatedEvidenceUnits(
       quotedEvidence: capability.evidenceSpan.text,
       evidenceSpans: [capability.evidenceSpan],
       allowedUses: group.allowedUses,
+      methodAuthorities:
+        "calculationMethodKind" in capability && capability.calculationMethodKind
+          ? [{
+              kind: capability.calculationMethodKind,
+              capabilityId: capability.id,
+              sourceLabel: capability.sourceLabel,
+              resourceChunkId: capability.resourceChunkId,
+            }]
+          : undefined,
       semanticComponents: capability.semanticComponents,
       semanticQuantityBindings:
         projectSemanticQuantityBindings(
