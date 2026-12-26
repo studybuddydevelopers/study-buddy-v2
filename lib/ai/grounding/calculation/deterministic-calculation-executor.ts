@@ -250,14 +250,18 @@ export function renderCalculationExpression(
       return numberToText(values.get(normalizeKey(expression.quantityKey)) ?? NaN);
     case "CONSTANT":
       return numberToText(expression.value);
-    case "ADD":
-      return `${renderCalculationExpression(expression.left, values)} + ${renderCalculationExpression(expression.right, values)}`;
-    case "SUBTRACT":
-      return `${renderCalculationExpression(expression.left, values)} - ${renderCalculationExpression(expression.right, values)}`;
-    case "MULTIPLY":
-      return `${renderCalculationExpression(expression.left, values)} * ${renderCalculationExpression(expression.right, values)}`;
-    case "DIVIDE":
-      return `${renderCalculationExpression(expression.left, values)} / ${renderCalculationExpression(expression.right, values)}`;
+    default: {
+      const operators = { ADD: "+", SUBTRACT: "-", MULTIPLY: "*", DIVIDE: "/" };
+      const precedence = { ADD: 1, SUBTRACT: 1, MULTIPLY: 2, DIVIDE: 2 };
+      const operand = (child: CalculationExpression, right: boolean) => {
+        const text = renderCalculationExpression(child, values);
+        if (child.kind === "VALUE" || child.kind === "CONSTANT") return text;
+        // The printed expression must preserve the tree even for a right-hand quotient.
+        const difference = precedence[child.kind] - precedence[expression.kind];
+        return difference < 0 || (right && difference === 0) ? "(" + text + ")" : text;
+      };
+      return [operand(expression.left, false), operators[expression.kind], operand(expression.right, true)].join(" ");
+    }
   }
 }
 
