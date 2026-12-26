@@ -48,3 +48,13 @@ test("the Railway speech build keeps the non-root render check executable", asyn
   const finalStage = worker.slice(worker.lastIndexOf("FROM "));
   assert.match(finalStage, /USER nonroot[\s\S]*RUN \["\/opt\/study-buddy-speech\/bin\/python", "-B", "scripts\/speech\/check_voices\.py"\]/);
 });
+
+test("voice dependencies use a matching Python builder and interpreter, with no installer in the runtime", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const docker = await readFile(new URL("./speech/Dockerfile.railway", import.meta.url), "utf8");
+  const pins = [...docker.matchAll(/^FROM (python:\S+@sha256:[0-9a-f]{64}) AS (speech-build|python-runtime)$/gm)];
+  assert.deepEqual(pins.map(match => match[2]), ["speech-build", "python-runtime"]);
+  assert.equal(pins[0][1], pins[1][1]);
+  assert.match(docker, /pip check[\s\S]+pip uninstall -y setuptools pip/);
+  assert.match(docker.slice(docker.lastIndexOf("FROM ")), /find_spec.*ensurepip.*pip.*setuptools/);
+});
