@@ -1520,19 +1520,18 @@ function inferCalculationMethodKind(
       /\bratio(?:\s+allocation)?\s+method\b/i.test(text)) &&
     /\b(?:total\s+parts?|parts?|share|split|divide|multiply|labelled\s+part|add)\b/i.test(text)
   ) return "RATIO_ALLOCATION";
-  if (
-    /\b(?:percent(?:age)?\s+)?discount\b/i.test(text) &&
-    /\b(?:percentage|percent|rate|subtract|original|sale\s+price)\b/i.test(text)
-  ) {
+  if (/\b(?:unknown|unspecified|unavailable|missing|not|never|cannot)\b/i.test(text)) return undefined;
+  const worked = /\d+(?:\.\d+)?\s*(?:percent|%)\s+(?:discount|increase)\s+on\s+\d+(?:\.\d+)?\s+(?:is|equals)\s+\d/i.test(text);
+  if (/\bdiscount\b/i.test(text) && (worked ||
+    (/\b(?:subtract|reduce|deduct)\w*\b/i.test(text) && /\b(?:percentage|percent|rate)\b/i.test(text)))) {
     return "PERCENTAGE_DISCOUNT";
   }
-  if (
-    /\b(?:percent(?:age)?\s+)?increase\b/i.test(text) &&
-    /\b(?:percentage|percent|rate|add|original|new\s+value)\b/i.test(text)
-  ) {
+  if (/\bincrease\b/i.test(text) && (worked ||
+    (/\badd\w*\b/i.test(text) && /\b(?:percentage|percent|rate)\b/i.test(text)))) {
     return "PERCENTAGE_INCREASE";
   }
-  if (/\bpercentage[- ]of\b|\bpercent\s+of\b/i.test(text)) {
+  if (/\bpercent(?:age)?[- ]of\b/i.test(text) &&
+      /\b(?:multipli\w*|times|x)\b|\*/i.test(text) && /\b(?:100|percentage rate)\b/i.test(text)) {
     return "PERCENTAGE_OF";
   }
   return undefined;
