@@ -141,6 +141,8 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       sourceLabel: labels.get(chunk.id) ?? "CONFLICT_ONLY",
       subjectId: chunk.subjectId ?? "",
       topicId: chunk.topicId ?? undefined,
+      subjectName: chunk.subjectId === input.context.subjectId ? input.context.subjectName ?? undefined : undefined,
+      topicTitle: chunk.topicId && chunk.topicId === input.context.topicId ? input.context.topicTitle ?? undefined : undefined,
       title: chunk.title ?? chunk.resourceTitle,
       content: chunk.content,
     }));
