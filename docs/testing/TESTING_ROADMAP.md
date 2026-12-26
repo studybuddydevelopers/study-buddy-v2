@@ -1,7 +1,7 @@
 # Testing baseline and roadmap
 
 Original review: 24 November 2026. AI evaluation checkpoint: 11 December
-2026. Test inventory refreshed against staging `499b7c3` on 26 December 2026.
+2026. Test inventory refreshed against staging `e11807a` on 26 December 2026.
 
 Original source revision: `45fbb9d60279c0265dcaea1eb73de23fd376041b`
 
