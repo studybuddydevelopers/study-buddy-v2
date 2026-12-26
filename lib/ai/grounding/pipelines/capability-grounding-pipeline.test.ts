@@ -416,6 +416,19 @@ describe("Stage 4.1 capability grounding pipeline", () => {
       chunks: [retrievedChunk("Evaporation occurs at the surface.")],
     },
     {
+      label: "definition scoped to a different formula",
+      message: "Give the pressure formula and define P.",
+      chunks: [
+        retrievedChunk("Pressure: P = force / area.", { id: "pressure" }),
+        retrievedChunk("Power: P = voltage x current, where P means power.", { id: "power" }),
+      ],
+    },
+    {
+      label: "same symbols but different operation",
+      message: "What does F mean in P = F x A?",
+      chunks: [retrievedChunk("P = F / A, where F means force.")],
+    },
+    {
       label: "same-scope conflict",
       message: "What is osmosis?",
       chunks: [
@@ -439,6 +452,23 @@ describe("Stage 4.1 capability grounding pipeline", () => {
     expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
     expect(provider.structuredInputs).toHaveLength(0);
     expect(provider.generateInputs).toHaveLength(0);
+  });
+
+  it("only sends and cites the formula for the requested shape", async () => {
+    const { outcome, provider } = await runPipeline({
+      message: "Give the surface area formula for a square.",
+      chunks: [
+        retrievedChunk("For a rectangle, surface area: A = length x width.", { id: "rectangle" }),
+        retrievedChunk("For a square, surface area: A = side x side.", { id: "square" }),
+      ],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(provider.structuredInputs).toHaveLength(1);
+    const prompt = provider.structuredInputs[0].messages.map((message) => message.content).join(" ");
+    expect(prompt).not.toContain("length x width");
+    expect(outcome.content).toContain("side x side");
+    expect(outcome.citations.map((citation) => citation.resourceChunkId)).toEqual(["square"]);
   });
 
   it("skips provider for incomplete multi-part requests", async () => {
