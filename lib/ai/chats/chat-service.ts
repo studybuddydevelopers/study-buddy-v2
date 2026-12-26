@@ -21,7 +21,7 @@ import type {
 import { getLegacyNigerianContextPromptRules } from "@/lib/ai/prompts/nigerian-context";
 import { getPaginationMeta } from "@/lib/pagination";
 import { prisma } from "@/lib/prisma";
-import { isGroundedChatEnabled } from "@/lib/ai/grounding/config";
+import { getSelectedGroundingPipeline, isGroundedChatEnabled } from "@/lib/ai/grounding/config";
 import {
   GroundedGenerationService,
   type GroundedGenerationOutcome,
@@ -643,11 +643,13 @@ export class ChatService {
     const titleMessages = initialized.titleMessages;
     if (!titleMessages) return this.generateAndPersist(initialized, "send");
 
-    // Start naming alongside the answer, outside the database transaction.
-    // The short auxiliary call uses the existing provider token-budget guard.
-    const titlePromise = Promise.resolve()
-      .then(() => generateChatTitle(this.getProvider(), titleMessages))
-      .catch(() => null);
+    // Capability chat must not send a title prompt or copy private question
+    // text into the searchable sidebar, including on a refusal.
+    const titlePromise = this.isGroundedEnabled() && this.getGroundingService().usesCapability
+      ? Promise.resolve(truncateTitle(initialized.chat.subject?.name || "Study session"))
+      : Promise.resolve()
+          .then(() => generateChatTitle(this.getProvider(), titleMessages))
+          .catch(() => null);
     const [result, title] = await Promise.all([
       this.generateAndPersist(initialized, "send"),
       titlePromise,
@@ -692,7 +694,7 @@ export class ChatService {
               clientRequestId: input.clientRequestId,
             },
           },
-          include: requestInclude,
+          include: this.isGroundedEnabled() ? requestIncludeWithGrounding : requestInclude,
         });
 
         if (existing) {
@@ -781,7 +783,7 @@ export class ChatService {
     const chat = await this.findOwnedActiveChat(this.db, userId, chatId);
     const request = await this.db.aiGenerationRequest.findUnique({
       where: { chatId_clientRequestId: { chatId, clientRequestId } },
-      include: requestInclude,
+      include: this.isGroundedEnabled() ? requestIncludeWithGrounding : requestInclude,
     });
 
     if (!request) {
@@ -835,7 +837,7 @@ export class ChatService {
       if (acquired.count !== 1) {
         const latest = await tx.aiGenerationRequest.findUnique({
           where: { id: requestId },
-          include: requestInclude,
+          include: this.isGroundedEnabled() ? requestIncludeWithGrounding : requestInclude,
         });
 
         if (!latest) {
@@ -1014,10 +1016,15 @@ export class ChatService {
     initialized: InitializedGeneration | RetryAcquireResult,
     source: "send" | "retry"
   ) {
-    const outcome = await this.getGroundingService().generate({
-      context: await this.buildGroundedContext(initialized),
-      provider: this.getProvider(),
-    });
+    let outcome: GroundedGenerationOutcome;
+    try {
+      outcome = await this.getGroundingService().generate({
+        context: await this.buildGroundedContext(initialized),
+        provider: this.getProvider(),
+      });
+    } catch (error) {
+      outcome = { kind: "FAILED", failureCode: mapServiceFailureCode(error) };
+    }
 
     if (outcome.kind === "FAILED") {
       const request = await this.markGroundedGenerationFailed(
@@ -1467,7 +1474,9 @@ export class ChatService {
   private getGroundingService() {
     if (this.options.groundingService) return this.options.groundingService;
     if (!this.resolvedGroundingService) {
-      this.resolvedGroundingService = new GroundedGenerationService();
+      this.resolvedGroundingService = new GroundedGenerationService({
+        pipeline: getSelectedGroundingPipeline(),
+      });
     }
     return this.resolvedGroundingService;
   }
