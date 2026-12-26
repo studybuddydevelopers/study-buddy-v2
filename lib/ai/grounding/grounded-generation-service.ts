@@ -7,7 +7,7 @@ import type {
   StructuredChatModelProvider,
 } from "@/lib/ai/chat/types";
 import { supportsStructuredGeneration } from "@/lib/ai/chat/types";
-import { getConfiguredEmbeddingProvider } from "@/lib/ai/embeddings/provider";
+import { embedConfiguredQuery } from "@/lib/ai/embeddings/provider";
 import type { EmbeddingProvider } from "@/lib/ai/embeddings/types";
 import { PostgresResourceSearchRepository } from "@/lib/resources/retrieval/postgres-resource-search-repository";
 import type {
@@ -191,12 +191,11 @@ export class GroundedGenerationService {
       const activeConfiguration = await searchRepository.getActiveEmbeddingConfiguration();
       activeConfigurationId = activeConfiguration?.id ?? null;
       if (activeConfiguration) {
-        const embeddingProvider =
-          this.options.embeddingProvider ?? getConfiguredEmbeddingProvider();
-        queryEmbedding = await embeddingProvider.embedQuery(retrievalQuery);
+        queryEmbedding = await embedConfiguredQuery(retrievalQuery, activeConfiguration, this.options.embeddingProvider);
       }
 
       const candidates = await searchRepository.hybridSearch({
+        configurationId: activeConfiguration?.id,
         query: retrievalQuery,
         queryEmbedding,
         filters: {
