@@ -579,6 +579,7 @@ describe("calculation integrity", () => {
 describe("capability evidence authority", () => {
   it.each([
     "For Question 8 from Paper 1 or Paper 2, state the formula for pressure.",
+    "For Question 8 from Paper I or Paper II, state the formula for pressure.",
     "For Question 8 from 2021 or 2022, state the formula for pressure.",
     "For Question 8 or Question 9, state the formula for pressure.",
   ])("clarifies conflicting question references before retrieval: %s", async (message) => {
@@ -648,6 +649,7 @@ describe("capability evidence authority", () => {
   it.each([
     ["Explain Question 8.", "2021", "2022"],
     ["Explain Question 8 from 2022.", "2022 Paper 1", "2022 Paper 2"],
+    ["Explain Question 8 from 2022.", "2022 Paper I", "2022 Paper II"],
     ["Explain Question 8.", "2022", ""],
   ])("asks for the paper before selecting ambiguous keys: %s / %s / %s", async (message, first, second) => {
     const { outcome, provider } = await runPipeline({
@@ -659,6 +661,27 @@ describe("capability evidence authority", () => {
     expect(outcome).toMatchObject({ kind: "INSUFFICIENT_CONTEXT", content: expect.stringMatching(/year.*paper/i) });
     expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
     expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it.each([
+    ["2022 Paper II", "2022 Paper 2", "Question 8. Answer: 15."],
+    ["2022 Paper 2", "2022 Paper II", "Question 8. Answer: 15."],
+    ["2022 Paper 2", "2022 Paper 2", "Question 8. A prize is 2000 naira. Answer: 15."],
+    ["2022 Paper 2, mentioning a prize of 2000 naira", "2022 Paper 2", "Question 8. Answer: 15."],
+  ])("matches paper identifiers separately from operands: %s / %s", async (requested, paper, content) => {
+    const { outcome } = await runPipeline({
+      message: "Explain Question 8 from " + requested + ".",
+      chunks: [retrievedChunk(content, { chunkType: "MARK_SCHEME", resourceTitle: "Science " + paper })],
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(1);
+  });
+
+  it("does not mistake a numeric answer for the exam year", async () => {
+    const { outcome } = await runPipeline({
+      message: "Explain Question 8 from 2000.",
+      chunks: [retrievedChunk("Question 8. Answer: 2000.", { chunkType: "MARK_SCHEME" })],
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
   });
 
   it("selects the requested paper even when the other answer is identical", async () => {
