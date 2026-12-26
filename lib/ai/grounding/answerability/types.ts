@@ -18,6 +18,7 @@ export type AnswerabilityClassification =
   | "INSUFFICIENT_CONTEXT";
 
 export type AnswerabilityRefusalReason =
+  | "AMBIGUOUS_QUESTION"
   | "MISSING_REQUIRED_EVIDENCE"
   | "UNRESOLVED_CONFLICT"
   | "UNSAFE_REQUEST"
