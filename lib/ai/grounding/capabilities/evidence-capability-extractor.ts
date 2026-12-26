@@ -2120,7 +2120,10 @@ export function detectFormulaConflicts(
   const grouped = new Map<string, FormulaCapability[]>();
   for (const capability of capabilities) {
     for (const formula of capability.formulas) {
-      const output = formulaOutputKey(formula);
+      // Compare the same equation scope whether or not one document defines its LHS.
+      const output = formula.canonicalConcept && !formula.definedOutput &&
+        formula.outputQuantity && normalizeSymbol(formula.outputQuantity)
+        ? formula.canonicalConcept.id : formulaOutputKey(formula);
       const scope = compactStrings([formula.canonicalConcept?.id, output]).join(":") || "unknown";
       const key = `formula:${scope}`;
       grouped.set(key, [...(grouped.get(key) ?? []), formula]);
