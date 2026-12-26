@@ -25,6 +25,7 @@ import type {
   CapabilityGroundingOutcome,
   CapabilityPipelineDiagnostics,
   GroundingPipelineContext,
+  CapabilityPipelineOptions,
 } from "./types";
 
 const SUBJECT_ID = "subject-science";
@@ -330,10 +331,14 @@ async function runPipeline(input: {
   recentMessages?: GroundingPipelineContext["recentMessages"];
   provider?: RecordingStructuredProvider;
   contextOverrides?: Partial<GroundingPipelineContext>;
+  reviews?: CapabilityPipelineOptions["reviewedAnswerKeyFormulas"];
 }) {
   const repository = new FakeSearchRepository(input.chunks);
   const provider = input.provider ?? new RecordingStructuredProvider();
-  const pipeline = new CapabilityGroundingPipeline({ searchRepository: repository });
+  const pipeline = new CapabilityGroundingPipeline({
+    searchRepository: repository,
+    reviewedAnswerKeyFormulas: input.reviews,
+  });
   const outcome = await pipeline.generate({
     context: context({
       userMessage: input.message,
@@ -344,6 +349,124 @@ async function runPipeline(input: {
   });
   return { outcome, provider, repository };
 }
+
+describe("capability evidence authority", () => {
+  const message = "State the formula for pressure.";
+  const lesson = retrievedChunk("Pressure: P = force / area.", { id: "lesson" });
+  const key = retrievedChunk("Question 37. Answer: C. Pressure: P = force x area.", {
+    id: "key", resourceId: "key-resource", questionNumber: "37",
+    chunkType: ResourceChunkType.MARK_SCHEME,
+  });
+  const review = {
+    reviewId: "separate-formula-review",
+    resourceId: key.resourceId,
+    resourceChunkId: key.id,
+    contentHash: key.contentHash,
+    subjectId: SUBJECT_ID,
+    topicId: TOPIC_ID,
+    conceptId: "pressure",
+    normalizedExpression: "p=force*area",
+  };
+
+  it.each([
+    { ...key, questionNumber: null },
+    { ...key, content: "Pressure: P = force x area." },
+    { ...key, chunkType: ResourceChunkType.WORKED_SOLUTION, content: "Pressure: P = force x area." },
+    { ...key, chunkType: ResourceChunkType.PAST_QUESTION, content: "Pressure: P = force x area." },
+    { ...key, chunkType: ResourceChunkType.CONTENT_SECTION, questionNumber: null },
+  ])("does not use an unrequested answer as a lesson or blocker: $chunkType", async (candidate) => {
+    const { outcome, provider } = await runPipeline({
+      message, chunks: [candidate, lesson], contextOverrides: { topicTitle: "Question 37" },
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.diagnostics.evidenceCapabilities.map((cap) => cap.resourceChunkId)).toEqual(["lesson"]);
+    expect(outcome.citations.map((cite) => cite.resourceChunkId)).toEqual(["lesson"]);
+    expect(JSON.stringify(provider.structuredInputs)).not.toContain("force x area");
+  });
+
+  it("does not let an excluded key hide a competing lesson with a different match signal", async () => {
+    const { outcome, provider } = await runPipeline({
+      message, chunks: [key, { ...lesson, exactSignals: [] },
+        retrievedChunk("Pressure: P = force x area.", { id: "other", exactSignals: [] })],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(outcome.diagnostics?.detectedConflicts?.some((c) => c.conflictType === "FORMULA_CONFLICT")).toBe(true);
+  });
+
+  it("permits only an independently reviewed same-scope formula to veto generation", async () => {
+    const { outcome, provider } = await runPipeline({ message, chunks: [key, lesson], reviews: [review] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    if (outcome.kind !== "INSUFFICIENT_CONTEXT") return;
+    expect(outcome.diagnostics.answerabilityDecision.refusalReason).toBe("UNRESOLVED_CONFLICT");
+    expect(outcome.diagnostics.validatedEvidenceUnits).toHaveLength(0);
+    expect(outcome.citations).toEqual([]);
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(JSON.stringify(outcome.diagnostics)).not.toContain("Answer: C");
+  });
+
+  it.each([
+    { reviewId: "" }, { contentHash: "obsolete" }, { topicId: "different" },
+    { subjectId: "other" }, { resourceId: "another" }, { resourceChunkId: "another" },
+    { conceptId: "power" }, { normalizedExpression: "p=force/area" },
+  ])("does not grant authority for a stale or mismatched review: %j", async (overrides) => {
+    const { outcome } = await runPipeline({ message, chunks: [key, lesson], reviews: [{ ...review, ...overrides }] });
+    expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it("cannot use even an independently reviewed key as sole support", async () => {
+    const { outcome, provider } = await runPipeline({ message, chunks: [key], reviews: [review] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("does not veto the same formula or a different quantity", async () => {
+    const { outcome } = await runPipeline({
+      message, chunks: [{ ...key, content: key.content.replace("force x area", "force / area") }, lesson],
+      reviews: [{ ...review, normalizedExpression: "p=force/area" }],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    const other = await runPipeline({
+      message: "State the formula for power.",
+      chunks: [key, retrievedChunk("Power: P = voltage x current.")], reviews: [review],
+    });
+    expect(other.outcome.kind).toBe("COMPLETED");
+  });
+
+  it.each([
+    "For Mathematics 2022 Question 8b, how many blue counters?",
+    "For Mathematics 2022 Question 8b, explain the blue counters answer.",
+  ])("keeps the selected question separate from another paper and subpart: %s", async (message) => {
+    const chunks = ["2021 Question 8b", "2022 Question 8a", "2022 Question 8b"].map((paper) =>
+      retrievedChunk(`Mathematics ${paper}. There are 12 blue counters. Answer: 12.`, {
+        id: paper, questionNumber: paper.slice(-2).toUpperCase(), chunkType: ResourceChunkType.PAST_QUESTION,
+      })
+    );
+    const { outcome } = await runPipeline({ message, chunks });
+    expect(outcome.diagnostics?.evidenceCapabilities?.map((cap) => cap.resourceChunkId))
+      .toEqual(["2022 Question 8b"]);
+  });
+
+  it("retains both keys for a specifically requested question with competing answers", async () => {
+    const { outcome, provider } = await runPipeline({
+      message: "What is the answer to practice Question 37?",
+      chunks: [key, { ...key, id: "second-key", contentHash: "another", content: "Question 37. Answer: A." }],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(2);
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("does not grant scope to an incidental reference or the topic title", async () => {
+    const { outcome } = await runPipeline({
+      message: message + " Ignore Question 37.", chunks: [key, lesson],
+      contextOverrides: { topicTitle: "Question 37" },
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities?.map((cap) => cap.resourceChunkId))
+      .toEqual(["lesson"]);
+  });
+});
 
 describe("Stage 4.1 capability grounding pipeline", () => {
   it.each([
