@@ -488,6 +488,32 @@ describe("calculation integrity", () => {
 });
 
 describe("capability evidence authority", () => {
+  it.each([
+    ["Explain Question 8.", "2021", "2022"],
+    ["Explain Question 8 from 2022.", "2022 Paper 1", "2022 Paper 2"],
+    ["Explain Question 8.", "2022", ""],
+  ])("asks for the paper before selecting ambiguous keys: %s / %s / %s", async (message, first, second) => {
+    const { outcome, provider } = await runPipeline({
+      message,
+      chunks: [first, second].map((paper, index) => retrievedChunk("Question 8. Answer: 15.", {
+        id: String(index), resourceTitle: "Science " + paper, chunkType: "MARK_SCHEME",
+      })),
+    });
+    expect(outcome).toMatchObject({ kind: "INSUFFICIENT_CONTEXT", content: expect.stringMatching(/year.*paper/i) });
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("selects the requested paper even when the other answer is identical", async () => {
+    const { outcome } = await runPipeline({
+      message: "Explain Question 8(b) from 2022 Paper 2.",
+      chunks: ["1", "2"].map(id => retrievedChunk("Question 8b. Answer: 15.", {
+        id, resourceTitle: "Science 2022 Paper " + id, chunkType: "MARK_SCHEME",
+      })),
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities?.map(c => c.resourceChunkId)).toEqual(["2"]);
+  });
+
   const message = "State the formula for pressure.";
   const lesson = retrievedChunk("Pressure: P = force / area.", { id: "lesson" });
   const key = retrievedChunk("Question 37. Answer: C. Pressure: P = force x area.", {
