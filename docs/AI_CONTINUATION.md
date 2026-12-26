@@ -1,6 +1,7 @@
 # AI continuation checkpoint
 
-Status checked: 11 December 2026. **DO_NOT_ENABLE** grounded chat.
+Grounding checkpoint: 11 December 2026. **DO_NOT_ENABLE** grounded chat.
+Speech source comparison: 26 December 2026.
 
 This is the public-safe entry point for someone resuming AI work without the
 earlier conversation. It is a dated handoff, not a live approval or a substitute
@@ -24,22 +25,23 @@ resource-grounded or citation-backed.
 
 ## Read-aloud handoff
 
-PR #102 merged the private queue into protected staging. Its initial voice
-trial confirmed background audio delivery and exposed long CPU generation times.
-The replacement uses British English and American English voices from Kokoro
-on the same private worker. The [speech guide](../scripts/speech/README.md)
-contains asset provisioning, legacy preference mapping, and verification.
+Staging `499b7c3` includes the private speech queue, progressive playback and
+opening preparation. Main `3e74c81` does not. The [speech guide](../scripts/speech/README.md)
+covers Kokoro assets, British and American English voices, legacy preference
+mapping and the paired web and worker rollout.
 
 1. Match the feature candidate to the test record and check staging's current
    web and worker revisions.
-2. Exercise both voices in the disposable harness. Compare audio with the source
-   text, including Nigerian place names, prices and maths.
+2. Exercise both voice settings in the [disposable harness](testing/REAL_NEXT_E2E_HARNESS.md#local-execution).
+   By default, its synthetic audio checks the queue and playback, not pronunciation.
+   For listening checks, [provision the actual voices](../scripts/speech/README.md#local-verification)
+   and compare both with synthetic replies including Nigerian place names, prices and maths.
 3. Follow the speech guide and [migration runbook](DEPLOYMENT.md#database-changes)
    for the staging cutover. Verify the new database default and job constraint
    before activating the paired web and worker release.
-4. Test both options, cancellation, stored preferences and cached playback on
-   protected staging. Record timing and listening evidence privately before
-   production promotion.
+4. On protected staging, check both voices, cancellation, stored preferences
+   and cached playback. Verify that preparation alone never plays audio.
+   Record timing and listening evidence privately before production promotion.
 
 ## Current Stage 4.1 checkpoint
 
