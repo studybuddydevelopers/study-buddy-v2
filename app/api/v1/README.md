@@ -92,7 +92,7 @@ AI
 
 General-chat note: `/ai/chats/*` provides persistence, ownership checks, idempotency, retry-safe lifecycle tracking, and a provider-neutral chat adapter. With grounded chat disabled, answers are not based on approved Study Buddy resources and must not be described as verified or citation-backed.
 
-Grounded-chat note: the Stage 4 TEACH path and citation preview route exist but are **not approved for enablement**. Keep `AI_GROUNDED_CHAT_ENABLED=false`. Stage 4.1's capability pipeline is evaluation-only and is not wired into ordinary chat. HINT, SOLVE, MARK, public web search, and unrestricted fallback are not implemented.
+Grounded-chat note: the Stage 4 TEACH path and citation preview route exist but are **not approved for enablement**. Keep `AI_GROUNDED_CHAT_ENABLED=false`. The capability pipeline can be tested through the development chat service; it is not selectable by the client or available in production. HINT, SOLVE, MARK, public web search, and unrestricted fallback are not implemented.
 
 Past Questions
 --------------
