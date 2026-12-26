@@ -352,6 +352,71 @@ async function runPipeline(input: {
   return { outcome, provider, repository };
 }
 
+describe("formula scope and completeness", () => {
+  const quantities = "V means voltage in volts. I means current in amperes. R means resistance in ohms.";
+  const lawRequest = "State Ohm's law and give the units of voltage, current and resistance.";
+
+  it("requires the law as well as each requested unit", async () => {
+    const { outcome } = await runPipeline({
+      message: lawRequest,
+      chunks: [retrievedChunk("Ohm's law: V = I x R. " + quantities)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    for (const term of ["V = I x R", "volts", "amperes", "ohms"]) {
+      expect(outcome.content).toContain(term);
+    }
+  });
+
+  it("does not add a law requirement when the law only scopes a units question", async () => {
+    const { outcome } = await runPipeline({
+      message: "In Ohm's law, give the units of voltage, current and resistance.",
+      chunks: [retrievedChunk(quantities)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    expect(outcome.diagnostics?.taskOutputMode).toBe("GENERAL_PROSE");
+  });
+
+  it.each([quantities, "Ohm's law: V = I x R. V means voltage in volts. I means current in amperes."])(
+    "refuses an incomplete law and units answer: %s", async content => {
+      const { outcome, provider } = await runPipeline({
+        message: lawRequest, chunks: [retrievedChunk(content)],
+      });
+      expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+      expect(provider.structuredInputs).toHaveLength(0);
+    }
+  );
+
+  it.each([
+    ["triangle", "COMPLETED"],
+    ["rectangle", "INSUFFICIENT_CONTEXT"],
+  ])("retains the shape and quantity across a variable request for a %s", async (shape, kind) => {
+    const { outcome } = await runPipeline({
+      message: "What is the area formula for a " + shape + "? Define b and h.",
+      chunks: [retrievedChunk("Area of a triangle: A = 1/2 x b x h, where A is area, b is the base and h is the perpendicular height. Height meets the base at a right angle.")],
+    });
+    expect(outcome.kind).toBe(kind);
+    if (outcome.kind !== "COMPLETED") return;
+    for (const term of ["1/2 x b x h", "base", "perpendicular height"]) {
+      expect(outcome.content).toContain(term);
+    }
+  });
+
+  it.each([
+    ["mass / volume", "COMPLETED"],
+    ["volume / mass", "INSUFFICIENT_CONTEXT"],
+    ["mass / area", "INSUFFICIENT_CONTEXT"],
+  ])("compares per-unit definitions with %s on follow-up", async (expression, kind) => {
+    const { outcome } = await runPipeline({
+      message: "What is its formula?",
+      recentMessages: [{ role: "USER", content: "What is density?" }],
+      chunks: [retrievedChunk("Density is mass per unit volume. Density = " + expression + ".")],
+    });
+    expect(outcome.kind).toBe(kind);
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("mass / volume");
+  });
+});
+
 describe("grounded query embedding identity", () => {
   const active: ResourceEmbeddingConfiguration = {
     id: "current", provider: "fake", model: "fixture", dimensions: 4, embeddingVersion: 1,
