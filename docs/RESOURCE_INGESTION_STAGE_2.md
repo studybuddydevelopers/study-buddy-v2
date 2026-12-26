@@ -57,7 +57,10 @@ Low-quality extraction is not automatically approved.
 
 ## Legacy Past Questions
 
-Verify the target database, source rights and report destination before using
+Use the [environment mapping](DEPLOYMENT.md#database-changes) to confirm
+which database the CLI will use. This operation copies content into resource
+records. It is separate from applying Prisma schema migrations. Verify the
+source rights and report destination before using
 the [migration CLI](../scripts/migrate-past-questions-to-resources.ts). For
 an isolated check, use synthetic records and start with a bounded preview.
 The report is printed to the terminal even if you also save it.
@@ -66,7 +69,10 @@ The report is printed to the terminal even if you also save it.
 npm run resources:migrate-past-questions -- --dry-run --limit=10
 ```
 
-The preview skips resource creation. A sample does not cover the full dataset.
+The preview skips resource creation. Check the reported scope. Pass one mode
+flag only. The CLI takes the last of `--apply` and `--dry-run`, and an invalid
+or non-positive limit can leave the run unbounded. A sample covers only the
+selected questions.
 For an approved migration, preview the entire intended scope and review the
 report first. Only use `--apply` with separate write approval for that target
 and scope. The optional `--report=` argument takes a file path and replaces
