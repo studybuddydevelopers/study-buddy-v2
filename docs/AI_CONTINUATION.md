@@ -1,6 +1,6 @@
 # AI continuation checkpoint
 
-Status checked: 11 December 2026. **DO_NOT_ENABLE** grounded chat.
+Grounded tutor status checked: 26 December 2026. **DO_NOT_ENABLE** grounded chat.
 
 This is the public-safe entry point for someone resuming AI work without the
 earlier conversation. It is a dated handoff, not a live approval or a substitute
@@ -57,6 +57,17 @@ are **not in this checkout**. Do not assume that a passing test here, a local
 report, or a commit from another Git object store describes the same candidate.
 The exact candidate identity, artifact manifest, case-level findings, and
 approvals are held in the restricted company tracker, not this public repo.
+
+## Independent engineering candidate
+
+The local integration sequence starts at staging snapshot `9dab6c1`, then
+`fix/ai-calculation-readiness` (`09919f5`), `fix/ai-formula-contract`
+(`dd3ce28`) and `fix/ai-formula-scope`. Each depends on the preceding branch.
+See [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
+These are independent fixes tested on synthetic inputs. They do not recreate
+the missing tracing checkout or establish a pass on the original cases.
+Reconcile the current candidate with the restricted record before any
+shared-environment work. Do not assume this stack has been released.
 
 ## How to resume safely
 
