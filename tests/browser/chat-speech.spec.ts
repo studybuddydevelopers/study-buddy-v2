@@ -3,8 +3,13 @@ import { chat } from "./fixture/data";
 
 test("reads a response, caches it and uses the selected voice", async ({ page }) => {
   await page.addInitScript(() => {
-    HTMLMediaElement.prototype.play = async function () {};
+    HTMLMediaElement.prototype.play = async function () { this.dispatchEvent(new Event("playing")); };
     HTMLMediaElement.prototype.pause = function () {};
+  });
+  const reports: unknown[] = [];
+  await page.route("**/api/v1/ai/speech-metrics", (route) => {
+    reports.push(route.request().postDataJSON());
+    return reports.length === 1 ? route.abort() : route.fulfill({ status: 204 });
   });
   let preferred = "en-GB";
   const requests: string[] = [];
@@ -43,4 +48,9 @@ test("reads a response, caches it and uses the selected voice", async ({ page })
   await expect.poll(() => preferred).toBe("en-US");
   await read.click();
   await expect.poll(() => requests).toEqual(["en-GB", "en-US"]);
+  await expect.poll(() => reports).toEqual([
+    { outcome: "started", voice: "en-GB", playback: "download", latency_ms: expect.any(Number) },
+    { outcome: "started", voice: "en-GB", playback: "replay", latency_ms: expect.any(Number) },
+    { outcome: "started", voice: "en-US", playback: "download", latency_ms: expect.any(Number) },
+  ]);
 });
