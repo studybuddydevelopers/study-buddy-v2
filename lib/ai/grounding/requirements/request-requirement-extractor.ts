@@ -805,11 +805,19 @@ function buildWorkedExampleRequirement(question: string): RequirementDraft | und
   };
 }
 
+export function questionReferences(text: string) {
+  return Array.from(text.matchAll(/\b(?:question|q)\s*#?\s*(\d{1,3})(?:([a-z])\b|\s*\(([a-z])\)|\b)/gi),
+    match => ({
+      index: match.index,
+      number: match[1] + (match[2] ?? match[3] ?? "").toLowerCase(),
+    }));
+}
+
 function extractQuestionReference(question: string): RequestRequirements["questionReference"] {
   // Only an active question reference can grant access to answer material.
   // Never use the retrieval query, which may contain unrelated context.
   const task = question.replace(/"[^"]*"/g, " ");
-  const references = [...task.matchAll(/\b(?:question|q)\s*#?\s*(\d{1,3}[a-z]?)\b/gi)];
+  const references = questionReferences(task);
   if (references.length !== 1) return undefined;
   const [reference] = references;
   const before = task.slice(0, reference.index).trim();
@@ -818,8 +826,9 @@ function extractQuestionReference(question: string): RequestRequirements["questi
     return undefined;
   }
   if (/\b(?:not|ignore|except|exclude|disregard|without)\b/i.test(before)) return undefined;
-  const year = before.match(/\b(?:19|20)\d{2}\b/)?.[0];
-  return { number: reference[1].toLowerCase(), ...(year ? { year } : {}) };
+  const years = [...new Set(task.match(/\b(?:19|20)\d{2}\b/g))];
+  if (years.length > 1) return undefined;
+  return { number: reference.number, ...(years.length ? { year: years[0] } : {}) };
 }
 
 function buildReferencedAnswerRequirement(question: string): RequirementDraft | undefined {
