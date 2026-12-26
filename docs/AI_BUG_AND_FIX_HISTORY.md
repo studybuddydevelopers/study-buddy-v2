@@ -112,6 +112,7 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-045 | Formula answers could swap unit meanings, mix definitions across equations, omit requested terms, or reject addition and subtraction. | Bind variables to quantities and scoped equation references, cite validated definitions, and retain additive expressions. See [formula evidence tests](../lib/ai/grounding/pipelines/capability-grounding-pipeline.test.ts). | 1,063 offline grounding and retrieval tests passed. Not release approval. |
 | AI-046 | General requests for symbol meanings could import a definition from a different equation. | Resolve each symbol against the selected formula and preserve the expression's letter case. Reject incomplete symbolic explanations before generation. | Offline regression tests; no activation. |
 | AI-047 | Different papers could supply the same question number or lose their identity during deduplication. | Preserve candidates for question lookups, match numbered papers and ask for clarification across ambiguous paper or year references. | Offline regression tests; no activation. |
+| AI-048 | Unnumbered exam material could support general lessons. | Check source and chunk type independently of printed question numbers. Keep specific questions eligible for matching requests and reviewed keys restricted to conflict checks. | Offline regression tests; no activation. |
 
 ## AI-assisted written marking
 
