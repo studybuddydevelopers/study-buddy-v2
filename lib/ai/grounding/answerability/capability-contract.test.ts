@@ -184,7 +184,28 @@ describe("Stage 4.1 capability cross-layer contract", () => {
       expect(result.decision.validatedEvidenceUnits.some((unit) =>
         unit.allowedUses.includes("CALCULATE")
       )).toBe(true);
+      expect(result.decision.calculationReadiness?.status).toBe("READY");
     }
+
+    const discount = runContract(cases[0]!.request, [chunk(cases[0]!.evidence)]);
+    expect(discount.decision.calculationReadiness?.contract.authorisedMethods.map(
+      (method) => ({
+        output: method.outputQuantityKey,
+        inputs: method.inputQuantityKeys,
+        operation: method.operation,
+      })
+    )).toEqual([
+      {
+        output: "percentage:amount",
+        inputs: ["percentage:rate", "percentage:base"],
+        operation: "PERCENTAGE_OF",
+      },
+      {
+        output: "percentage:sale-price",
+        inputs: ["percentage:base", "percentage:amount"],
+        operation: "-",
+      },
+    ]);
   });
 
   it("composes comparison sides from one or multiple authorised chunks", () => {
