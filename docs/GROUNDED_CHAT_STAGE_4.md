@@ -75,6 +75,84 @@ must be run only under an approved, bounded protocol against an approved
 target. This public guide intentionally does not contain instructions for
 rerunning consumed holdouts.
 
+## Offline integration checks
+
+On 26 December 2026 the evaluation-only calculation changes were reconciled
+with staging at `9dab6c1`. The [readiness check](../lib/ai/grounding/calculation/calculation-readiness.ts)
+verifies the calculation plan before generation. Missing authorised inputs
+or methods must not be treated as successful answers, and an internal plan
+error is distinct from insufficient evidence. The supporting evidence must
+cover the operands and steps used, not just the result.
+
+The calculation integration passed 958 targeted offline tests and TypeScript.
+Lint reported two pre-existing unused helpers. These checks do not reproduce
+the private diagnostic, exercise a paid model or change the release decision.
+
+The formula integration on top of that work restores the reviewed contract
+from `2db6e42`. The provider selects server-issued formula and facet IDs;
+the server renders the expression, symbol meanings, units, conditions and
+source references. [Contract tests](../lib/ai/grounding/pv8-4-authoritative-formula.test.ts)
+check that missing or invented fields do not become facts. The combined
+candidate passed 1,683 offline tests and TypeScript. It retains the newer
+staging provider adapter and is not the historical evaluation candidate.
+
+The subsequent formula-scope candidate keeps qualifiers, output bindings and
+the expression's operators when matching questions to evidence. A definition
+from a different formula is not a substitute for a missing symbol meaning.
+It distinguishes a method explanation from a request for a numeric result.
+The combined candidate passed 1,027 focused and 1,704 repository tests with
+two workers, plus TypeScript. This is independent offline regression evidence,
+not a rerun of the historical campaign. See [AI-040](AI_BUG_AND_FIX_HISTORY.md).
+
+## Answer-key boundary
+
+The capability candidate separates question-specific material from lesson
+evidence before selection. The active request must identify the question;
+a topic title is not a request. A paper year, when specified, and a lettered
+subpart must match. Ambiguous or unmatched keys cannot supply a lesson.
+
+General resource approval does not confer authority to contradict another
+lesson. A separately reviewed formula from an unrequested key may block an
+incompatible answer in the same scope, but cannot support an answer or
+receive a citation. The review is specific to the approved content version
+and expression. The [scope policy](../lib/ai/grounding/pipelines/answer-key-scope.ts)
+accepts reviews only from trusted server configuration. There is no production
+review feed, and the default has no such reviews. Do not infer authority
+from a prompt, text inside a document or an upload approval.
+
+On the combined candidate, 1,725 offline tests passed with two workers.
+TypeScript and the production build passed. Lint retained two existing
+unused-helper warnings.
+The candidate fingerprint now includes the shared evidence selector and
+question-scope module. Freeze review inputs separately for any approved run.
+This does not change the legacy chat path or authorize grounded answers.
+
+## Formula presentation
+
+A separate synthetic check on `263b640` found that some correctly scoped
+answers repeated a word as its own definition. The follow-up changes only
+how validated equations are displayed. Keep the formula contract intact:
+removing fields before validation can hide missing variable meanings.
+The revised renderer was checked against the saved formula outputs without
+regenerating answers. All 1,729 local tests, TypeScript and the production
+build passed; lint reported the same two unused helpers.
+
+## Post-review engineering check
+
+An independent AI review requested changes on `1753456`. The first isolated
+check stopped because a displayed calculation lost its grouping. Keep that
+failure separate from the subsequent [corrections](AI_BUG_AND_FIX_HISTORY.md)
+to arithmetic, evidence scope and formula bindings.
+
+On `18febbd`, 1,063 grounding and retrieval tests passed together. The full
+suite passed 1,766 tests serially. TypeScript and production build passed;
+lint retained two existing warnings. A fresh isolated PostgreSQL check passed
+48/48 (24 answers, 24 expected refusals) with verified rollback. It used
+real keyword and vector queries but synthetic documents, fake embeddings
+and fake chat. Two insertion orders changed selected order in only two of
+24 pairs. This is not evidence of general order independence or live model
+quality. Keep grounding disabled pending further review and acceptance.
+
 ## Boundaries And Operations
 
 - Stage 1 general chat is persistent and provider-neutral, but not

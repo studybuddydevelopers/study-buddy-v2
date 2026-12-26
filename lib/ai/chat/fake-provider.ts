@@ -83,6 +83,8 @@ type FakeStructuredContract = {
     unit?: string;
     sourceLabels?: string[];
   }>;
+  formulaIdentity?: { id?: string };
+  requiredFacetIds?: string[];
 };
 
 function isFakeChatMode(value: unknown): value is FakeChatMode {
@@ -544,114 +546,51 @@ function buildStructuredFormulaValue(
   mode: FakeStructuredChatMode
 ) {
   const contract = extractJsonBlock(input, "formula_contract");
-  const labels = contract.sourceLabels ?? ["SOURCE_1"];
   const repaired = input.messages.some((message) =>
     /Repair the previous JSON object/i.test(message.content)
   );
   if (mode === "VALID_REPAIRED" && !repaired) {
     return {
-      expression: "Area = 1/2 * b * h",
-      variables: [
-        { symbol: "b", meaning: "base", sourceLabels: labels },
-      ],
-      units: [],
-      conditions: [],
-      sourceLabels: labels,
+      formulaId: contract.formulaIdentity?.id ?? "FORMULA_1",
+      facetIds: [],
       suggestedQuestions: [],
     };
   }
   if (mode === "FORMULA_OMIT_VARIABLE") {
     return {
-      expression: "Area = 1/2 * base * height",
-      variables: [{ symbol: "base", meaning: "base", sourceLabels: labels }],
-      units: [],
-      conditions: [{ text: "height meets the base at a right angle", sourceLabels: labels }],
-      sourceLabels: labels,
+      formulaId: contract.formulaIdentity?.id ?? "FORMULA_1",
+      facetIds: (contract.requiredFacetIds ?? []).filter(
+        (facetId) => !facetId.startsWith("SYMBOL_")
+      ),
       suggestedQuestions: [],
     };
   }
   if (mode === "FORMULA_INVENTED_SYMBOL") {
     return {
-      expression: "Area = 1/2 * b * h",
-      variables: [
-        { symbol: "b", meaning: "base", sourceLabels: labels },
-        { symbol: "h", meaning: "perpendicular height", sourceLabels: labels },
-      ],
-      units: [],
-      conditions: [{ text: "h meets b at a right angle", sourceLabels: labels }],
-      sourceLabels: labels,
+      formulaId: contract.formulaIdentity?.id ?? "FORMULA_1",
+      facetIds: [...(contract.requiredFacetIds ?? []), "SYMBOL_99"],
       suggestedQuestions: [],
     };
   }
   if (mode === "FORMULA_UNSUPPORTED_RELATION") {
     return {
-      expression: "Area = 1/2 * base * height",
-      variables: [
-        { symbol: "base", meaning: "base", sourceLabels: labels },
-        { symbol: "height", meaning: "perpendicular height", sourceLabels: labels },
-      ],
-      units: [],
-      conditions: [
-        { text: "height is drawn from the opposite vertex to the base", sourceLabels: labels },
-      ],
-      sourceLabels: labels,
+      formulaId: contract.formulaIdentity?.id ?? "FORMULA_1",
+      facetIds: [...(contract.requiredFacetIds ?? []), "CONDITION_99"],
       suggestedQuestions: [],
     };
   }
 
-  if (Array.isArray(contract.expressions) && Array.isArray(contract.requiredVariables)) {
+  if (contract.formulaIdentity?.id) {
     return {
-      expression:
-        contract.expressions[0] ??
-        (contract.requiresFormulaExpression === false
-          ? "NOT_REQUESTED"
-          : "Area = 1/2 * base * height"),
-      variables: contract.requiredVariables.map(
-        (variable: {
-          symbol?: string;
-          meaning?: string;
-          sourceLabels?: string[];
-        }) => ({
-          symbol: variable.symbol ?? "base",
-          meaning: variable.meaning ?? "base",
-          sourceLabels: variable.sourceLabels ?? labels,
-        })
-      ),
-      units: Array.isArray(contract.requiredUnits)
-        ? contract.requiredUnits.map(
-            (unit: {
-              quantity?: string;
-              unit?: string;
-              sourceLabels?: string[];
-            }) => ({
-              quantity: unit.quantity ?? "quantity",
-              unit: unit.unit ?? "unit",
-              sourceLabels: unit.sourceLabels ?? labels,
-            })
-          )
-        : [],
-      conditions: Array.isArray(contract.requiredConditions)
-        ? contract.requiredConditions.map(
-            (condition: { text?: string; sourceLabels?: string[] }) => ({
-              text: condition.text ?? "height meets the base at a right angle",
-              sourceLabels: condition.sourceLabels ?? labels,
-            })
-          )
-        : [],
-      sourceLabels: labels,
+      formulaId: contract.formulaIdentity.id,
+      facetIds: contract.requiredFacetIds ?? [],
       suggestedQuestions: [],
     };
   }
 
   return {
-    expression: "Area = 1/2 * base * height",
-    variables: [
-      { symbol: "base", meaning: "base", sourceLabels: labels },
-      { symbol: "height", meaning: "perpendicular height", sourceLabels: labels },
-    ],
-    units: [],
-    conditions: [{ text: "height meets the base at a right angle", sourceLabels: labels }],
-    sourceLabels: labels,
+    formulaId: "FORMULA_1",
+    facetIds: [],
     suggestedQuestions: [],
   };
 }

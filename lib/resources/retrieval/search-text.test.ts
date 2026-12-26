@@ -47,6 +47,13 @@ describe("resource chunk search text", () => {
     );
   });
 
+  it.each([["/", "*"], ["+", "-"], ["<", ">"], ["", "^"], ["1.5", "15"], ["20%", "20"]])(
+    "keeps the mathematical distinction between %s and %s", (a, b) => {
+      expect(normalizedContentFingerprint("P = F " + a + " A"))
+        .not.toBe(normalizedContentFingerprint("P = F " + b + " A"));
+    }
+  );
+
   it("uses bounded snippets instead of full resource text", () => {
     const content = "a ".repeat(300);
     expect(buildBoundedSnippet(content, 20)).toHaveLength(20);

@@ -1,6 +1,7 @@
 import {
   canonicalizeConcept,
   detectCapabilityConflicts,
+  formulaOutputKey,
   normalizeSymbol,
 } from "../capabilities/evidence-capability-extractor";
 import type {
@@ -32,6 +33,7 @@ import type {
 } from "../requirements/types";
 import {
   conditionTextMatches,
+  unitExpressionsEqual,
   semanticComponentMatches,
   semanticConceptMatches,
   canonicalizeSemanticConcept,
@@ -52,6 +54,10 @@ import type {
   RequirementResult,
   RequirementStatus,
 } from "./types";
+import {
+  assessCalculationReadiness,
+  isStructuredCalculationRequest,
+} from "../calculation/calculation-readiness";
 
 export type DecideAnswerabilityInput = {
   requestRequirements: RequestRequirements;
@@ -132,7 +138,7 @@ export function decideAnswerability(
   const conflictIds = uniqueStrings(requirementResults.flatMap((result) => result.conflictIds));
   const classification = allSupported ? "SUPPORTED" : "INSUFFICIENT_CONTEXT";
 
-  return {
+  const decision: AnswerabilityDecision = {
     classification,
     requirementResults,
     validatedEvidenceUnits: allSupported ? validatedEvidenceUnits : [],
@@ -141,6 +147,48 @@ export function decideAnswerability(
       : chooseRefusalReason(input.requestRequirements, requirementResults, conflictIds),
     conflictIds: conflictIds.length > 0 ? conflictIds : undefined,
     calculationPaths: calculationPaths.length > 0 ? calculationPaths : undefined,
+  };
+
+  if (
+    decision.classification === "SUPPORTED" &&
+    isStructuredCalculationRequest(input.requestRequirements)
+  ) {
+    const readiness = assessCalculationReadiness({
+      requestRequirements: input.requestRequirements,
+      answerabilityDecision: decision,
+      evidenceCapabilities: scopedEvidence,
+      validatedEvidenceUnits,
+    });
+    decision.calculationReadiness = readiness;
+    if (readiness.status === "SEMANTIC_INSUFFICIENCY") {
+      return downgradeCalculationReadiness(decision, readiness.reasons);
+    }
+  }
+
+  return decision;
+}
+
+function downgradeCalculationReadiness(
+  decision: AnswerabilityDecision,
+  reasons: NonNullable<AnswerabilityDecision["calculationReadiness"]>["reasons"]
+): AnswerabilityDecision {
+  const missingComponents = reasons.map((reason) =>
+    reason.toLowerCase().replaceAll("_", " ")
+  );
+  return {
+    ...decision,
+    classification: "INSUFFICIENT_CONTEXT",
+    validatedEvidenceUnits: [],
+    refusalReason: "MISSING_REQUIRED_EVIDENCE",
+    requirementResults: decision.requirementResults.map((result) => ({
+      ...result,
+      status: "MISSING",
+      supportingEvidenceUnitIds: [],
+      missingComponents: uniqueStrings([
+        ...result.missingComponents,
+        ...missingComponents,
+      ]),
+    })),
   };
 }
 
@@ -239,6 +287,21 @@ function evaluateDirectRequirement(
 
   if (isFormulaScopedUnitRequirement(requirement, context)) {
     return evaluateFactLookupRequirement(requirement, context);
+  }
+
+  // A heading can describe more than one output. Do not pick the first
+  // formula if its symbol has no binding to the named output.
+  if (isFormulaRequirement(requirement) && !requirement.formulaContext) {
+    const targets = canonicalTargetIds(requirement, context.request);
+    for (const target of targets) {
+      const candidates = context.formulas.filter((formula) => formula.canonicalConcept?.id === target);
+      const outputs = new Set(candidates.map(formulaOutputKey));
+      if (outputs.size > 1 || candidates.some((formula) =>
+        formula.definedOutput && contradictsOutput(formula, formula.definedOutput.id)
+      )) {
+        return buildMatch(requirement.id, "MISSING", [], ["unambiguous formula output"]);
+      }
+    }
   }
 
   const semanticMatch = evaluateSemanticComponents(requirement, context);
@@ -581,9 +644,26 @@ function evaluateCalculationRequirement(
         );
   }
 
+  const requiredMethodSupport = findRequiredCalculationMethodSupport(
+    requirement,
+    context
+  );
+  if (requirement.calculationMethodKind && requiredMethodSupport.length === 0) {
+    return buildMatch(
+      requirement.id,
+      "MISSING",
+      [],
+      [`calculation method:${requirement.calculationMethodKind}`]
+    );
+  }
+
   const ratioShareSupport = findRatioShareCalculationSupport(requirement, context);
   if (ratioShareSupport.length > 0) {
-    return buildMatch(requirement.id, "SUPPORTED", ratioShareSupport);
+    return buildMatch(
+      requirement.id,
+      "SUPPORTED",
+      uniqueSupportRefs([...ratioShareSupport, ...requiredMethodSupport])
+    );
   }
 
   const paths = buildCalculationPaths(requirement, context);
@@ -594,7 +674,11 @@ function evaluateCalculationRequirement(
         ? findExplicitInputCalculationSupport(requirement, context)
         : [];
     if (explicitInputFallback.length > 0) {
-      return buildMatch(requirement.id, "SUPPORTED", explicitInputFallback);
+      return buildMatch(
+        requirement.id,
+        "SUPPORTED",
+        uniqueSupportRefs([...explicitInputFallback, ...requiredMethodSupport])
+      );
     }
 
     const missing = paths.length > 0
@@ -620,6 +704,7 @@ function evaluateCalculationRequirement(
       .map((input) => input.sourceCapabilityId)
       .filter((id): id is string => Boolean(id))
       .map((id) => supportRef(requirement.id, id, ["CALCULATE"])),
+    ...requiredMethodSupport,
   ]);
 
   return buildMatch(requirement.id, "SUPPORTED", supportRefs);
@@ -633,18 +718,60 @@ function findExplicitInputCalculationSupport(
   if (explicitInputs.length === 0 || (requirement.requiredInputConcepts ?? []).length > 0) {
     return [];
   }
-  const calculationFact = findCalculationFact(requirement, context);
+  const methodAuthority = findCalculationMethodAuthority(requirement, context);
+  const calculationFact = methodAuthority ?? findCalculationFact(requirement, context);
   if (!calculationFact) return [];
 
-  const inputNumerics = explicitInputs
+  const evidenceInputs = explicitInputs.filter((input) => !containsNumericLiteral(input));
+  const inputNumerics = evidenceInputs
     .map((input) => findNumericInput(input, context))
     .filter((numeric): numeric is NumericCapability => Boolean(numeric));
-  if (inputNumerics.length !== explicitInputs.length) return [];
+  if (inputNumerics.length !== evidenceInputs.length) return [];
 
   return uniqueSupportRefs([
     supportRef(requirement.id, calculationFact.id, ["CALCULATE"]),
     ...inputNumerics.map((numeric) => supportRef(requirement.id, numeric.id, ["CALCULATE"])),
   ]);
+}
+
+function findRequiredCalculationMethodSupport(
+  requirement: RequestRequirement,
+  context: MatchContext
+): CapabilitySupportRef[] {
+  if (!requirement.calculationMethodKind) return [];
+  const method = findCalculationMethodAuthority(requirement, context);
+  return method?.calculationMethodKind === requirement.calculationMethodKind
+    ? [supportRef(requirement.id, method.id, ["CALCULATE", "PROCESS"])]
+    : [];
+}
+
+function containsNumericLiteral(value: string): boolean {
+  return /[-+]?\d+(?:\.\d+)?/.test(value);
+}
+
+function findCalculationMethodAuthority(
+  requirement: RequestRequirement,
+  context: MatchContext
+) {
+  if (requirement.calculationMethodKind) {
+    const typed = context.methods.find(
+      (method) => method.calculationMethodKind === requirement.calculationMethodKind
+    );
+    if (typed) return typed;
+  }
+  const targetIds = new Set(canonicalTargetIds(requirement, context.request));
+  if (targetIds.size === 0) return undefined;
+
+  return context.methods.find((method) => {
+    const methodConceptIds = new Set([
+      method.canonicalConcept?.id,
+      ...(method.semanticComponents ?? []).map(
+        (component) => component.concept?.baseConcept
+      ),
+    ].filter((value): value is string => Boolean(value)));
+    return [...targetIds].some((target) => methodConceptIds.has(target)) &&
+      methodHasRequiredOperationSet(method, requirement, context);
+  });
 }
 
 function evaluateComparisonRequirement(
@@ -999,6 +1126,21 @@ function evaluateProcedureMethodRequirement(
     ]);
   }
 
+  if (requirement.requestedAction === "EXPLAIN" &&
+      /^(?:calculate|compute|work out)\s/.test(requirement.requestedMethod ?? "")) {
+    const formula = context.formulas.find((candidate) =>
+      candidate.canonicalConcept?.id === requirement.baseConcept?.baseConcept &&
+      candidate.outputQuantity && !normalizeSymbol(candidate.outputQuantity) &&
+      canonicalizeConcept(candidate.outputQuantity, context.request).id === candidate.canonicalConcept?.id &&
+      /\b(?:divided by|multiplied by|times|plus|minus|over|per)\b/i.test(candidate.evidenceSpan.text)
+    );
+    if (formula) {
+      return buildMatch(requirement.id, "SUPPORTED", [
+        supportRef(requirement.id, formula.id, ["FORMULA"]),
+      ]);
+    }
+  }
+
   const process = context.processes.find((candidate) =>
     requirement.requestedMethod
       ? semanticTextMatches(
@@ -1219,7 +1361,8 @@ function findRelevantConflicts(
           targetIds.length === 0 &&
           normalizedSymbols.length === 0) ||
           targetIds.some((target) => formulaConflictScopeMatches(conflict.scopeKey, target)) ||
-          normalizedSymbols.some((symbol) => formulaConflictScopeMatches(conflict.scopeKey, symbol))))
+          (targetIds.length === 0 && normalizedSymbols.some((symbol) =>
+            formulaConflictScopeMatches(conflict.scopeKey, symbol)))))
       ) {
         return true;
       }
@@ -1563,10 +1706,27 @@ function buildCalculationPaths(
     const requiredInputs = requiredInputConcepts.map((concept) =>
       makeCalculationInputComponent(concept, requirement)
     );
+    const supplied = (requirement.requiredInputs ?? []).flatMap(text => {
+      const parsed = parseInputValue(text);
+      return parsed?.unit ? [{ ...parsed, text }] : [];
+    });
+    const requested = requiredInputs.map(input => supplied.filter(value =>
+      unitImpliesConcept(value.unit, input.concept?.baseConcept ?? "", "")
+    ));
+    // A worked example is not a source of missing operands for a different problem.
+    const explicit = requested.some(matches => matches.length > 0);
     const availableInputs = requiredInputs
-      .map((input) => {
+      .map((input, index): SemanticComponent | undefined => {
         const numeric = findNumericForInputComponent(input, context);
-        return numeric ? availableInputFromNumeric(input, numeric) : undefined;
+        if (!numeric) return undefined;
+        if (explicit) {
+          const matches = requested[index];
+          if (matches.length !== 1) return undefined;
+          if (matches[0].value !== numeric.value || !unitExpressionsEqual(matches[0].unit, numeric.unit)) {
+            return { ...input, ...matches[0] };
+          }
+        }
+        return availableInputFromNumeric(input, numeric);
       })
       .filter((input): input is SemanticComponent => Boolean(input));
     const inputsComplete = requiredInputs.every((input) =>
@@ -1855,35 +2015,21 @@ function formulaMatchesRequirement(
       (requirement.requiredSymbols?.length ?? 0) === 0
     );
   }
-  if (formula.canonicalConcept && targets.includes(formula.canonicalConcept.id)) return true;
-  if (formula.outputQuantity && targets.includes(formula.outputQuantity)) return true;
-  if (formula.outputQuantity && formulaOutputImpliesTarget(formula.outputQuantity, targets)) {
-    return true;
+  if (formula.canonicalConcept) {
+    return targets.includes(formula.canonicalConcept.id);
   }
-
+  if (formula.outputQuantity && targets.includes(formula.outputQuantity)) return true;
   const outputSymbol = formula.outputQuantity;
   if (!outputSymbol) return false;
-  return [...formula.symbolDefinitions, ...context.symbols].some(
+  const bindings = context.symbols.filter(
     (definition) =>
       definition.symbol.normalized === outputSymbol &&
-      definition.polarity === "POSITIVE" &&
-      definition.canonicalConcept &&
-      targets.includes(definition.canonicalConcept.id)
+      !definition.formulaContext && definition.polarity === "POSITIVE" &&
+      definition.canonicalConcept
   );
-}
-
-function formulaOutputImpliesTarget(outputQuantity: string, targets: string[]): boolean {
-  const aliases: Record<string, string[]> = {
-    f: ["force"],
-    p: ["power", "pressure"],
-    v: ["voltage"],
-    i: ["current"],
-    r: ["resistance"],
-    a: ["acceleration"],
-  };
-  return (aliases[normalizedText(outputQuantity)] ?? []).some((alias) =>
-    targets.includes(alias)
-  );
+  return bindings.length > 0 &&
+    bindings.every((binding) => binding.canonicalConcept && targets.includes(binding.canonicalConcept.id)) &&
+    context.formulas.filter((candidate) => candidate.outputQuantity === outputSymbol).length === 1;
 }
 
 function formulaVariableTerms(formula: FormulaCapability): string[] {
@@ -1907,11 +2053,26 @@ function findPositiveSymbolDefinitionForRequirement(
   formula: FormulaCapability | undefined,
   context: MatchContext
 ): SymbolCapability | undefined {
-  if (!requirement.formulaContext) {
-    return findPositiveSymbolDefinition(normalizedSymbol, context);
+  if (!formula) {
+    return requirement.formulaContext
+      ? undefined
+      : findPositiveSymbolDefinition(normalizedSymbol, context);
   }
-  if (!formula) return undefined;
-  return findPositiveSymbolDefinitionInFormulaContext(normalizedSymbol, formula, context);
+  const local = findPositiveSymbolDefinitionInFormulaContext(normalizedSymbol, formula, context);
+  if (local || requirement.formulaContext) return local;
+
+  // Detached glossaries can supply a named formula only when there is
+  // exactly one formula that could own the symbol.
+  const owners = context.formulas.filter((candidate) =>
+    candidate.symbols.some((symbol) => symbol.normalized === normalizedSymbol)
+  );
+  if (owners.length !== 1 || owners[0].id !== formula.id) return undefined;
+  return context.symbols.find((symbol) =>
+    !symbol.formulaContext && symbol.polarity === "POSITIVE" &&
+    symbol.symbol.normalized === normalizedSymbol &&
+    (normalizedSymbol !== formula.outputQuantity ||
+      !contradictsOutput(formula, symbol.canonicalConcept?.id))
+  );
 }
 
 function findPositiveSymbolDefinitionInFormulaContext(
@@ -1969,37 +2130,8 @@ function formulaMatchesExplicitContext(
   formula: FormulaCapability,
   formulaContext: string
 ): boolean {
-  const requested = normalizeFormulaExpressionForMatch(formulaContext);
-  if (!requested) return false;
-  const candidate = normalizeFormulaExpressionForMatch(formula.expression);
-  if (candidate === requested) return true;
-
-  const [requestedLeft, requestedRight] = requested.split("=");
-  const [candidateLeft, candidateRight] = candidate.split("=");
-  if (!requestedLeft || !requestedRight || !candidateLeft || !candidateRight) {
-    return false;
-  }
-  if (requestedLeft !== candidateLeft) return false;
-
-  const requestedTerms = formulaSideTerms(requestedRight);
-  const candidateTerms = formulaSideTerms(candidateRight);
-  return (
-    requestedTerms.length > 0 &&
-    requestedTerms.length === candidateTerms.length &&
-    requestedTerms.every((term) => candidateTerms.includes(term))
-  );
-}
-
-function normalizeFormulaExpressionForMatch(value: string): string {
-  return formulaContextKey(value) ?? "";
-}
-
-function formulaSideTerms(value: string): string[] {
-  return uniqueStrings(
-    [...value.matchAll(/[a-zα-ω]+|\d+(?:\.\d+)?/gi)]
-      .map((match) => normalizedText(match[0] ?? ""))
-      .filter((token) => token.length > 0 && !/^\d/.test(token))
-  ).sort();
+  const requested = formulaContextKey(formulaContext);
+  return Boolean(requested) && requested === formulaContextKey(formula.expression);
 }
 
 function findNumericInput(
@@ -2532,8 +2664,15 @@ function formulaSymbolUnitSupports(
   requirement: RequestRequirement,
   context: MatchContext
 ): CapabilitySupportRef[] {
+  // A request for the units of several variables belongs to its sibling
+  // formula, even if the list of variables is not itself the formula name.
+  const siblings = context.request.requirements.find((parent) =>
+    parent.childRequirements?.some((child) => child.id === requirement.id)
+  )?.childRequirements;
+  const formulas = siblings?.filter((child) => child.kind === "FORMULA");
+  const scope = formulas?.length === 1 ? formulas[0] : requirement;
   const matchingFormulas = context.formulas.filter((formula) =>
-    formulaMatchesRequirement(formula, requirement, context)
+    formulaMatchesRequirement(formula, scope, context)
   );
   if (matchingFormulas.length === 0) return [];
 
@@ -2618,9 +2757,9 @@ function unitDefinitionMatchesFormulaSymbol(
   );
 }
 
-function formulaSymbolQuantityConcepts(
+export function formulaSymbolQuantityConcepts(
   symbol: string,
-  formula: FormulaCapability
+  formula?: FormulaCapability
 ): string[] {
   const mapped: Record<string, string[]> = {
     a: ["acceleration"],
@@ -2632,11 +2771,23 @@ function formulaSymbolQuantityConcepts(
     t: ["time"],
     v: ["voltage", "potential difference", "volume"],
   };
-  const concepts = mapped[normalizedText(symbol)] ?? [];
-  if (formula.outputQuantity === normalizedText(symbol) && formula.canonicalConcept?.id) {
-    return uniqueStrings([formula.canonicalConcept.id, ...concepts]);
+  const key = normalizedText(symbol);
+  const concepts = mapped[key] ?? [];
+  if (formula?.outputQuantity === key && formula.canonicalConcept?.id) {
+    const target = formula.canonicalConcept.id;
+    // An equation may be named after a law rather than its output. Only
+    // narrow the unit aliases when the heading identifies a quantity.
+    if (concepts.includes(target)) return [target];
+    return uniqueStrings([target, ...concepts]);
   }
   return concepts;
+}
+
+function contradictsOutput(formula: FormulaCapability, definition: string | undefined): boolean {
+  if (!definition || !formula.outputQuantity || !formula.canonicalConcept) return false;
+  const candidates = formulaSymbolQuantityConcepts(formula.outputQuantity, formula);
+  return candidates.length === 1 && candidates[0] !== definition &&
+    !definition.startsWith("concept:");
 }
 
 function requiresCompleteFormulaSymbolUnits(
@@ -2941,52 +3092,7 @@ function findRatioShareCalculationSupport(
     return [];
   }
 
-  const ratio = requested.match(/\b(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\b/);
-  const total = requested.match(/\btotal\s+(\d+(?:\.\d+)?)\b/i)?.[1];
-  const matchingCapabilities = context.evidenceCapabilities.filter((capability) => {
-    const sourceContent = capability.sourceContent ?? "";
-    const raw = sourceContent.toLowerCase();
-    const normalized = normalizedText(sourceContent);
-    const hasRatio = ratio
-      ? ratioEvidenceMatches(raw, ratio[1] ?? "", ratio[2] ?? "")
-      : /\bratio\b/.test(normalized);
-    const hasTotal = total
-      ? new RegExp(`\\b${escapeRegExp(total)}(?:\\.0+)?\\b`).test(raw) &&
-        /\b(?:total|learners?|pupils?|students?)\b/i.test(raw)
-      : /\btotal\b.{0,40}\d/.test(raw);
-    const hasAllocationMethod =
-      /\b(?:parts?|share|labelled|multiply|divide|boys?|girls?|group)\b/i.test(raw);
-    return hasRatio && hasTotal && hasAllocationMethod;
-  });
-
-  return uniqueSupportRefs(
-    matchingCapabilities.flatMap((capability) =>
-      capabilityIdsForEvidenceCapability(capability).map((id) =>
-        supportRef(requirement.id, id, ["CALCULATE", "PROCESS"])
-      )
-    )
-  );
-}
-
-function ratioEvidenceMatches(text: string, left: string, right: string): boolean {
-  const leftNumber = escapeRegExp(left);
-  const rightNumber = escapeRegExp(right);
-  return (
-    new RegExp(`\\b\\w[\\w -]{0,30}:\\w[\\w -]{0,30}\\s*(?:=|is)?\\s*${leftNumber}\\s*:\\s*${rightNumber}\\b`, "i").test(text) ||
-    new RegExp(`\\bratio\\b.{0,80}\\b${leftNumber}\\s*(?::|to)\\s*${rightNumber}\\b`, "i").test(text) ||
-    new RegExp(`\\b[A-Za-z][A-Za-z -]{0,30}\\s+(?:use|uses|are|is)\\s+${leftNumber}\\s+parts?\\b.{0,120}\\b[A-Za-z][A-Za-z -]{0,30}\\s+(?:use|uses|are|is)\\s+${rightNumber}\\s+parts?\\b`, "i").test(text)
-  );
-}
-
-function capabilityIdsForEvidenceCapability(capability: EvidenceCapability): string[] {
-  return uniqueStrings([
-    ...capability.formulas.map((item) => item.id),
-    ...capability.symbolDefinitions.map((item) => item.id),
-    ...capability.numericValues.map((item) => item.id),
-    ...capability.explicitFacts.map((item) => item.id),
-    ...capability.methods.map((item) => item.id),
-    ...capability.conceptDefinitions.map((item) => item.id),
-  ]);
+  return findRequiredCalculationMethodSupport(requirement, context);
 }
 
 function isBoundedProbabilityRequirement(requirement: RequestRequirement): boolean {
@@ -3157,13 +3263,24 @@ function buildMatch(
 }
 
 function uniqueSupportRefs(refs: CapabilitySupportRef[]): CapabilitySupportRef[] {
-  const seen = new Set<string>();
-  return refs.filter((ref) => {
-    const key = `${ref.requirementId}:${ref.capabilityId}:${ref.allowedUses.join(",")}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const unique = new Map<string, CapabilitySupportRef>();
+  for (const ref of refs) {
+    const key = [ref.requirementId, ref.capabilityId].join("\0");
+    const existing = unique.get(key);
+    unique.set(key, {
+      requirementId: ref.requirementId,
+      capabilityId: ref.capabilityId,
+      allowedUses: uniqueAllowedUses([
+        ...(existing?.allowedUses ?? []),
+        ...ref.allowedUses,
+      ]),
+    });
+  }
+  return [...unique.values()];
+}
+
+function uniqueAllowedUses(uses: AllowedEvidenceUse[]): AllowedEvidenceUse[] {
+  return [...new Set(uses)];
 }
 
 function chooseRefusalReason(
@@ -3219,7 +3336,7 @@ function hasCurrentExternalSupport(
 }
 
 function parseInputValue(input: string): { value: number; unit?: string } | undefined {
-  const match = input.match(/([-+]?\d+(?:\.\d+)?)\s*([A-Za-z%/²³]+)?/);
+  const match = input.match(/([-+]?\d+(?:\.\d+)?)\s*([A-Za-z%/²³]+[23]?)?/);
   if (!match) return undefined;
   return {
     value: Number(match[1]),

@@ -33,6 +33,7 @@ import {
   findMentionedCanonicalConcepts,
   makeSemanticComponent,
   normalizeSemanticBaseConcept,
+  qualifiedFormulaTarget,
   type SemanticComponent,
   type SemanticFacet,
 } from "../semantic-concepts";
@@ -163,6 +164,20 @@ export function extractEvidenceCapability(chunk: AuthorizedEvidenceChunk): Evide
     ]);
   }
 
+  // A definition may follow its formula. Bind only the output of that
+  // particular formula, never another use of the same letter.
+  for (const formula of capability.formulas) {
+    const bindings = capability.symbolDefinitions.filter((symbol) =>
+      symbol.formulaContext?.formulaCapabilityId === formula.id &&
+      symbol.symbol.normalized === formula.outputQuantity &&
+      symbol.polarity === "POSITIVE" && symbol.canonicalConcept &&
+      !/^measured in /i.test(symbol.meaning ?? "")
+    );
+    if (bindings.length === 1) {
+      formula.definedOutput = bindings[0].canonicalConcept;
+      formula.canonicalConcept ??= formula.definedOutput;
+    }
+  }
   attachSemanticComponents(capability);
 
   if (capability.unsafeContent && capability.unsafeContent.length === 0) {
@@ -1439,6 +1454,11 @@ function extractMethods(
   state: CapabilityState
 ): MethodCapability[] {
   const text = sentence.text;
+  const calculationMethodKind =
+    inferCalculationMethodKind(text) ??
+    (hasCalculationMethodAnchor(text)
+      ? inferCalculationMethodKind(state.chunk.content)
+      : undefined);
   const matches = [
     text.match(/\b(?:finding|calculating|working\s+out|determining)\s+(.+?)\s+requires\s+(.+)$/i),
     text.match(/\b(.+?)\s+method\s*:\s*(.+)$/i),
@@ -1457,7 +1477,7 @@ function extractMethods(
       : null,
   ].filter((match): match is RegExpMatchArray => Boolean(match));
 
-  return matches.map((match) => {
+  const methods: MethodCapability[] = matches.map((match) => {
     const target = cleanConcept(match[1] ?? "");
     return {
       id: nextCapabilityId(state, "method"),
@@ -1468,8 +1488,60 @@ function extractMethods(
       method: target,
       stepsText: cleanMeaning(`${match[2] ?? ""}` || text),
       canonicalConcept: target ? canonicalizeConcept(target, state.chunk) : undefined,
+      calculationMethodKind,
     };
   });
+  if (calculationMethodKind && !methods.some((method) => method.calculationMethodKind === calculationMethodKind)) {
+    const method = calculationMethodKind.toLowerCase().replaceAll("_", " ");
+    methods.push({
+      id: nextCapabilityId(state, "method"),
+      resourceChunkId: state.chunk.resourceChunkId,
+      sourceLabel: state.chunk.sourceLabel,
+      evidenceSpan: sentence,
+      confidence: "HIGH",
+      method,
+      stepsText: method,
+      canonicalConcept: canonicalizeConcept(method, state.chunk),
+      calculationMethodKind,
+    });
+  }
+  return methods;
+}
+
+function inferCalculationMethodKind(
+  text: string
+): import("./types").CalculationMethodKind | undefined {
+  const hasLabelledRatio =
+    /\b[A-Za-z][A-Za-z -]{0,30}\s*:\s*[A-Za-z][A-Za-z -]{0,30}\s*(?:=|is)?\s*\d+(?:\.\d+)?\s*:\s*\d/i.test(text);
+  if (
+    (/\bratio\b/i.test(text) || hasLabelledRatio) &&
+    (hasLabelledRatio ||
+      /\bratio\b.{0,80}\d+(?:\.\d+)?\s*(?::|to)\s*\d/i.test(text) ||
+      /\bratio(?:\s+allocation)?\s+method\b/i.test(text)) &&
+    /\b(?:total\s+parts?|parts?|share|split|divide|multiply|labelled\s+part|add)\b/i.test(text)
+  ) return "RATIO_ALLOCATION";
+  if (/\b(?:unknown|unspecified|unavailable|missing|not|never|cannot)\b/i.test(text)) return undefined;
+  const worked = /\d+(?:\.\d+)?\s*(?:percent|%)\s+(?:discount|increase)\s+on\s+\d+(?:\.\d+)?\s+(?:is|equals)\s+\d/i.test(text);
+  if (/\bdiscount\b/i.test(text) && (worked ||
+    (/\b(?:subtract|reduce|deduct)\w*\b/i.test(text) && /\b(?:percentage|percent|rate)\b/i.test(text)))) {
+    return "PERCENTAGE_DISCOUNT";
+  }
+  if (/\bincrease\b/i.test(text) && (worked ||
+    (/\badd\w*\b/i.test(text) && /\b(?:percentage|percent|rate)\b/i.test(text)))) {
+    return "PERCENTAGE_INCREASE";
+  }
+  if (/\bpercent(?:age)?[- ]of\b/i.test(text) &&
+      /\b(?:multipli\w*|times|x)\b|\*/i.test(text) && /\b(?:100|percentage rate)\b/i.test(text)) {
+    return "PERCENTAGE_OF";
+  }
+  return undefined;
+}
+
+function hasCalculationMethodAnchor(text: string): boolean {
+  return (
+    /\b(?:ratio|percentage|percent|discount|increase)\b/i.test(text) ||
+    /\b[A-Za-z][A-Za-z -]{0,30}\s*:\s*[A-Za-z][A-Za-z -]{0,30}\s*(?:=|is)?\s*\d+(?:\.\d+)?\s*:\s*\d/i.test(text)
+  );
 }
 
 function extractEventFacts(
@@ -2036,23 +2108,30 @@ function isExclusiveConditionValue(value: string): boolean {
   );
 }
 
-function detectFormulaConflicts(
+export function formulaOutputKey(formula: FormulaCapability): string | undefined {
+  if (formula.definedOutput) return formula.definedOutput.id;
+  const output = formula.outputQuantity;
+  return output && !normalizeSymbol(output) ? canonicalizeConcept(output).id : output;
+}
+
+export function detectFormulaConflicts(
   capabilities: EvidenceCapability[]
 ): Array<Omit<ConflictCapability, "id">> {
   const grouped = new Map<string, FormulaCapability[]>();
   for (const capability of capabilities) {
     for (const formula of capability.formulas) {
-      const scope = compactStrings([
-        formula.canonicalConcept?.id,
-        formula.outputQuantity,
-      ]).join(":") || "unknown";
+      // Compare the same equation scope whether or not one document defines its LHS.
+      const output = formula.canonicalConcept && !formula.definedOutput &&
+        formula.outputQuantity && normalizeSymbol(formula.outputQuantity)
+        ? formula.canonicalConcept.id : formulaOutputKey(formula);
+      const scope = compactStrings([formula.canonicalConcept?.id, output]).join(":") || "unknown";
       const key = `formula:${scope}`;
       grouped.set(key, [...(grouped.get(key) ?? []), formula]);
     }
   }
 
   return buildPairwiseConflicts(grouped, "FORMULA_CONFLICT", (left, right) =>
-    left.normalizedExpression !== right.normalizedExpression
+    left.normalizedExpression.replace(/^[^=]+=/, "") !== right.normalizedExpression.replace(/^[^=]+=/, "")
   );
 }
 
@@ -2188,14 +2267,16 @@ function attachFormulaContextsToSymbols(
   formulas: FormulaCapability[]
 ) {
   for (const definition of symbolDefinitions) {
-    if (definition.formulaContext) continue;
+    // A new equation takes precedence over the preceding sentence's context.
+    if (formulas.length === 0) continue;
     const scopedFormulas = formulas.filter((formula) =>
       formula.symbols.some(
         (symbol) => symbol.normalized === definition.symbol.normalized
       )
     );
-    if (scopedFormulas.length !== 1) continue;
-    definition.formulaContext = formulaSymbolContext(scopedFormulas[0]);
+    definition.formulaContext = scopedFormulas.length === 1
+      ? formulaSymbolContext(scopedFormulas[0])
+      : undefined;
   }
 }
 
@@ -2854,6 +2935,8 @@ function inferFormulaConcept(
     .replace(/[:;,]\s*$/g, "")
     .trim();
   const normalizedPrefix = normalizeConceptText(contextText);
+  const qualified = qualifiedFormulaTarget(contextText);
+  if (qualified) return canonicalizeConcept(qualified, state.chunk);
 
   if (/^(?:condition\s+)?use\b/i.test(normalizedPrefix) && state.lastSemanticTarget) {
     return canonicalizeConcept(state.lastSemanticTarget, state.chunk);
@@ -2900,6 +2983,7 @@ function inferFormulaConcept(
   }
 
   const candidates = [
+    normalizedPrefix.match(/^for\s+([^,]+)$/i)?.[1],
     normalizedPrefix.match(/\b(.+?)\s+(?:formula|relation|equation)\s*(?:is|equals?|:)?$/i)?.[1],
     normalizedPrefix.match(/\b(.+?)\s+(?:is|are|equals?)$/i)?.[1],
     normalizedPrefix,

@@ -7,6 +7,7 @@ import type { AuthorizedEvidenceChunk } from "../capabilities/types";
 import { extractRequestRequirements } from "../requirements/request-requirement-extractor";
 import type { RequestContextMessage } from "../requirements/types";
 import { decideAnswerability } from "./answerability-decider";
+import { buildFormulaContract } from "../task-output";
 
 const SUBJECT_ID = "subject-stage-41";
 const TOPIC_ID = "topic-stage-41";
@@ -70,6 +71,137 @@ function expectInsufficient(
   expect(result.decision.validatedEvidenceUnits).toEqual([]);
   return result;
 }
+
+describe("formula scope across extraction and answerability", () => {
+  const yieldQuestion = "State the formula for crop yield.";
+  const named = "Crop yield is mass divided by area.";
+  const equivalent = "Crop yield: Y = mass / area, where Y means crop yield.";
+  const square = "For a square, surface area: A = side x side.";
+  const rectangle = "For a rectangle, surface area: A = length x width.";
+
+  function cards(...texts: string[]) {
+    return texts.map((text, i) => chunk(text, {
+      resourceChunkId: `card-${i}`,
+      sourceLabel: `SOURCE_${i + 1}`,
+    }));
+  }
+
+  it.each([
+    "Y = mass x area, where Y means crop yield.",
+    "Y = mass x area. Y means crop yield.",
+    "Crop yield: Y = mass x area, where Y means crop yield.",
+    "Crop yield: Y = mass x area.",
+  ])("withholds competing definitions in either order: %s", (other) => {
+    for (const pair of [[named, other], [other, named]]) {
+      expectInsufficient(yieldQuestion, cards(...pair));
+    }
+  });
+
+  it("accepts equivalent expressions with an explicit output binding", () => {
+    expectSupported(yieldQuestion, cards(named, equivalent));
+  });
+
+  it("does not bind an unrelated output to an unscoped symbol", () => {
+    expectInsufficient("State the formula for pressure.", cards(
+      "P = voltage x current, where P means power."
+    ));
+    expectInsufficient("State the formula for power.", cards("Pressure: P = force / area."));
+  });
+
+  it("does not borrow a definition attached to a different formula", () => {
+    const result = expectSupported("State the formula for pressure.", cards(
+      "P = voltage x current, where P means power.",
+      "P = force / area, where P means pressure."
+    ));
+    expect(result.decision.validatedEvidenceUnits.map((unit) => unit.sourceLabel))
+      .toEqual(["SOURCE_2"]);
+  });
+
+  it("binds a repeated output letter to its own sentence", () => {
+    const sources = cards("P = voltage x current, where P means power. P = force / area, where P means pressure.");
+    for (const target of ["pressure", "power"]) {
+      const result = expectSupported(`Give the ${target} formula and define P.`, sources);
+      expect(result.decision.validatedEvidenceUnits.some((unit) =>
+        unit.quotedEvidence.includes(target === "pressure" ? "force" : "voltage")
+      )).toBe(true);
+      expect(result.decision.validatedEvidenceUnits.some((unit) =>
+        unit.quotedEvidence.includes(target === "pressure" ? "voltage" : "force")
+      )).toBe(false);
+    }
+  });
+
+  it("keeps the operator, divisor order and coefficient in explicit contexts", () => {
+    const sources = cards("P = F / A, where F means force.");
+    expectSupported("What does F mean in P = F / A?", sources);
+    for (const expression of ["F x A", "A / F", "2F / A"]) {
+      expectInsufficient(`What does F mean in P = ${expression}?`, sources);
+    }
+    const grouped = "What does F mean in P = F / (A + B)?";
+    expectInsufficient(grouped, cards("P = F / A + B, where F means force."));
+    expectSupported(grouped, cards("P = F / (A + B), where F means force."));
+  });
+
+  it("rejects explicit output bindings or units belonging to a different quantity", () => {
+    const heading = "Pressure: P = force / area.";
+    expectInsufficient("State the formula for pressure.", cards(heading + " P means power."));
+    expectInsufficient("Give the pressure formula and define P.", cards(heading, "P means power."));
+    expectInsufficient("Give the pressure formula and its unit.", cards(
+      heading + " Power is measured in watts."
+    ));
+    expectSupported("Give the pressure formula and its unit.", cards(
+      heading + " Pressure is measured in pascals."
+    ));
+  });
+
+  it("does not let competing method descriptions through", () => {
+    expectInsufficient("How is linear density calculated?", cards(
+      "Linear density is mass divided by length.",
+      "Linear density is mass multiplied by length."
+    ));
+  });
+
+  it.each([
+    ["For a square, state the surface area formula.", square, "side x side"],
+    ["State the formula for surface area of a rectangle.", rectangle, "length x width"],
+    ["Give the surface area formula for a square.", square, "side x side"],
+  ])("selects only the requested shape for %s", (question, expected, expression) => {
+    for (const sources of [[square, rectangle], [rectangle, square]]) {
+      const result = expectSupported(question, cards(...sources));
+      const contract = buildFormulaContract(result.decision.validatedEvidenceUnits, {
+        requestRequirements: result.requestRequirements,
+        answerabilityDecision: result.decision,
+        evidenceCapabilities: result.evidenceCapabilities,
+      });
+      expect(contract.formulaIdentity.canonicalExpression).toContain(expression);
+      expect(contract.formulaIdentity.sourceLabels).toEqual([`SOURCE_${sources.indexOf(expected) + 1}`]);
+    }
+  });
+
+  it("still refuses different expressions for the same qualified target", () => {
+    expectInsufficient("For a square, state the surface area formula.", cards(
+      square, "For a square, surface area: A = side + side."
+    ));
+  });
+
+  it("does not choose a shape without enough context", () => {
+    expectInsufficient("State the surface area formula.", cards(square, rectangle));
+  });
+
+  it("keeps a denominator separate from an explicit request for units", () => {
+    const statement = "Energy per unit time = energy / time.";
+    expectSupported("What is the formula for energy per unit time?", cards(statement, statement));
+    expectInsufficient("State the formula for energy per unit time and its units.", cards(statement));
+    expectInsufficient("What is the formula for force per unit length?", cards("Force = mass x acceleration."));
+  });
+
+  it("allows an exact worded relationship for a calculation method, not a numeric result", () => {
+    const sources = cards("Linear density is mass divided by length.");
+    expectSupported("How is linear density calculated?", sources);
+    expectInsufficient("How is volume density calculated?", sources);
+    expectInsufficient("How is linear density calculated?", cards("Density is mass divided by volume."));
+    expectInsufficient("Calculate linear density for a mass of 6 kg.", sources);
+  });
+});
 
 describe("Stage 4.1 capability cross-layer contract", () => {
   it("matches direct definition requests by canonical concept across paraphrases", () => {
@@ -184,7 +316,28 @@ describe("Stage 4.1 capability cross-layer contract", () => {
       expect(result.decision.validatedEvidenceUnits.some((unit) =>
         unit.allowedUses.includes("CALCULATE")
       )).toBe(true);
+      expect(result.decision.calculationReadiness?.status).toBe("READY");
     }
+
+    const discount = runContract(cases[0]!.request, [chunk(cases[0]!.evidence)]);
+    expect(discount.decision.calculationReadiness?.contract.authorisedMethods.map(
+      (method) => ({
+        output: method.outputQuantityKey,
+        inputs: method.inputQuantityKeys,
+        operation: method.operation,
+      })
+    )).toEqual([
+      {
+        output: "percentage:amount",
+        inputs: ["percentage:rate", "percentage:base"],
+        operation: "PERCENTAGE_OF",
+      },
+      {
+        output: "percentage:sale-price",
+        inputs: ["percentage:base", "percentage:amount"],
+        operation: "-",
+      },
+    ]);
   });
 
   it("composes comparison sides from one or multiple authorised chunks", () => {
