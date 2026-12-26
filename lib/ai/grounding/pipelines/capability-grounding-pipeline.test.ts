@@ -350,6 +350,61 @@ async function runPipeline(input: {
   return { outcome, provider, repository };
 }
 
+describe("calculation integrity", () => {
+  const discount = "A percentage discount subtracts the percentage amount from the original value.";
+
+  it.each([
+    ["For Question 7, calculate the sale price after a 20 percent discount on 500.", "400"],
+    ["Calculate the sale price after a 20 percent discount on 20.", "16"],
+    ["Calculate the sale price after a 20% discount on 500.", "400"],
+  ])("uses the price and rate by role: %s", async (message, price) => {
+    const { outcome } = await runPipeline({ message, chunks: [retrievedChunk(discount)] });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("sale price = " + price + ".");
+  });
+
+  it.each(["The discount rate is unknown.", "A percentage discount is not specified."])(
+    "rejects a mention without a discount method: %s", async (content) => {
+      const { outcome } = await runPipeline({
+        message: "Calculate the sale price after a 20 percent discount on 500.",
+        chunks: [retrievedChunk(content)],
+      });
+      expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    }
+  );
+
+  it.each(["120 m in 10 s", "10 s and 120 m"])("uses requested quantities: %s", async (inputs) => {
+    const { outcome } = await runPipeline({
+      message: "Calculate speed from " + inputs + ".",
+      chunks: [retrievedChunk("Speed equals distance divided by time. Distance is 60 m and time is 20 s.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("120 / 10 = 12 m/s");
+  });
+
+  it("does not fill missing request operands from a worked example", async () => {
+    const { outcome } = await runPipeline({
+      message: "Calculate speed from 120 m.",
+      chunks: [retrievedChunk("Speed equals distance divided by time. Distance is 60 m and time is 20 s.")],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
+  it("shows grouping and cites the actual method rather than an incidental mention", async () => {
+    const { outcome } = await runPipeline({
+      message: "Find the mean of 8, 13 and 21.",
+      chunks: [
+        retrievedChunk("Finding the mean requires a list of numbers."),
+        retrievedChunk("Mean method: add all the values and divide by the number of values.", { id: "method" }),
+      ],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("(8 + 13 + 21) / 3 = 14");
+    expect(outcome.citations.map(c => c.resourceChunkId)).toEqual(["method"]);
+  });
+});
+
 describe("capability evidence authority", () => {
   const message = "State the formula for pressure.";
   const lesson = retrievedChunk("Pressure: P = force / area.", { id: "lesson" });
