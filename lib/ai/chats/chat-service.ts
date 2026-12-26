@@ -1031,6 +1031,9 @@ export class ChatService {
         initialized,
         outcome
       );
+      if (request.status !== AiGenerationRequestStatus.FAILED) {
+        return this.serializeGenerationResult({ ...initialized, request }, false);
+      }
       const serviceCode = mapServiceErrorCode(outcome.failureCode);
       const status =
         outcome.failureCode === AiGenerationFailureCode.RATE_LIMITED
@@ -1067,6 +1070,9 @@ export class ChatService {
             ? outcome.attempt
             : undefined,
       });
+      if (request.status !== AiGenerationRequestStatus.FAILED) {
+        return this.serializeGenerationResult({ ...initialized, request }, false);
+      }
       return {
         ...this.serializeGenerationResult(
           { kind: source === "send" ? "created" : "acquired", chat: initialized.chat, request },
@@ -1165,10 +1171,23 @@ export class ChatService {
     initialized: InitializedGeneration | RetryAcquireResult,
     outcome: Extract<GroundedGenerationOutcome, { kind: "FAILED" }>
   ) {
-    return this.db.$transaction(async (tx) => {
-      if (outcome.attempt) {
-        await this.createGroundingAttempt(tx, initialized, outcome.attempt);
-      }
+    const persist = (attempt?: GroundingAttemptDraft) => this.db.$transaction(async (tx) => {
+      // A retry of this write must never downgrade a committed answer or
+      // interfere with a newer generation after an ambiguous commit.
+      const changed = await tx.aiGenerationRequest.updateMany({
+        where: {
+          id: initialized.request.id,
+          status: AiGenerationRequestStatus.PENDING,
+          attemptCount: initialized.request.attemptCount,
+        },
+        data: {
+          status: AiGenerationRequestStatus.FAILED,
+          failureCode: outcome.failureCode,
+          completedAt: new Date(),
+        },
+      });
+      if (!changed.count) return this.loadGenerationRequest(tx, initialized.request.id);
+      if (attempt) await this.createGroundingAttempt(tx, initialized, attempt);
 
       await tx.aiChatMessage.updateMany({
         where: {
@@ -1183,17 +1202,15 @@ export class ChatService {
         },
       });
 
-      await tx.aiGenerationRequest.update({
-        where: { id: initialized.request.id },
-        data: {
-          status: AiGenerationRequestStatus.FAILED,
-          failureCode: outcome.failureCode,
-          completedAt: new Date(),
-        },
-      });
-
       return this.loadGenerationRequest(tx, initialized.request.id);
     });
+    if (!outcome.attempt) return persist();
+    try {
+      return await persist(outcome.attempt);
+    } catch {
+      // Optional attempt metadata must not prevent a terminal failure.
+      return persist();
+    }
   }
 
   private async createGroundingAttempt(
@@ -1232,8 +1249,9 @@ export class ChatService {
       where: {
         chatId: initialized.chat.id,
         status: AiChatMessageStatus.COMPLETED,
-        id: { not: initialized.request.userMessageId },
       },
+      cursor: { id: initialized.request.userMessageId },
+      skip: 1,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 10,
     });
