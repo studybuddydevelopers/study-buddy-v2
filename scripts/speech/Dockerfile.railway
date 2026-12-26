@@ -16,7 +16,7 @@ COPY lib ./lib
 COPY scripts/speech ./scripts/speech
 RUN npx --no-install esbuild scripts/speech/worker.ts --bundle --platform=node --format=esm --packages=external --outfile=speech-worker.mjs
 
-FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS speech-build
+FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS speech-build
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
@@ -26,12 +26,13 @@ COPY scripts/speech/requirements.txt /requirements.txt
 RUN python -m venv /opt/study-buddy-speech \
     && /opt/study-buddy-speech/bin/pip install --no-cache-dir pip==26.3.1 setuptools==84.2.1 \
     && /opt/study-buddy-speech/bin/pip install --no-cache-dir --only-binary=:all: -r /requirements.txt \
-    && /opt/study-buddy-speech/bin/pip check
+    && /opt/study-buddy-speech/bin/pip check \
+    && /opt/study-buddy-speech/bin/python -m pip uninstall -y setuptools pip
 
 COPY scripts/speech/provision.py /provision.py
 RUN python /provision.py /voice
 
-FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS python-runtime
+FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS python-runtime
 
 # The runtime already includes libssl, libgomp, libstdc++, zlib and zstd.
 # Preserve Debian package records and licences for the additional libraries.
@@ -39,6 +40,7 @@ RUN set -eu; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends; \
     python -m pip uninstall --yes setuptools wheel pip; \
+    rm -rf /usr/local/lib/python*/ensurepip /usr/local/include /usr/local/lib/pkgconfig; \
     mkdir -p /runtime/var/lib/dpkg/status.d; \
     for package in libbz2-1.0 liblzma5 libffi8; do \
         dpkg-query -L "$package" | grep -E '^/usr/lib/[^/]+/[^/]+\.so\.' | xargs cp -a --parents -t /runtime; \
@@ -66,5 +68,6 @@ ENV NODE_ENV=production \
     STUDY_BUDDY_VOICE_PYTHON=/opt/study-buddy-speech/bin/python
 USER nonroot
 RUN ["/usr/local/bin/node", "--check", "speech-worker.mjs"]
+RUN ["/opt/study-buddy-speech/bin/python", "-I", "-B", "-c", "import importlib.util, sys; sys.exit(any(importlib.util.find_spec(m) for m in ('ensurepip', 'pip', 'setuptools')))"]
 RUN ["/opt/study-buddy-speech/bin/python", "-B", "scripts/speech/check_voices.py"]
 CMD ["/usr/local/bin/node", "speech-worker.mjs"]
