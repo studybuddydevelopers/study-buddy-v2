@@ -1,7 +1,7 @@
 # AI experience guide
 
 General chat review: 23 November 2026. Recommendations and read-aloud
-checked against staging `499b7c3` on 26 December 2026.
+checked against `staging` at `e11807a` and `main` at `d6f6560` on 26 December 2026.
 Chat accessibility notes updated: 12 November 2026; no model/marking changes.
 Conversation layout notes updated: 22 November 2026; no provider/credit changes.
 
@@ -105,7 +105,7 @@ not raw provider/server errors.
 
 ### Read-aloud
 
-On the staging branch, [chat](app/chat/page.tsx) can offer playback of a
+[Chat](app/chat/page.tsx) can offer playback of a
 completed reply when speech is enabled. The saved voice preference persists
 across sessions. Preparing the latest reply's opening is on by default and
 can be turned off for the current page in Chat settings. Preparation does
