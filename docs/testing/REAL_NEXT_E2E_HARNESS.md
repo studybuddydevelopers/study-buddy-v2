@@ -1,7 +1,7 @@
 # Real Next.js end-to-end harness
 
 Initial review: 25 November 2026. Journey inventory checked against staging
-`499b7c3` on 26 December 2026.
+`e11807a` on 26 December 2026.
 
 ## Purpose
 
@@ -70,7 +70,8 @@ The `Real Next.js E2E` job in `.github/workflows/ci.yml`:
 
 The built-app job runs independently of Full CI and the
 [database migration job](./DATABASE_MIGRATIONS_ROLES_RLS.md). Review all
-three results on the candidate revision.
+three results and the separate [secret scan](../../.github/workflows/secret-scan.yml)
+on the candidate revision.
 
 The read-aloud spec uses the real queue and a synthetic WAV renderer in CI.
 It checks that playback begins while the next phrase is still being
