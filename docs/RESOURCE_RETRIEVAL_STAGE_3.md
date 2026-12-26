@@ -89,8 +89,10 @@ A dimension change also requires a schema migration.
 
 ## Commands
 
-Use only an approved database and authorised inputs. For local checks use a
-disposable database and synthetic data. Keep command output private because
+Confirm the [database target](DEPLOYMENT.md#database-changes) and authorised
+inputs first. These scripts use the environment of the process that launches
+them. Checking out `staging` does not select `.env.staging.local`. For local
+checks use a disposable database and synthetic data. Keep command output private because
 search results include the query and resource excerpts.
 
 **Provider-free checks.** These examples preview search-text changes and
@@ -119,7 +121,8 @@ For disclosed development evaluation, use `--split=development` and verify
 the selected cases first. Do not run a holdout as a setup check.
 
 Activation is a separate approval decision after evaluation and coverage
-review. The embedding CLI processes chunks before attempting `--activate`.
+review. The embedding CLI ignores `--activate` during a dry run. On a live
+run, it processes chunks before attempting activation.
 Check the returned activation result and active configuration explicitly.
 An activation rejection can appear in the report even when the process exits
 successfully.
