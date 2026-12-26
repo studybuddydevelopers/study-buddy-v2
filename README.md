@@ -146,10 +146,9 @@ the secret manager.
    [Deferred production checks](#deferred-production-checks) ·
    [Beta readiness checklist](./docs/BETA_READINESS.md#required-before-inviting-beta-users)
 3. **Keep guardian withdrawal on staging until its release checks pass.**
-   PRs #82 and #83 let a guardian withdraw permission and choose whether to
-   reauthorise study or request deletion. The production release needs a
-   verified backup restore, the database migrations and approved company
-   operator access.
+   In PRs #82 and #83, an authorised operator records a verified withdrawal.
+   The guardian then confirms either fresh study permission or a deletion
+   request. Verify the restore, migrations and operator access before release.
    [Guardian authorisation workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md) ·
    [Database release procedure](./docs/DEPLOYMENT.md#database-changes)
 4. **Continue testing and content work.** Use the testing roadmap to
@@ -361,8 +360,12 @@ automated suite uses simulated email, so the live delivery checks remain open.
 - [ ] Register and verify an adult account by email. Reset its password and
   sign in with the new password.
 - [ ] Verify a synthetic learner account aged 13–17. Confirm access is
-  restricted, then approve learning from the guardian email with AI permission
-  off. Confirm the learner can study and AI access remains restricted.
+  restricted, then approve ordinary study from the guardian email. Confirm
+  the learner can study and AI remains unavailable to under-18s.
+- [ ] With an approved operator, verify [guardian withdrawal and both follow-up
+  decisions](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md#withdrawal-and-disputes)
+  using separate synthetic accounts. Check notices, access restrictions,
+  reauthorisation and deletion cancellation. Keep live evidence private.
 - [ ] Request permanent deletion, follow the confirmation email, check that
   the pending-deletion email arrives, then sign in and cancel the request.
 - [ ] Verify that staging alerts for a simulated scheduled-job failure and
