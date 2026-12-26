@@ -4,6 +4,7 @@
 import { DEFAULT_SPEECH_VOICE, isSpeechVoice, parseSpeechVoice, SPEECH_VOICES, type SpeechVoice } from "@/lib/ai/speech/voices";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchPreparedSpeechOpening } from "./speech-audio";
+import { measureSpeechStartup } from "./speech-metrics";
 import { playSpeechFromServer } from "./speech-playback";
 import { openedToday, readOpenedChats, saveOpenedChats, type OpenedChat } from "./opened-chats";
 import { ArrowDown, ArrowUp, LoaderCircle, LockKeyhole, Pencil, Search, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
@@ -328,6 +329,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
       return;
     }
     const controller = new AbortController();
+    const startup = measureSpeechStartup(chatVoice, controller.signal);
     speechAbortRef.current = controller;
     setSpeechMessageId(message.id);
     setSpeechState("loading");
@@ -335,6 +337,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
     try {
       const key = JSON.stringify([selectedChatId, message.id, chatVoice, message.text]);
       let url = speechCacheRef.current.get(key);
+      const source = url ? "replay" : "download";
       if (!url) {
         const ready = preparedOpeningRef.current;
         const opening = prepareReadAloud && ready?.key === key && Date.now() - ready.receivedAt <= 60_000
@@ -346,7 +349,10 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
           endpoint,
           chatVoice,
           controller.signal,
-          () => setSpeechState("playing"),
+          (path, delayMs) => {
+            setSpeechState("playing");
+            startup.started(path, delayMs);
+          },
           (blob) => {
             const cachedUrl = URL.createObjectURL(blob);
             speechCacheRef.current.set(key, cachedUrl);
@@ -372,6 +378,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
       }
       const audio = new Audio(url);
       audioRef.current = audio;
+      audio.onplaying = () => startup.started(source);
       audio.onended = () => {
         if (audioRef.current !== audio) return;
         setSpeechState("idle");
@@ -379,6 +386,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
         audioRef.current = null;
       };
       audio.onerror = () => {
+        startup.failed();
         if (audioRef.current !== audio) return;
         setSpeechState("idle");
         setSpeechMessageId(null);
@@ -389,6 +397,7 @@ export default function ChatClient({ speechEnabled = false }: { speechEnabled?: 
       if (!controller.signal.aborted) setSpeechState("playing");
     } catch (error) {
       if (!controller.signal.aborted) {
+        startup.failed();
         audioRef.current = null;
         setSpeechState("idle");
         setSpeechMessageId(null);
