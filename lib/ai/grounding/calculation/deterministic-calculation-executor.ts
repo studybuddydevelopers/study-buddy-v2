@@ -70,9 +70,12 @@ export function executeCalculationPlan(
       sourceLabels: method.sourceLabels,
     });
 
+    // Worked examples may bind a printed result without a separate reference.
+    // Neither it nor a display fraction can override the evaluated expression.
     if (
-      method.referenceResult &&
-      !numbersClose(evaluated.value, method.referenceResult.value)
+      !matchesResult(method.result, evaluated.value) ||
+      !matchesResult(displayResultForMethod(method), evaluated.value) ||
+      (method.referenceResult && !numbersClose(evaluated.value, method.referenceResult.value))
     ) {
       reasons.push("REFERENCE_RESULT_MISMATCH");
     }
@@ -353,6 +356,12 @@ function numberToText(value: number) {
   if (!Number.isFinite(value)) return "NaN";
   if (Number.isInteger(value)) return String(value);
   return String(Number(value.toFixed(10)));
+}
+
+function matchesResult(text: string, expected: number) {
+  const fraction = text.match(/^([-+]?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+  const value = fraction ? Number(fraction[1]) / Number(fraction[2]) : parseNumericValue(text);
+  return text.trim() !== "" && value !== undefined && numbersClose(value, expected);
 }
 
 function displayResultForMethod(method: CalculationContract["authorisedMethods"][number]) {
