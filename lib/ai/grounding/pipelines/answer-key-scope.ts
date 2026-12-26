@@ -5,7 +5,7 @@ import {
 } from "../capabilities/evidence-capability-extractor";
 import type { ConflictCapability, EvidenceCapability } from "../capabilities/types";
 import type { RequestRequirements } from "../requirements/types";
-import { paperNumbers, questionReferences } from "../requirements/request-requirement-extractor";
+import { paperNumbers, questionReferences, referencedExamYears } from "../requirements/request-requirement-extractor";
 import type { ReviewedAnswerKeyFormula } from "./types";
 
 export function partitionQuestionEvidence(
@@ -34,7 +34,10 @@ export function partitionQuestionEvidence(
       (chunk.chunkType === "WORKED_SOLUTION" && numbers.size > 0) ||
       /\b(?:answer[\s-]*key|mark(?:ing)?[\s-]*scheme)\b|\banswer\s*:/i.test(document) ||
       (numbers.size > 0 && /\b(?:answer is|worked solution)\b/i.test(document));
-    const years = new Set(document.match(/\b(?:19|20)\d{2}\b/g));
+    const years = new Set([
+      ...([chunk.resourceTitle, chunk.title].join(" ").match(/\b(?:19|20)\d{2}\b/g) ?? []),
+      ...referencedExamYears(chunk.content),
+    ]);
     const matches = requested && numbers.size === 1 && numbers.has(requested.number) &&
       years.size <= 1 && (!requested.year || years.has(requested.year)) &&
       papers.size <= 1 && (!requested.paper || papers.has(requested.paper));
