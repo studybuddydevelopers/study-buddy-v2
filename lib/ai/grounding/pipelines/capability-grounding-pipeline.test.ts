@@ -433,6 +433,19 @@ describe("formula evidence integrity", () => {
 });
 
 describe("calculation integrity", () => {
+  it.each([89, 90])("checks a directly stated interest result of %i against the method", async (value) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Calculate the simple interest.",
+      chunks: [retrievedChunk(
+        "Simple interest formula: I = P x R x T / 100. For the loan example, " +
+        "P is 900, R is 5 percent, and T is 2 years, so I = " + value + "."
+      )],
+    });
+    expect(provider.structuredInputs).toHaveLength(0);
+    if (value === 90) expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("90") });
+    else expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
   it.each([89, 90])("checks the worked reference %i locally before reporting readiness", async (value) => {
     const { outcome, provider } = await runPipeline({
       message: "Calculate the simple interest.",
@@ -455,6 +468,8 @@ describe("calculation integrity", () => {
     "A 20 percent discount on 500 is 99. The new price after the discount is 401.",
     "A 20 percent discount on 500 is 100. The new price after the discount is 410.",
     "A 10 percent discount on 80 is 12, so the sale price is 68.",
+    "A 20 percent discount on 500 is 100, and the sale price is 410.",
+    "A 20 percent discount on 10,000 is 2,000; this makes the new price 8,500.",
   ])("does not authorise a contradictory percentage example: %s", async (text) => {
     const { outcome, provider } = await runPipeline({
       message: "Calculate the sale price after a 20 percent discount on 500.",
@@ -470,6 +485,18 @@ describe("calculation integrity", () => {
       chunks: [retrievedChunk("A 20 percent increase on 100 is 20, so the new value is 120.")],
     });
     expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("88") });
+  });
+
+  it.each([
+    "A 20 percent discount on 10000 is 2,000. The new price is 8,000.",
+    "A 20 percent discount on 10,000 is 2,000. The new price is 8,000.",
+    "A 20 percent discount on 500 is 100. A 10 percent increase on 100 is 42.",
+  ])("preserves independently valid discount methods: %s", async (text) => {
+    const { outcome } = await runPipeline({
+      message: "Calculate the sale price after a 20 percent discount on 500.",
+      chunks: [retrievedChunk(text)],
+    });
+    expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("400") });
   });
 
   const discount = "A percentage discount subtracts the percentage amount from the original value.";
