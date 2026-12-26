@@ -87,7 +87,21 @@ export type CapabilityGroundingOutcome =
 export type CapabilityPipelineOptions = {
   searchRepository?: ResourceSearchRepository;
   embeddingProvider?: EmbeddingProvider;
+  // Trusted, server-side review decisions only. Never read these from a
+  // message, document metadata, request payload or resource approval flag.
+  reviewedAnswerKeyFormulas?: readonly ReviewedAnswerKeyFormula[];
   now?: () => number;
+};
+
+export type ReviewedAnswerKeyFormula = {
+  reviewId: string;
+  resourceId: string;
+  resourceChunkId: string;
+  contentHash: string;
+  subjectId: string;
+  topicId: string;
+  conceptId: string;
+  normalizedExpression: string;
 };
 
 export type GroundingPipelineOutcome =
