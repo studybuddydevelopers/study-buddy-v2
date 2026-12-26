@@ -489,7 +489,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
         };
       }
 
-      const rendered = renderStructuredFormulaAnswer(finalValidation.output);
+      const rendered = renderStructuredFormulaAnswer(finalValidation.output, contract);
       return {
         kind: "COMPLETED",
         content: rendered.content,
@@ -500,7 +500,9 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
         answerSegments: rendered.answerSegments,
         diagnostics,
         citations: buildStructuredCitations({
-          sourceLabels: finalValidation.output.sourceLabels,
+          sourceLabels: rendered.answerSegments.flatMap(
+            (segment) => segment.sourceLabels
+          ),
           diagnostics,
         }),
       };
