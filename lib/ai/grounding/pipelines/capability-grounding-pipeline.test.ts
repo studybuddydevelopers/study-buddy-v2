@@ -489,6 +489,37 @@ describe("calculation integrity", () => {
 
 describe("capability evidence authority", () => {
   it.each([
+    ["PAST_QUESTION", "UPLOAD"],
+    ["PAST_QUESTION", "LEGACY_PAST_QUESTION"],
+    ["CONTENT_SECTION", "LEGACY_PAST_QUESTION"],
+    ["MARK_SCHEME", "UPLOAD"],
+  ] as const)("keeps unnumbered %s from %s out of lessons even if returned by search", async (chunkType, sourceKind) => {
+    const { outcome, repository, provider } = await runPipeline({
+      message: "State the formula for speed.",
+      chunks: [retrievedChunk("Speed = distance / time.", { chunkType, sourceKind })],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+    expect(provider.structuredInputs).toHaveLength(0);
+    const filters = repository.hybridInputs[0].filters;
+    expect(filters?.sourceKinds).toEqual(["UPLOAD"]);
+    expect(filters?.chunkTypes).toContain("FORMULA_REFERENCE");
+    expect(filters?.chunkTypes).not.toContain("MARK_SCHEME");
+    expect(filters?.chunkTypes).not.toContain("PAST_QUESTION");
+  });
+
+  it("allows matching legacy evidence for the actual question, not a lesson", async () => {
+    const { outcome, repository } = await runPipeline({
+      message: "Explain Question 12 from 2024.",
+      chunks: [retrievedChunk("Question 12. Answer: 9.", {
+        chunkType: "PAST_QUESTION", sourceKind: "LEGACY_PAST_QUESTION", resourceTitle: "2024",
+      })],
+    });
+    expect(repository.hybridInputs[0].filters?.sourceKinds).toBeUndefined();
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(1);
+  });
+
+  it.each([
     ["Explain Question 8.", "2021", "2022"],
     ["Explain Question 8 from 2022.", "2022 Paper 1", "2022 Paper 2"],
     ["Explain Question 8.", "2022", ""],
