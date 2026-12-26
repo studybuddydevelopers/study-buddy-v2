@@ -750,6 +750,36 @@ describe("capability evidence authority", () => {
     expect(outcome.kind).toBe("COMPLETED");
   });
 
+  it.each(["count", "tokens", "resource"])("checks conflicts before the %s limit", async (boundary) => {
+    const padding = Array.from({ length: boundary === "count" ? 5 : 2 }, (_, i) =>
+      retrievedChunk("Introduction " + i + ".", {
+        id: "intro-" + i, resourceId: boundary === "resource" ? lesson.resourceId : "book-" + i,
+      })
+    );
+    const contrary = retrievedChunk(
+      "Pressure: P = force x area." + (boundary === "tokens" ? " Introduction.".repeat(900) : ""),
+      { id: "contrary", resourceId: boundary === "resource" ? lesson.resourceId : "another-book" }
+    );
+    const { outcome, provider } = await runPipeline({ message, chunks: [lesson, ...padding, contrary] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(outcome.diagnostics?.answerabilityDecision?.refusalReason).toBe("UNRESOLVED_CONFLICT");
+    expect(outcome.diagnostics?.validatedEvidenceUnits).toEqual([]);
+    expect(outcome.diagnostics?.evidenceCapabilities?.map(c => c.resourceChunkId)).not.toContain("contrary");
+  });
+
+  it("does not promote unselected evidence to support or use a different topic to veto", async () => {
+    const padding = Array.from({ length: 6 }, (_, i) =>
+      retrievedChunk("Introduction " + i + ".", { id: "intro-" + i, resourceId: "book-" + i })
+    );
+    const missing = await runPipeline({ message, chunks: [...padding, lesson] });
+    expect(missing.outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    const unrelated = retrievedChunk("Pressure: P = force x area.", { id: "other", topicId: "another-topic" });
+    const { outcome } = await runPipeline({ message, chunks: [lesson, ...padding, unrelated] });
+    expect(outcome.kind).toBe("COMPLETED");
+    expect(outcome.diagnostics?.validatedEvidenceUnits?.map(u => u.resourceChunkId)).toEqual(["lesson"]);
+  });
+
   it("never interprets an explicitly empty resource scope as all resources", async () => {
     const { outcome } = await runPipeline({ message, chunks: [lesson], contextOverrides: { retrievalResourceIds: [] } });
     expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
