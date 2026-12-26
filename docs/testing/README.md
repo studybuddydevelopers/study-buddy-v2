@@ -1,6 +1,7 @@
 # Study Buddy testing programme
 
-Last reviewed: 24 November 2026
+Original baseline: 24 November 2026. Branch and local checks reviewed on
+26 December 2026.
 
 Baseline branch: `docs/testing-baseline-and-roadmap`
 
@@ -22,11 +23,27 @@ All new testing implementation branches must start from the latest accepted
 commit on `docs/testing-baseline-and-roadmap`, not directly from an older
 `main`, `staging` or feature branch.
 
+Before branching, fetch and compare the testing baseline with the revision
+you need to exercise. Check the relevant application files, tests and
+[workflow](../../.github/workflows/ci.yml) at that ref. An up-to-date local
+copy of the baseline can still lack work already merged to the release branches.
+If required changes are missing, ask the maintainer to refresh the baseline
+or confirm a different integration target. Do not recreate the missing work.
+
 ```bash
 git fetch origin
-git switch docs/testing-baseline-and-roadmap
-git pull --ff-only origin docs/testing-baseline-and-roadmap
-git switch -c test/<short-workstream-name>
+git rev-list --left-right --count origin/docs/testing-baseline-and-roadmap...origin/staging
+git diff --stat origin/docs/testing-baseline-and-roadmap origin/staging -- tests .github/workflows
+```
+
+The two counts show commits unique to the baseline and to staging, respectively.
+Check file differences too, since a release may include equivalent changes
+under different commits. If the baseline lacks required work, follow the
+[refresh procedure](#refresh-a-stale-testing-baseline) first. Once the base is confirmed, choose an unused branch
+and directory. This example leaves other contributors' checkouts alone:
+
+```bash
+git worktree add --no-track -b test/example-journey ../study-buddy-example-journey origin/docs/testing-baseline-and-roadmap
 ```
 
 Each `test/*` pull request should normally target
@@ -35,11 +52,10 @@ creating a workstream that depends on it. Independent workstreams may proceed
 in parallel, but must be refreshed from the latest testing baseline before
 approval.
 
-The CI workflow runs automatically for pull requests into `main`, `staging`,
-and `docs/testing-baseline-and-roadmap`. Confirm the baseline contains the code
-under test before starting a test branch. Verify CI on the exact revision under
-review and record the result in the restricted test register.
-[CI workflow](../../.github/workflows/ci.yml)
+The [CI workflow](../../.github/workflows/ci.yml) on staging includes the
+testing branch, but an older baseline may not. Check the workflow at the
+target revision and record the actual jobs and results in the restricted
+test register. A missing check is not a pass.
 
 When a coherent testing batch is complete:
 
@@ -54,6 +70,32 @@ When a coherent testing batch is complete:
 Application feature branches must not use this long-lived testing branch as a
 general development base. This branch is an integration line for test harnesses,
 test cases and their public-safe documentation.
+
+### Refresh a stale testing baseline
+
+On 26 December 2026 the baseline at `d4528ed` had no unique commits and was
+559 commits behind staging (`499b7c3`) and 191 behind main (`3e74c81`). Its
+workflow did not list the testing branch for push or pull request events.
+Use fresh counts, not this snapshot, for the next decision.
+
+1. Recheck the counts above. If the baseline has unique commits, stop and
+   review them with the testing maintainer. Do not reset or replace the branch.
+2. For staging-dependent work, ask the maintainer to review a refresh from
+   the approved staging revision **into** `docs/testing-baseline-and-roadmap`.
+   Record the exact source commit. This is separate from promoting a release.
+3. Require the [current CI jobs](./CI_BASELINE.md#what-the-gate-covers) on
+   the candidate. If they do not start, obtain equivalent reviewed checks on
+   that revision before accepting the refresh.
+4. Fetch again after approval and integration. For a history-preserving
+   refresh, check ancestry and compare the relevant files. Replace the
+   example revision with the approved one and include the application paths
+   under test. Investigate any difference before branching.
+
+```bash
+git fetch origin
+git merge-base --is-ancestor 499b7c3 origin/docs/testing-baseline-and-roadmap
+git diff --exit-code 499b7c3 origin/docs/testing-baseline-and-roadmap -- tests .github/workflows package.json package-lock.json
+```
 
 ## Test labels must describe reality
 
@@ -70,11 +112,11 @@ Use these terms consistently:
 - **Contract test**: verifies the request/response agreement at a provider or
   service boundary, normally against a controlled fake and, where approved, a
   bounded provider sandbox.
-- **Fixture browser test**: a real browser renders real components inside the
-  repository's isolated fixture server. This is the current Playwright suite.
-- **End-to-end test**: a real browser reaches a built and started Next.js app
-  through HTTP and exercises the real application/database boundary. Replaced
-  external providers must be stated.
+- **Fixture browser test**: Playwright renders real components through the
+  [isolated fixture server](../../playwright.config.ts) with simulated requests.
+- **End-to-end test**: the [separate Playwright harness](../../playwright.e2e.config.ts)
+  exercises the built Next.js app and disposable database over HTTP. State
+  which external providers are simulated and which journeys use a browser.
 - **Staging acceptance test**: exercises the deployed, access-protected staging
   release with synthetic accounts and separately scoped provider credentials.
 - **Production smoke test**: a narrow, non-destructive check of the released
@@ -129,12 +171,19 @@ npx --no-install next typegen
 npx --no-install tsc --noEmit --pretty false
 npm test
 npm run test:scripts
+npx --no-install playwright install chromium webkit
 npm run test:browser
 npm run build
 ```
 
-The real production-build harness has separate commands and requires a
-disposable local pgvector database plus the documented synthetic environment:
+The commands above are a local subset. Follow [Full CI](CI_BASELINE.md#local-verification)
+for test policy, coverage and browser setup. The separate [migration and role
+gate](DATABASE_MIGRATIONS_ROLES_RLS.md#ci-and-local-command) removes its test
+databases, so never run it against an active E2E database.
+
+Before the production-build harness, follow the [local setup](REAL_NEXT_E2E_HARNESS.md#local-execution)
+for disposable PostgreSQL, the synthetic environment and Chromium. Preparation
+recreates the test database.
 
 ```bash
 npm run test:e2e:prepare
@@ -142,10 +191,7 @@ npm run build
 npm run test:e2e
 ```
 
-See [Real Next.js E2E harness](./REAL_NEXT_E2E_HARNESS.md) for the safe setup,
-cleanup, CI behavior and limitations.
-
-These commands are not the complete target programme.
+Follow the harness cleanup steps even if a check fails.
 `npm run test:browser` uses a test-only component server and mocked requests. It
 does not start Next.js or prove real authentication, database, middleware,
 provider or deployment behavior.
