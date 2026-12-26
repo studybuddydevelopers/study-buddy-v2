@@ -99,7 +99,14 @@ export type MethodCapability = CapabilityBase & {
   method: string;
   stepsText: string;
   canonicalConcept?: CanonicalConcept;
+  calculationMethodKind?: CalculationMethodKind;
 };
+
+export type CalculationMethodKind =
+  | "RATIO_ALLOCATION"
+  | "PERCENTAGE_OF"
+  | "PERCENTAGE_DISCOUNT"
+  | "PERCENTAGE_INCREASE";
 
 export type EventCapability = CapabilityBase & {
   event: string;
