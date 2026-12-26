@@ -37,6 +37,7 @@ import {
   semanticComponentMatches,
   semanticConceptMatches,
   canonicalizeSemanticConcept,
+  unitMappingsForComponent,
   type SemanticComponent,
   type SemanticFacet,
 } from "../semantic-concepts";
@@ -285,6 +286,13 @@ function evaluateDirectRequirement(
   const relevantConflicts = findRelevantConflicts(requirement, context);
   if (relevantConflicts.length > 0) {
     return buildMatch(requirement.id, "CONFLICTING", [], [], relevantConflicts);
+  }
+
+  if (requirement.requestedAction === "STATE_NAMED_UNIT") {
+    const support = formulaSymbolUnitSupports(requirement, context);
+    return support.length
+      ? buildMatch(requirement.id, "SUPPORTED", support)
+      : buildMatch(requirement.id, "MISSING", [], ["requested quantity unit"]);
   }
 
   if (isFormulaScopedUnitRequirement(requirement, context)) {
@@ -1217,6 +1225,11 @@ function evaluateMultiPartRequirement(
   context: MatchContext
 ): RequirementMatch {
   const children = requirement.childRequirements ?? [];
+  // One formula contract can render its facets, not a second independent
+  // task. Even two supported tasks must not become a partial answer.
+  if (requirement.requestedAction === "INDEPENDENT_TASKS") {
+    return buildMatch(requirement.id, "MISSING", [], ["combined answer format"]);
+  }
   if (children.length === 0) {
     return buildMatch(requirement.id, "MISSING", [], ["child requirements"], []);
   }
@@ -2651,6 +2664,22 @@ function formulaSymbolUnitSupports(
   const refs: CapabilitySupportRef[] = [];
   for (const formula of matchingFormulas) {
     const formulaSymbolSet = new Set(formula.symbols.map((symbol) => symbol.normalized));
+    if (requirement.requestedAction === "STATE_NAMED_UNIT") {
+      const target = requirement.baseConcept?.baseConcept;
+      for (const component of context.semanticComponents) {
+        if (!component.sourceCapabilityId || component.resourceChunkId !== formula.resourceChunkId ||
+            component.sourceLabel !== formula.sourceLabel) continue;
+        const source = context.educationalCapabilitiesById.get(component.sourceCapabilityId);
+        if (!source || !("polarity" in source) || source.polarity !== "POSITIVE") continue;
+        if ("symbol" in source && (!formulaSymbolSet.has(source.symbol.normalized) ||
+            (source.formulaContext && source.formulaContext.formulaCapabilityId !== formula.id))) continue;
+        const matches = unitMappingsForComponent(component, formula.canonicalConcept?.id).some(({ quantity }) =>
+          canonicalizeConcept(quantity, context.request).id === target
+        );
+        if (matches) refs.push(supportRef(requirement.id, source.id, ["DEFINE"]));
+      }
+      continue;
+    }
     const supportBySymbol = new Map<string, string[]>();
     for (const symbol of context.symbols) {
       if (
