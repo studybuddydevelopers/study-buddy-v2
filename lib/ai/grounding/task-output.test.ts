@@ -345,6 +345,10 @@ describe("Stage 4.1 structured task output", () => {
           calculationKey: "boys count",
           origin: "GIVEN_INPUT",
         }),
+      ])
+    );
+    expect(contract.referenceMaterial).toEqual(
+      expect.arrayContaining([
         expect.objectContaining({
           quantity: "girls",
           calculationKey: "girls count",
