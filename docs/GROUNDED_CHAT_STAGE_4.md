@@ -135,8 +135,23 @@ how validated equations are displayed. Keep the formula contract intact:
 removing fields before validation can hide missing variable meanings.
 The revised renderer was checked against the saved formula outputs without
 regenerating answers. All 1,729 local tests, TypeScript and the production
-build passed; lint reported the same two unused helpers. Independent review
-and runtime acceptance remain outstanding.
+build passed; lint reported the same two unused helpers.
+
+## Post-review engineering check
+
+An independent AI review requested changes on `1753456`. The first isolated
+check stopped because a displayed calculation lost its grouping. Keep that
+failure separate from the subsequent [corrections](AI_BUG_AND_FIX_HISTORY.md)
+to arithmetic, evidence scope and formula bindings.
+
+On `18febbd`, 1,063 grounding and retrieval tests passed together. The full
+suite passed 1,766 tests serially. TypeScript and production build passed;
+lint retained two existing warnings. A fresh isolated PostgreSQL check passed
+48/48 (24 answers, 24 expected refusals) with verified rollback. It used
+real keyword and vector queries but synthetic documents, fake embeddings
+and fake chat. Two insertion orders changed selected order in only two of
+24 pairs. This is not evidence of general order independence or live model
+quality. Keep grounding disabled pending further review and acceptance.
 
 ## Boundaries And Operations
 
