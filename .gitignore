@@ -58,3 +58,32 @@ codebase.zip
 # Local compliance evidence may contain account or contract metadata. Keep it
 # outside version control; commit only the non-confidential evidence index.
 /.compliance-evidence/
+
+# Keep nested installs, generated reports and local provider state private.
+node_modules/
+.playwright/
+playwright-report/
+test-results/
+blob-report/
+.railway/
+.wrangler/
+supabase/.temp/
+supabase/.branches/
+/.envrc
+/.direnv/
+
+# Never store database archives, credentials or local key material in Git.
+*.dump
+*.pgdump
+*.backup
+*.sql.gz
+*.sql.gpg
+*.gpg
+*.age
+*.key
+*.p12
+*.pfx
+*.pgpass
+.pgpass
+/backups/
+/private-evidence/

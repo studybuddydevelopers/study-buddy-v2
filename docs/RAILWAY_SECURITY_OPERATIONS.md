@@ -268,3 +268,14 @@ See [Deployment Guide](./DEPLOYMENT.md),
 [Security Policy](../SECURITY.md),
 [Independent Security Review](./INDEPENDENT_SECURITY_REVIEW.md), and
 [Beta Readiness](./BETA_READINESS.md).
+
+## Compare deployed web dependencies
+
+From the deployed revision run `node scripts/check-runtime-inventory.mjs <private-snapshot.json>`.
+Supply a JSON object with the Node version in `node` (including the v prefix) and
+`packages` as pairs of installed application package names and versions, including
+nested packages. Capture package metadata only. Match the deployment and running
+replica before and after collection. A successful check verifies reported pairs
+against the runtime lock and checks direct dependencies. Check OS packages, global
+tools, generated clients, workers, tunnels and vulnerability advisories separately.
+Keep the snapshots outside version control.

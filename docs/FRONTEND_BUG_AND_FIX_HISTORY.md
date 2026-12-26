@@ -456,3 +456,11 @@ account information and security-sensitive reproduction details out of Git.
 Cross-link the [AI history](AI_BUG_AND_FIX_HISTORY.md) or
 [deployment/security history](DEPLOYMENT_SECURITY_FIX_HISTORY.md) when they own
 the underlying cause instead of duplicating or contradicting their records.
+
+## Materials catalogue recovery · 26 December 2026
+
+A failed request used to look like an empty catalogue and showed a database command to learners.
+Materials, Practice Questions, Textbooks and Flashcards now show a retry link for a failed,
+timed-out or malformed response. The link requests the same page again. A valid empty list
+shows a short availability message. The four routes share regression coverage in
+[materials-data.test.tsx](../app/materials/materials-data.test.tsx).

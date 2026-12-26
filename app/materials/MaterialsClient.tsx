@@ -81,11 +81,7 @@ export default function MaterialsClient({
 
       {subjects.length === 0 ? (
         <Paragraph variant="muted">
-          No subjects are configured yet. Run{" "}
-          <code className="text-sm bg-accent-50 px-1 rounded">
-            npx prisma db seed
-          </code>{" "}
-          after migrating so topics appear here.
+          No subjects are available yet. Please check back soon.
         </Paragraph>
       ) : (
         <>
