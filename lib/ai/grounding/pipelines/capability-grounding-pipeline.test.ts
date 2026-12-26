@@ -564,6 +564,43 @@ describe("calculation integrity", () => {
 
 describe("capability evidence authority", () => {
   it.each([
+    "For Question 8 from Paper 1 or Paper 2, state the formula for pressure.",
+    "For Question 8 from 2021 or 2022, state the formula for pressure.",
+    "For Question 8 or Question 9, state the formula for pressure.",
+  ])("clarifies conflicting question references before retrieval: %s", async (message) => {
+    const { outcome, repository, provider } = await runPipeline({
+      message, chunks: [retrievedChunk("Pressure: P = force / area.")],
+    });
+    expect(outcome).toMatchObject({ kind: "INSUFFICIENT_CONTEXT", content: expect.stringMatching(/year.*paper/i) });
+    expect(repository.hybridInputs).toHaveLength(0);
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it.each(["Past Exam 2022 Paper 1", "Past questions", "Physics Paper 2"])(
+    "excludes an uploaded unnumbered exam solution labelled %s", async (resourceTitle) => {
+      const { outcome, provider } = await runPipeline({
+        message: "State the formula for pressure.",
+        chunks: [retrievedChunk("Worked solution. Pressure: P = force x area.", {
+          chunkType: "WORKED_SOLUTION", resourceTitle,
+        })],
+      });
+      expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+      expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+      expect(provider.structuredInputs).toHaveLength(0);
+    }
+  );
+
+  it("retains a non-exam worked example", async () => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for pressure.",
+      chunks: [retrievedChunk("Worked solution. Pressure: P = force / area.", {
+        chunkType: "WORKED_SOLUTION", resourceTitle: "Physics revision",
+      })],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it.each([
     ["PAST_QUESTION", "UPLOAD"],
     ["PAST_QUESTION", "LEGACY_PAST_QUESTION"],
     ["CONTENT_SECTION", "LEGACY_PAST_QUESTION"],
