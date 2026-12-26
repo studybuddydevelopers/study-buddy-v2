@@ -1,6 +1,7 @@
 # AI experience guide
 
-Last checked against the current main source: 23 November 2026.
+General chat review: 23 November 2026. Recommendations and read-aloud
+checked against staging `499b7c3` on 26 December 2026.
 Chat accessibility notes updated: 12 November 2026; no model/marking changes.
 Conversation layout notes updated: 22 November 2026; no provider/credit changes.
 
@@ -102,6 +103,15 @@ Reusable presentation lives in [ChatMessage](components/ChatMessage.tsx),
 [chatFailureCopy](components/chatFailureCopy.ts). Display safe user-facing copy,
 not raw provider/server errors.
 
+### Read-aloud
+
+On the staging branch, [chat](app/chat/page.tsx) can offer playback of a
+completed reply when speech is enabled. The saved voice preference persists
+across sessions. Preparing the latest reply's opening is on by default and
+can be turned off for the current page in Chat settings. Preparation does
+not start playback. Reading a reply aloud does not generate another answer
+or verify the original answer. See the [speech handoff](docs/AI_CONTINUATION.md#read-aloud-handoff).
+
 ## Markdown and maths
 
 [ChatMarkdown](components/ChatMarkdown.tsx) uses Streamdown, KaTeX,
@@ -156,9 +166,10 @@ Persisted AI recommendations and legacy AiQuestion threads remain in the
 backend. The legacy `/api/v1/ai/messages` endpoint is stateless; that description
 must not be applied to today's saved-chat screen.
 
-The dashboard uses its study-activity summary and topic recommendations.
-Progress derives next actions from recorded learning evidence. Do not label
-every dashboard/progress suggestion as a newly generated AI response.
+The dashboard gets its suggested topic from [dashboard stats](app/api/v1/dashboard/stats/route.ts).
+Progress derives next actions from recorded learning evidence. The separate
+[AI recommendations route](app/api/v1/ai/recommendations/route.ts) can call
+the model and save advice even on GET. Keep it out of read-only checks.
 
 ## Frontend verification
 
