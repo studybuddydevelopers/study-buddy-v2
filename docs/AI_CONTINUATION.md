@@ -98,10 +98,14 @@ selection, contradictory evidence, calculations, search, citation ownership,
 withdrawal, replay and retired indexes. It did not use a real model or rerun
 a holdout. Grounded chat remains **DO_NOT_ENABLE**.
 
-To continue, run the chat service, capability pipeline and retrieval suites
-with the [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
-Reconcile the candidate with the restricted evaluation record before any
-new acceptance work. The normal learner chat remains general.
+PR #163 merged at `ad7b807` with grounding disabled. A separate
+[bounded synthetic diagnostic](GROUNDED_CHAT_STAGE_4.md#staging-integration-check-26-december-2026)
+on that revision found incomplete answers and false refusals. The
+`fix/ai-formula-completeness` branch addresses AI-061 through AI-063.
+Next: independently review those corrections and verify the exact
+integration revision with the [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
+Obtain separate approval for a fresh, bounded live-model check. The
+original results still stand and normal learner chat remains general.
 
 ## How to resume safely
 
@@ -119,8 +123,8 @@ new acceptance work. The normal learner chat remains general.
    [what was tested](GROUNDED_CHAT_STAGE_4.md#post-review-engineering-check).
    The later identity review led to additional corrections and an independent
    synthetic recheck. The 48-case result is for the earlier code only.
-   Next: obtain an approved isolated check with a schema matching the
-   latest candidate, including the revised question and lesson filters.
+   Use the latest integration checkpoint above for the next action.
+   Repeat the isolated database checks on any changed candidate.
    Preserve the earlier environment and rejected examples. This is not the
    missing historical diagnostic or acceptance of real model answers.
 4. Only a separately approved protocol may authorize database or real-provider
