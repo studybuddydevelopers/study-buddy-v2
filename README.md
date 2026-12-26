@@ -360,8 +360,12 @@ automated suite uses simulated email, so the live delivery checks remain open.
 - [ ] Register and verify an adult account by email. Reset its password and
   sign in with the new password.
 - [ ] Verify a synthetic learner account aged 13–17. Confirm access is
-  restricted, then approve learning from the guardian email with AI permission
-  off. Confirm the learner can study and AI access remains restricted.
+  restricted, then approve ordinary study from the guardian email. Confirm
+  the learner can study and AI remains unavailable to under-18s.
+- [ ] With an approved operator, verify [guardian withdrawal and both follow-up
+  decisions](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md#withdrawal-and-disputes)
+  using separate synthetic accounts. Check notices, access restrictions,
+  reauthorisation and deletion cancellation. Keep live evidence private.
 - [ ] Request permanent deletion, follow the confirmation email, check that
   the pending-deletion email arrives, then sign in and cancel the request.
 - [ ] Verify that staging alerts for a simulated scheduled-job failure and
