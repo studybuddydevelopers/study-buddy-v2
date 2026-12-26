@@ -58,6 +58,7 @@ export type FormulaCapability = CapabilityBase & {
   expression: string;
   normalizedExpression: string;
   outputQuantity?: string;
+  definedOutput?: CanonicalConcept;
   symbols: SymbolReference[];
   symbolDefinitions: SymbolCapability[];
   requiredInputs: string[];
@@ -99,7 +100,14 @@ export type MethodCapability = CapabilityBase & {
   method: string;
   stepsText: string;
   canonicalConcept?: CanonicalConcept;
+  calculationMethodKind?: CalculationMethodKind;
 };
+
+export type CalculationMethodKind =
+  | "RATIO_ALLOCATION"
+  | "PERCENTAGE_OF"
+  | "PERCENTAGE_DISCOUNT"
+  | "PERCENTAGE_INCREASE";
 
 export type EventCapability = CapabilityBase & {
   event: string;

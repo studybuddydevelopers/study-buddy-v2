@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { GenerateMessage, StructuredOutputSchema } from "@/lib/ai/chat/types";
 import type { AnswerabilityDecision } from "./answerability/types";
+import { formulaSymbolQuantityConcepts } from "./answerability/answerability-decider";
 import type {
   SemanticQuantityBinding,
   ValidatedEvidenceUnit,
@@ -15,6 +16,7 @@ import type {
 import {
   binaryExpression,
   constantExpression,
+  renderCalculationExpression,
   valueExpression,
 } from "./calculation/deterministic-calculation-executor";
 
@@ -130,77 +132,13 @@ export const structuredFormulaOutputSchema: StructuredOutputSchema = {
   schema: {
     type: "object",
     additionalProperties: false,
-    required: [
-      "expression",
-      "variables",
-      "units",
-      "conditions",
-      "sourceLabels",
-      "suggestedQuestions",
-    ],
+    required: ["formulaId", "facetIds", "suggestedQuestions"],
     properties: {
-      expression: { type: "string", minLength: 1, maxLength: 220 },
-      variables: {
+      formulaId: { type: "string", pattern: "^FORMULA_[1-9][0-9]*$" },
+      facetIds: {
         type: "array",
-        maxItems: 12,
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["symbol", "meaning", "sourceLabels"],
-          properties: {
-            symbol: { type: "string", minLength: 1, maxLength: 40 },
-            meaning: { type: "string", minLength: 1, maxLength: 100 },
-            sourceLabels: {
-              type: "array",
-              minItems: 1,
-              maxItems: 8,
-              items: { type: "string", pattern: "^SOURCE_[1-9][0-9]*$" },
-            },
-          },
-        },
-      },
-      units: {
-        type: "array",
-        maxItems: 12,
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["quantity", "unit", "sourceLabels"],
-          properties: {
-            quantity: { type: "string", minLength: 1, maxLength: 80 },
-            unit: { type: "string", minLength: 1, maxLength: 60 },
-            sourceLabels: {
-              type: "array",
-              minItems: 1,
-              maxItems: 8,
-              items: { type: "string", pattern: "^SOURCE_[1-9][0-9]*$" },
-            },
-          },
-        },
-      },
-      conditions: {
-        type: "array",
-        maxItems: 8,
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["text", "sourceLabels"],
-          properties: {
-            text: { type: "string", minLength: 1, maxLength: 220 },
-            sourceLabels: {
-              type: "array",
-              minItems: 1,
-              maxItems: 8,
-              items: { type: "string", pattern: "^SOURCE_[1-9][0-9]*$" },
-            },
-          },
-        },
-      },
-      sourceLabels: {
-        type: "array",
-        minItems: 1,
-        maxItems: 8,
-        items: { type: "string", pattern: "^SOURCE_[1-9][0-9]*$" },
+        maxItems: 32,
+        items: { type: "string", pattern: "^(SYMBOL|UNIT|CONDITION)_[1-9][0-9]*$" },
       },
       suggestedQuestions: {
         type: "array",
@@ -234,49 +172,10 @@ const structuredCalculationSchema = z
 
 const structuredFormulaSchema = z
   .object({
-    expression: z.string().trim().min(1).max(220),
-    variables: z
-      .array(
-        z
-          .object({
-            symbol: z.string().trim().min(1).max(40),
-            meaning: z.string().trim().min(1).max(100),
-            sourceLabels: z
-              .array(z.string().regex(/^SOURCE_[1-9][0-9]*$/))
-              .min(1)
-              .max(8),
-          })
-          .strict()
-      )
-      .max(12),
-    units: z
-      .array(
-        z
-          .object({
-            quantity: z.string().trim().min(1).max(80),
-            unit: z.string().trim().min(1).max(60),
-            sourceLabels: z
-              .array(z.string().regex(/^SOURCE_[1-9][0-9]*$/))
-              .min(1)
-              .max(8),
-          })
-          .strict()
-      )
-      .max(12),
-    conditions: z
-      .array(
-        z
-          .object({
-            text: z.string().trim().min(1).max(220),
-            sourceLabels: z
-              .array(z.string().regex(/^SOURCE_[1-9][0-9]*$/))
-              .min(1)
-              .max(8),
-          })
-          .strict()
-      )
-      .max(8),
-    sourceLabels: z.array(z.string().regex(/^SOURCE_[1-9][0-9]*$/)).min(1).max(8),
+    formulaId: z.string().regex(/^FORMULA_[1-9][0-9]*$/),
+    facetIds: z
+      .array(z.string().regex(/^(?:SYMBOL|UNIT|CONDITION)_[1-9][0-9]*$/))
+      .max(32),
     suggestedQuestions: z.array(z.string().trim().min(1).max(160)).max(3),
   })
   .strict();
@@ -296,8 +195,23 @@ export type CalculationValueOrigin =
   | "FINAL_RESULT"
   | "REFERENCE_RESULT";
 
+export type CalculationOperandAuthority =
+  | "REQUEST_EXPLICIT_OPERAND"
+  | "MATCHED_REQUIRED_EVIDENCE_OPERAND"
+  | "SPECIALIZED_TYPED_OPERAND";
+
 export type CalculationContract = {
   quantities: Array<{
+    quantity: string;
+    calculationKey: string;
+    value: string;
+    role: string;
+    origin: CalculationValueOrigin;
+    authority?: CalculationOperandAuthority;
+    unit?: string;
+    sourceLabels: string[];
+  }>;
+  referenceMaterial?: Array<{
     quantity: string;
     calculationKey: string;
     value: string;
@@ -400,6 +314,29 @@ export type CalculationAnswerViewModel = {
 };
 
 export type FormulaContract = {
+  formulaIdentity: {
+    id: string;
+    canonicalExpression: string;
+    sourceLabels: string[];
+  };
+  allowedSymbols: Array<{
+    id: string;
+    symbol: string;
+    meaning: string;
+    sourceLabels: string[];
+  }>;
+  unitFacets: Array<{
+    id: string;
+    quantity: string;
+    unit: string;
+    sourceLabels: string[];
+  }>;
+  conditionFacets: Array<{
+    id: string;
+    text: string;
+    sourceLabels: string[];
+  }>;
+  requiredFacetIds: string[];
   requiresFormulaExpression?: boolean;
   requiredRequestedSymbols?: string[];
   requiresUnitEvidence?: boolean;
@@ -465,6 +402,9 @@ export function buildCalculationContract(
     requestedFinalQuantity?: string;
   } = {}
 ): CalculationContract {
+  const readiness = options.answerabilityDecision?.calculationReadiness;
+  if (readiness?.status === "READY") return readiness.contract;
+
   const sourceLabels = uniqueStrings(units.map((unit) => unit.sourceLabel));
   const hasMultiOptionComparison = Boolean(
     options.requestRequirements &&
@@ -491,7 +431,14 @@ export function buildCalculationContract(
     options.requestedFinalQuantity ??
     inferRequestedFinalQuantity(options.requestRequirements);
   const origins = inferCalculationValueOrigins(bindings, requestedFinalQuantity);
-  const quantities = uniqueBy([
+  const legacyFamily = deriveLegacyFamilyCalculationAdapter({
+    requestRequirements: options.requestRequirements,
+    units,
+  });
+  const requestQuantities = legacyFamily.quantities.length > 0
+    ? legacyFamily.quantities
+    : requestInputQuantities(options.requestRequirements);
+  const evidenceQuantities = uniqueBy([
     ...pathInputQuantities(options.answerabilityDecision, options.evidenceCapabilities),
     ...unitRateInputQuantitiesFromEvidenceCapabilities(
       options.evidenceCapabilities ?? [],
@@ -509,7 +456,21 @@ export function buildCalculationContract(
       sourceLabels: binding.sourceLabels,
     })),
   ], (quantity) => normalizeCalculationKey(quantity.calculationKey));
+  const projectedQuantities = projectCalculationQuantities({
+    requestRequirements: options.requestRequirements,
+    requestQuantities,
+    evidenceQuantities,
+    strictRequestProjection: legacyFamily.quantities.length > 0,
+  });
+  const quantities = projectedQuantities.active;
   const authorisedMethods = [
+    ...legacyFamily.methods,
+    ...deriveMeanCalculationMethods({
+      requestRequirements: options.requestRequirements,
+      evidenceCapabilities: options.evidenceCapabilities ?? [],
+      selectedCapabilityIds,
+      quantities,
+    }),
     ...deriveCalculationMethodsFromAnswerabilityPaths({
       answerabilityDecision: options.answerabilityDecision,
       evidenceCapabilities: options.evidenceCapabilities,
@@ -538,15 +499,21 @@ export function buildCalculationContract(
           normalizeCalculationKey(finalTarget)
       )?.outputQuantityKey
     : undefined;
+  const selectedMethods = selectMethodsForCalculationTarget(
+    dedupedMethods,
+    finalTargetKey,
+    comparison,
+    legacyFamily.methods.map((method) => method.outputQuantityKey)
+  );
   const presentationRequirements = deriveCalculationPresentationRequirements({
     requestRequirements: options.requestRequirements,
     answerabilityDecision: options.answerabilityDecision,
     evidenceCapabilities: options.evidenceCapabilities ?? [],
-    authorisedMethods: dedupedMethods,
+    authorisedMethods: selectedMethods,
   });
   return {
     quantities,
-    authorisedMethods: dedupedMethods,
+    authorisedMethods: selectedMethods,
     calculationPlan: {
       nodes: quantities.map(({ quantity, calculationKey, value, role, origin, unit }) => ({
         quantity,
@@ -556,7 +523,7 @@ export function buildCalculationContract(
         origin,
         unit,
       })),
-      steps: dedupedMethods.map(
+      steps: selectedMethods.map(
         ({ outputQuantity, outputQuantityKey, inputQuantities, inputQuantityKeys, operation, expressionAst, expression, result, resultUnit }) => ({
           outputQuantity,
           outputQuantityKey,
@@ -574,8 +541,259 @@ export function buildCalculationContract(
       comparison,
     },
     presentationRequirements,
+    referenceMaterial: projectedQuantities.reference,
     sourceLabels,
   };
+}
+
+function selectMethodsForCalculationTarget(
+  methods: CalculationContract["authorisedMethods"],
+  finalTargetKey?: string,
+  comparison?: CalculationContract["calculationPlan"]["comparison"],
+  requestedOutputKeys: string[] = []
+): CalculationContract["authorisedMethods"] {
+  const rootKeys = uniqueStrings([
+    finalTargetKey ?? "",
+    ...(comparison?.candidateOutputKeys ?? []),
+    ...requestedOutputKeys,
+  ]).map(normalizeCalculationKey);
+  if (rootKeys.length === 0) return methods;
+
+  const methodsByOutput = new Map<string, CalculationContract["authorisedMethods"]>();
+  for (const method of methods) {
+    const key = normalizeCalculationKey(method.outputQuantityKey);
+    const producers = methodsByOutput.get(key) ?? [];
+    producers.push(method);
+    methodsByOutput.set(key, producers);
+  }
+
+  const selected = new Set<CalculationContract["authorisedMethods"][number]>();
+  const visited = new Set<string>();
+  const visit = (key: string) => {
+    const normalized = normalizeCalculationKey(key);
+    if (!normalized || visited.has(normalized)) return;
+    visited.add(normalized);
+    for (const producer of methodsByOutput.get(normalized) ?? []) {
+      selected.add(producer);
+      for (const inputKey of producer.inputQuantityKeys) visit(inputKey);
+    }
+  };
+  for (const key of rootKeys) visit(key);
+
+  return methods.filter((method) => selected.has(method));
+}
+
+function deriveLegacyFamilyCalculationAdapter(input: {
+  requestRequirements?: RequestRequirements;
+  units: ValidatedEvidenceUnit[];
+}): {
+  quantities: CalculationContract["quantities"];
+  methods: CalculationContract["authorisedMethods"];
+} {
+  if (!input.requestRequirements) return { quantities: [], methods: [] };
+  const calculation = flattenRequirements(input.requestRequirements.requirements).find(
+    (requirement) => requirement.kind === "CALCULATION"
+  );
+  if (!calculation) return { quantities: [], methods: [] };
+
+  const authorisedUnits = input.units.filter(
+    (unit) =>
+      unit.allowedUses.includes("CALCULATE") &&
+      authorisedEvidenceText(unit) !== undefined
+  );
+  const sourceLabels = uniqueStrings(
+    authorisedUnits
+      .map((unit) => unit.sourceLabel)
+  );
+  const methodAuthorities = authorisedUnits.flatMap((unit) => unit.methodAuthorities ?? []);
+  if (methodAuthorities.length === 0 || sourceLabels.length === 0) {
+    return { quantities: [], methods: [] };
+  }
+
+  const ratio = deriveRatioAllocationAdapter({
+    question: input.requestRequirements.normalizedQuestion,
+    requestedFact: calculation.requestedFact ?? "",
+    constraints: calculation.constraints ?? [],
+    methodAuthorities,
+    sourceLabels,
+  });
+  if (ratio) return ratio;
+
+  const percentage = derivePercentageAdapter({
+    question: input.requestRequirements.normalizedQuestion,
+    requiredInputs: calculation.requiredInputs ?? [],
+    requestedMethodKind: calculation.calculationMethodKind,
+    methodAuthorities,
+    sourceLabels,
+  });
+  return percentage ?? { quantities: [], methods: [] };
+}
+
+function authorisedEvidenceText(unit: ValidatedEvidenceUnit): string | undefined {
+  if (typeof unit.quotedEvidence !== "string") return undefined;
+  const text = unit.quotedEvidence.trim();
+  return text || undefined;
+}
+
+function deriveRatioAllocationAdapter(input: {
+  question: string;
+  requestedFact: string;
+  constraints: string[];
+  methodAuthorities: NonNullable<ValidatedEvidenceUnit["methodAuthorities"]>;
+  sourceLabels: string[];
+}): {
+  quantities: CalculationContract["quantities"];
+  methods: CalculationContract["authorisedMethods"];
+} | undefined {
+  const requestText = `${input.requestedFact} ${input.constraints.join(" ")}`;
+  if (!/\bratio\s+share\b/i.test(requestText)) return undefined;
+  const ratio = requestText.match(/\b(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\b/);
+  const total = requestText.match(/\btotal\s+(\d+(?:\.\d+)?)\b/i);
+  if (!ratio || !total) return undefined;
+  const left = Number(ratio[1]);
+  const right = Number(ratio[2]);
+  const allocationTotal = Number(total[1]);
+  if (![left, right, allocationTotal].every(Number.isFinite) || left <= 0 || right <= 0) {
+    return undefined;
+  }
+  const evidenceHasMethod = input.methodAuthorities.some(
+    (authority) => authority.kind === "RATIO_ALLOCATION"
+  );
+  if (!evidenceHasMethod) return undefined;
+
+  const labels = ratioAllocationLabels(input.question);
+  const quantities: CalculationContract["quantities"] = [
+    requestOperand("ratio:left", labels.left, left, "ratioPartValue"),
+    requestOperand("ratio:right", labels.right, right, "ratioPartValue"),
+    requestOperand("ratio:total", "allocation total", allocationTotal, "quantityValue"),
+  ];
+  const denominator = binaryExpression(
+    "ADD",
+    valueExpression("ratio:left"),
+    valueExpression("ratio:right")
+  );
+  const methodFor = (side: "left" | "right", label: string, part: number) =>
+    createCalculationMethod({
+      targetQuantity: label,
+      outputQuantityKey: `ratio:${side}:allocation`,
+      inputQuantities: [label, "allocation total"],
+      inputQuantityKeys: [`ratio:${side}`, "ratio:total"],
+      operation: "RATIO_ALLOCATE",
+      expressionAst: binaryExpression(
+        "MULTIPLY",
+        binaryExpression("DIVIDE", valueExpression(`ratio:${side}`), denominator),
+        valueExpression("ratio:total")
+      ),
+      expression: `${part} / (${left} + ${right}) * ${allocationTotal}`,
+      result: numberToText((part / (left + right)) * allocationTotal),
+      sourceLabels: input.sourceLabels,
+    });
+  return {
+    quantities,
+    methods: [
+      methodFor("left", labels.left, left),
+      methodFor("right", labels.right, right),
+    ],
+  };
+}
+
+function derivePercentageAdapter(input: {
+  question: string;
+  requiredInputs: string[];
+  requestedMethodKind?: import("./capabilities/types").CalculationMethodKind;
+  methodAuthorities: NonNullable<ValidatedEvidenceUnit["methodAuthorities"]>;
+  sourceLabels: string[];
+}): {
+  quantities: CalculationContract["quantities"];
+  methods: CalculationContract["authorisedMethods"];
+} | undefined {
+  const requirement = input.methodAuthorities.find(
+    (authority) => authority.kind === input.requestedMethodKind
+  );
+  const operation = requirement?.kind;
+  if (!operation) return undefined;
+  const rates = input.requiredInputs.filter((value) => /%|percent/i.test(value));
+  if (rates.length !== 1) return undefined;
+  const rateText = rates[0];
+  const rate = Number(rateText?.match(/[-+]?\d+(?:\.\d+)?/)?.[0]);
+  const bareValues = input.requiredInputs
+    .filter((value) => !/%|percent/i.test(value))
+    .map((value) => Number(value.trim()))
+    .filter(Number.isFinite);
+  if (bareValues.length !== 1) return undefined;
+  const base = bareValues[0];
+  if (!Number.isFinite(rate) || !Number.isFinite(base)) return undefined;
+  const quantities: CalculationContract["quantities"] = [
+    requestOperand("percentage:rate", "percentage rate", rate, "rateValue", "percent"),
+    requestOperand("percentage:base", "base value", base, "originalValue"),
+  ];
+  const amount = (rate / 100) * base;
+  const amountMethod = createCalculationMethod({
+    targetQuantity: "percentage amount",
+    outputQuantityKey: "percentage:amount",
+    inputQuantities: ["percentage rate", "base value"],
+    inputQuantityKeys: ["percentage:rate", "percentage:base"],
+    operation: "PERCENTAGE_OF",
+    expressionAst: binaryExpression(
+      "MULTIPLY",
+      binaryExpression("DIVIDE", valueExpression("percentage:rate"), constantExpression(100)),
+      valueExpression("percentage:base")
+    ),
+    expression: `${rate} / 100 * ${base}`,
+    result: numberToText(amount),
+    sourceLabels: input.sourceLabels,
+  });
+  if (operation === "PERCENTAGE_OF") {
+    return { quantities, methods: [amountMethod] };
+  }
+  const isDiscount = operation === "PERCENTAGE_DISCOUNT";
+  const finalValue = isDiscount ? base - amount : base + amount;
+  const finalMethod = createCalculationMethod({
+    targetQuantity: isDiscount ? "sale price" : "new value",
+    outputQuantityKey: isDiscount ? "percentage:sale-price" : "percentage:new-value",
+    inputQuantities: ["base value", "percentage amount"],
+    inputQuantityKeys: ["percentage:base", "percentage:amount"],
+    operation: isDiscount ? "-" : "+",
+    expressionAst: binaryExpression(
+      isDiscount ? "SUBTRACT" : "ADD",
+      valueExpression("percentage:base"),
+      valueExpression("percentage:amount")
+    ),
+    expression: `${base} ${isDiscount ? "-" : "+"} ${amount}`,
+    result: numberToText(finalValue),
+    sourceLabels: input.sourceLabels,
+  });
+  return { quantities, methods: [amountMethod, finalMethod] };
+}
+
+function requestOperand(
+  calculationKey: string,
+  quantity: string,
+  value: number,
+  role: string,
+  unit?: string
+): CalculationContract["quantities"][number] {
+  return {
+    quantity,
+    calculationKey,
+    value: numberToText(value),
+    role,
+    origin: "GIVEN_INPUT",
+    authority: "REQUEST_EXPLICIT_OPERAND",
+    unit,
+    sourceLabels: [],
+  };
+}
+
+function ratioAllocationLabels(question: string): { left: string; right: string } {
+  const colonLabels = question.match(/\b([A-Za-z]+)\s*:\s*([A-Za-z]+)\s*=\s*\d/i);
+  if (colonLabels) return { left: colonLabels[1]!, right: colonLabels[2]! };
+  const toLabels = question.match(/\b([A-Za-z]+)\s+to\s+([A-Za-z]+)\s+in\s+(?:the\s+)?ratio\b/i);
+  if (toLabels) return { left: toLabels[1]!, right: toLabels[2]! };
+  const groups = question.match(/\b(?:work\s+out|find)\s+([A-Za-z]+)\s+and\s+([A-Za-z]+)\b/i);
+  return groups
+    ? { left: groups[1]!, right: groups[2]! }
+    : { left: "first share", right: "second share" };
 }
 
 export function buildFormulaContract(
@@ -626,12 +844,7 @@ export function buildFormulaContract(
     formulaExpressions,
     requiredUnits,
     {
-      additionalEvidenceTexts: authorisedFormulaCapabilities.map(
-        (formula) => formula.evidenceSpan.text
-      ),
-      additionalSourceLabels: authorisedFormulaCapabilities.map(
-        (formula) => formula.sourceLabel
-      ),
+      formulas: authorisedFormulaCapabilities,
       requestedSymbolDisplayByKey,
       restrictToRequestedSymbols: shouldRestrictFormulaVariablesToRequestedSymbols(
         options.requestRequirements
@@ -642,12 +855,9 @@ export function buildFormulaContract(
     authorisedFormulaCapabilities,
     formulaExpressions
   );
-  const availableVariables = deriveAvailableFormulaVariables({
-    evidenceCapabilities: options.evidenceCapabilities ?? [],
-    authorisedFormulaCapabilities,
-    formulaExpressions,
-    requiredUnits,
-  });
+  const availableVariables = deriveAvailableFormulaVariables(
+    authorisedFormulaCapabilities, options.evidenceCapabilities ?? []
+  );
   const requiredConditions = uniqueBy(
     units
       .flatMap((unit) =>
@@ -664,8 +874,54 @@ export function buildFormulaContract(
       .filter((condition) => /right angle|perpendicular/i.test(condition.text)),
     (condition) => normalizeText(condition.text)
   );
+  const canonicalExpression = requiresFormulaExpression
+    ? formulaExpressions[0] ?? ""
+    : FORMULA_NOT_REQUESTED_EXPRESSION;
+  const formulaSourceLabels = uniqueStrings(
+    authorisedFormulaCapabilities
+      .filter(
+        (formula) =>
+          normalizeFormulaExpression(formula.expression) ===
+          normalizeFormulaExpression(canonicalExpression)
+      )
+      .map((formula) => formula.sourceLabel)
+  );
+  const allowedSymbols = uniqueBy(
+    [...requiredVariables, ...availableVariables],
+    (variable) => normalizeFormulaSymbolKey(variable.symbol)
+  ).map((variable, index) => ({
+    id: `SYMBOL_${index + 1}`,
+    ...variable,
+  }));
+  const unitFacets = requiredUnits.map((unit, index) => ({
+    id: `UNIT_${index + 1}`,
+    ...unit,
+  }));
+  const conditionFacets = requiredConditions.map((condition, index) => ({
+    id: `CONDITION_${index + 1}`,
+    ...condition,
+  }));
+  const requiredSymbolKeys = new Set(
+    requiredVariables.map((variable) => normalizeFormulaSymbolKey(variable.symbol))
+  );
 
   return {
+    formulaIdentity: {
+      id: "FORMULA_1",
+      canonicalExpression,
+      sourceLabels:
+        formulaSourceLabels.length > 0 ? formulaSourceLabels : sourceLabels,
+    },
+    allowedSymbols,
+    unitFacets,
+    conditionFacets,
+    requiredFacetIds: [
+      ...allowedSymbols
+        .filter((symbol) => requiredSymbolKeys.has(normalizeFormulaSymbolKey(symbol.symbol)))
+        .map((symbol) => symbol.id),
+      ...unitFacets.map((unit) => unit.id),
+      ...conditionFacets.map((condition) => condition.id),
+    ],
     requiresFormulaExpression,
     requiredRequestedSymbols,
     requiresUnitEvidence,
@@ -919,6 +1175,16 @@ export function validateFormulaContractCompleteness(
   contract: FormulaContract
 ): StructuredTaskValidationResult<FormulaContract> {
   const errors: StructuredTaskValidationError[] = [];
+  if (
+    contract.formulaIdentity.id !== "FORMULA_1" ||
+    !contract.formulaIdentity.canonicalExpression
+  ) {
+    errors.push({
+      code: "FORMULA_CONTRACT_INCOMPLETE",
+      message: "Formula contract has no server-authoritative formula identity.",
+      path: "formulaIdentity",
+    });
+  }
   if ((contract.requiresFormulaExpression ?? true) && contract.expressions.length === 0) {
     errors.push({
       code: "FORMULA_CONTRACT_INCOMPLETE",
@@ -949,6 +1215,20 @@ export function validateFormulaContractCompleteness(
   }
 
   const allowedLabels = new Set(contract.sourceLabels);
+  const allowedFacetIds = new Set([
+    ...contract.allowedSymbols.map((symbol) => symbol.id),
+    ...contract.unitFacets.map((unit) => unit.id),
+    ...contract.conditionFacets.map((condition) => condition.id),
+  ]);
+  for (const facetId of contract.requiredFacetIds) {
+    if (!allowedFacetIds.has(facetId)) {
+      errors.push({
+        code: "FORMULA_CONTRACT_INCOMPLETE",
+        message: "Required formula facet is not present in the authoritative contract.",
+        path: "requiredFacetIds",
+      });
+    }
+  }
   for (const [index, variable] of contract.requiredVariables.entries()) {
     if (!variable.meaning || variable.sourceLabels.some((label) => !allowedLabels.has(label))) {
       errors.push({
@@ -1012,9 +1292,10 @@ export function buildStructuredFormulaPrompt(input: {
     "You are the WAEC StudyBuddy tutor.",
     "Return only the requested strict JSON object.",
     "Use the supplied formula contract as a closed world.",
-    "Do not invent conventional symbols or geometric relations that are not in the contract.",
-    "Every variable meaning, unit, and condition must use authorised source labels.",
-    `If requiresFormulaExpression is false and no expression is required, set expression to ${FORMULA_NOT_REQUESTED_EXPRESSION}.`,
+    "Return formulaId exactly as supplied by the server.",
+    "Return every requiredFacetId in facetIds and no unknown IDs.",
+    "Do not emit formula expressions, symbols, meanings, units, conditions, source labels, or factual prose.",
+    "The server will assemble all factual formula content from the authoritative contract.",
     input.subjectName ? `Subject: ${input.subjectName}` : null,
     input.topicTitle ? `Topic: ${input.topicTitle}` : null,
     `<formula_contract>\n${JSON.stringify(input.contract, null, 2)}\n</formula_contract>`,
@@ -1219,132 +1500,60 @@ export function validateStructuredFormulaOutput(input: {
   contract: FormulaContract;
   validatedEvidenceUnits: ValidatedEvidenceUnit[];
 }): StructuredTaskValidationResult<StructuredFormulaOutput> {
+  void input.validatedEvidenceUnits;
   const parsed = structuredFormulaSchema.safeParse(input.value);
   if (!parsed.success) {
     return fail("INVALID_SCHEMA", "Structured formula output is invalid.");
   }
 
   const errors: StructuredTaskValidationError[] = [];
-  const allowedLabels = new Set(input.contract.sourceLabels);
-  const checkLabels = (labels: string[], path: string) => {
-    for (const label of labels) {
-      if (!allowedLabels.has(label)) {
-        errors.push({
-          code: "UNKNOWN_SOURCE_LABEL",
-          message: "Source label is not authorised for this formula.",
-          path,
-        });
-      }
-    }
-  };
-
-  checkLabels(parsed.data.sourceLabels, "sourceLabels");
-  if (!formulaExpressionAllowedForContract(parsed.data.expression, input.contract)) {
+  if (parsed.data.formulaId !== input.contract.formulaIdentity.id) {
     errors.push({
       code: "UNSUPPORTED_EXPRESSION",
-      message: "Formula expression does not match authorised evidence.",
-      path: "expression",
+      message: "Formula identifier is not authorised by the server contract.",
+      path: "formulaId",
     });
   }
 
-  const seenVariables = new Set<string>();
-  for (const [index, variable] of parsed.data.variables.entries()) {
-    checkLabels(variable.sourceLabels, `variables.${index}.sourceLabels`);
-    const symbol = normalizeFormulaSymbolKey(variable.symbol);
-    if (seenVariables.has(symbol)) {
+  const allowedFacetIds = new Set([
+    ...input.contract.allowedSymbols.map((symbol) => symbol.id),
+    ...input.contract.unitFacets.map((unit) => unit.id),
+    ...input.contract.conditionFacets.map((condition) => condition.id),
+  ]);
+  const seenFacetIds = new Set<string>();
+  for (const [index, facetId] of parsed.data.facetIds.entries()) {
+    if (seenFacetIds.has(facetId)) {
       errors.push({
         code: "DUPLICATE_VARIABLE",
-        message: "Variable was defined more than once.",
-        path: `variables.${index}.symbol`,
+        message: "Formula facet was referenced more than once.",
+        path: `facetIds.${index}`,
       });
     }
-    seenVariables.add(symbol);
-
-    const expected = input.contract.requiredVariables.find(
-      (item) => normalizeFormulaSymbolKey(item.symbol) === symbol
-    ) ?? input.contract.availableVariables.find(
-      (item) => normalizeFormulaSymbolKey(item.symbol) === symbol
-    );
-    if (!expected) {
+    seenFacetIds.add(facetId);
+    if (!allowedFacetIds.has(facetId)) {
       errors.push({
-        code: "UNSUPPORTED_SYMBOL",
-        message: "Variable/symbol is not authorised by the selected evidence.",
-        path: `variables.${index}.symbol`,
-      });
-      continue;
-    }
-    if (!meaningMatches(variable.meaning, expected.meaning)) {
-      errors.push({
-        code: "INCORRECT_VARIABLE_MEANING",
-        message: "Variable meaning does not match authorised evidence.",
-        path: `variables.${index}.meaning`,
+        code: facetId.startsWith("SYMBOL_")
+          ? "UNSUPPORTED_SYMBOL"
+          : facetId.startsWith("UNIT_")
+            ? "UNSUPPORTED_UNIT"
+            : "UNSUPPORTED_RELATION",
+        message: "Formula facet identifier is not authorised by the server contract.",
+        path: `facetIds.${index}`,
       });
     }
   }
 
-  for (const required of input.contract.requiredVariables) {
-    if (!seenVariables.has(normalizeFormulaSymbolKey(required.symbol))) {
+  for (const facetId of input.contract.requiredFacetIds) {
+    if (!seenFacetIds.has(facetId)) {
+      const code = facetId.startsWith("SYMBOL_")
+        ? "MISSING_REQUIRED_VARIABLE"
+        : facetId.startsWith("UNIT_")
+          ? "MISSING_REQUIRED_UNIT"
+          : "MISSING_REQUIRED_CONDITION";
       errors.push({
-        code: "MISSING_REQUIRED_VARIABLE",
-        message: `Missing required variable definition: ${required.symbol}.`,
-      });
-    }
-  }
-
-  const seenUnits = new Set<string>();
-  for (const [index, unit] of parsed.data.units.entries()) {
-    checkLabels(unit.sourceLabels, `units.${index}.sourceLabels`);
-    const quantity = normalizeQuantity(unit.quantity);
-    const expected = input.contract.requiredUnits.find(
-      (item) => normalizeQuantity(item.quantity) === quantity
-    );
-    if (!expected) {
-      errors.push({
-        code: "UNSUPPORTED_UNIT",
-        message: "Unit quantity is not authorised by the selected evidence.",
-        path: `units.${index}.quantity`,
-      });
-      continue;
-    }
-    if (!unitMatches(unit.unit, expected.unit)) {
-      errors.push({
-        code: "INCORRECT_UNIT",
-        message: "Unit does not match authorised evidence.",
-        path: `units.${index}.unit`,
-      });
-    }
-    seenUnits.add(quantity);
-  }
-
-  for (const required of input.contract.requiredUnits) {
-    if (!seenUnits.has(normalizeQuantity(required.quantity))) {
-      errors.push({
-        code: "MISSING_REQUIRED_UNIT",
-        message: `Missing required unit: ${required.quantity}.`,
-      });
-    }
-  }
-
-  for (const [index, condition] of parsed.data.conditions.entries()) {
-    checkLabels(condition.sourceLabels, `conditions.${index}.sourceLabels`);
-    if (/opposite\s+vertex/i.test(condition.text) && !contractText(input.contract).includes("opposite vertex")) {
-      errors.push({
-        code: "UNSUPPORTED_RELATION",
-        message: "Condition introduces an unsupported geometric relation/entity.",
-        path: `conditions.${index}.text`,
-      });
-    }
-  }
-
-  for (const required of input.contract.requiredConditions) {
-    if (
-      !parsed.data.conditions.some((condition) =>
-        conditionMatches(condition.text, required.text)
-      )
-    ) {
-      errors.push({
-        code: "MISSING_REQUIRED_CONDITION",
-        message: "Required formula condition was omitted.",
+        code,
+        message: `Required server-authoritative formula facet was omitted: ${facetId}.`,
+        path: "facetIds",
       });
     }
   }
@@ -1615,20 +1824,35 @@ export function structuredCalculationOutputFromTrace(
   };
 }
 
-export function renderStructuredFormulaAnswer(output: StructuredFormulaOutput): {
+export function renderStructuredFormulaAnswer(
+  output: StructuredFormulaOutput,
+  contract: FormulaContract
+): {
   content: string;
   answerSegments: GroundedTeachAnswerSegment[];
 } {
-  const variableLines = output.variables.map(
+  const selectedFacetIds = new Set(output.facetIds);
+  const expression = contract.formulaIdentity.canonicalExpression;
+  const formulaLine = isFormulaNotRequestedExpression(expression)
+    ? null
+    : `The formula is ${expression}.`;
+  // Preserve the validated facet IDs but don't repeat a word from the
+  // equation as its own definition or cite it as an additional claim.
+  const variables = contract.allowedSymbols.filter((item) =>
+    selectedFacetIds.has(item.id) &&
+    (!formulaLine || item.symbol.trim().toLowerCase() !== item.meaning.trim().toLowerCase())
+  );
+  const units = contract.unitFacets.filter((item) => selectedFacetIds.has(item.id));
+  const conditions = contract.conditionFacets.filter((item) =>
+    selectedFacetIds.has(item.id)
+  );
+  const variableLines = variables.map(
     (variable) => `- ${variable.symbol} means ${variable.meaning}.`
   );
-  const unitLines = output.units.map(
+  const unitLines = units.map(
     (unit) => `- ${unit.quantity} is measured in ${unit.unit}.`
   );
-  const conditionLines = output.conditions.map((condition) => `- ${condition.text}.`);
-  const formulaLine = isFormulaNotRequestedExpression(output.expression)
-    ? null
-    : `The formula is ${output.expression}.`;
+  const conditionLines = conditions.map((condition) => `- ${condition.text}.`);
   const text = [
     formulaLine,
     variableLines.length > 0 ? variableLines.join("\n") : null,
@@ -1637,7 +1861,12 @@ export function renderStructuredFormulaAnswer(output: StructuredFormulaOutput): 
   ]
     .filter(Boolean)
     .join("\n");
-  const sourceLabels = uniqueStrings(output.sourceLabels);
+  const sourceLabels = uniqueStrings([
+    ...(formulaLine ? contract.formulaIdentity.sourceLabels : []),
+    ...variables.flatMap((variable) => variable.sourceLabels),
+    ...units.flatMap((unit) => unit.sourceLabels),
+    ...conditions.flatMap((condition) => condition.sourceLabels),
+  ]);
   return {
     content: renderSegment({ text, sourceLabels }),
     answerSegments: [{ text, sourceLabels }],
@@ -1665,8 +1894,9 @@ export function structuredRepairInstruction(input: {
   }
   return [
     ...shared,
-    "Fix missing variable definitions, incorrect meanings, unsupported symbols, missing required units, incorrect units, missing required conditions, or unsupported relations/entities.",
-    "Do not invent conventional symbols or relations that are not in the formula contract.",
+    "Return the exact server-issued formulaId and every requiredFacetId.",
+    "Remove unknown or duplicate facet IDs.",
+    "Do not emit expressions, symbols, meanings, units, conditions, source labels, or factual prose.",
   ].join(" ");
 }
 
@@ -2056,6 +2286,150 @@ function deriveCalculationMethods(
   );
 }
 
+function requestInputQuantities(
+  requestRequirements: RequestRequirements | undefined
+): CalculationContract["quantities"] {
+  if (!requestRequirements) return [];
+  return flattenRequirements(requestRequirements.requirements).flatMap((requirement) =>
+    (requirement.requiredInputs ?? []).flatMap((input, index) => {
+      const numeric = Number(input.trim());
+      if (!Number.isFinite(numeric)) return [];
+      return [{
+        quantity: `input ${index + 1}`,
+        calculationKey: `${requirement.id}:input:${index + 1}`,
+        value: numberToText(numeric),
+        role: "requestInputValue",
+        origin: "GIVEN_INPUT" as const,
+        authority: "REQUEST_EXPLICIT_OPERAND" as const,
+        sourceLabels: [],
+      }];
+    })
+  );
+}
+
+function projectCalculationQuantities(input: {
+  requestRequirements?: RequestRequirements;
+  requestQuantities: CalculationContract["quantities"];
+  evidenceQuantities: CalculationContract["quantities"];
+  strictRequestProjection?: boolean;
+}): {
+  active: CalculationContract["quantities"];
+  reference: NonNullable<CalculationContract["referenceMaterial"]>;
+} {
+  const hasExplicitRequestOperands = input.requestQuantities.length > 0;
+  const activeEvidence: CalculationContract["quantities"] = [];
+  const reference: NonNullable<CalculationContract["referenceMaterial"]> = [];
+
+  for (const quantity of input.evidenceQuantities) {
+    const specialized =
+      quantity.authority === "SPECIALIZED_TYPED_OPERAND" ||
+      quantity.authority === "MATCHED_REQUIRED_EVIDENCE_OPERAND" ||
+      isSpecializedEvidenceOperandRole(quantity.role);
+    const nonOperative =
+      input.strictRequestProjection ||
+      quantity.origin === "REFERENCE_RESULT" ||
+      quantity.origin === "FINAL_RESULT" ||
+      (hasExplicitRequestOperands && !specialized);
+    if (nonOperative) {
+      reference.push(quantity);
+      continue;
+    }
+    activeEvidence.push({
+      ...quantity,
+      authority:
+        quantity.authority ??
+        (specialized
+          ? "SPECIALIZED_TYPED_OPERAND"
+          : "MATCHED_REQUIRED_EVIDENCE_OPERAND"),
+    });
+  }
+
+  return {
+    active: uniqueBy(
+      [...input.requestQuantities, ...activeEvidence],
+      (quantity) => normalizeCalculationKey(quantity.calculationKey)
+    ),
+    reference: uniqueBy(
+      reference,
+      (quantity) => normalizeCalculationKey(quantity.calculationKey)
+    ),
+  };
+}
+
+function isSpecializedEvidenceOperandRole(role: string) {
+  return [
+    "ratioPartValue",
+    "rateValue",
+    "originalValue",
+    "principalValue",
+    "timeValue",
+    "distanceValue",
+    "massValue",
+    "volumeValue",
+    "accelerationValue",
+    "forceValue",
+    "currentValue",
+    "voltageValue",
+    "resistanceValue",
+    "priceValue",
+    "quantityCount",
+    "favourableOutcomeCount",
+    "totalOutcomeCount",
+  ].includes(role);
+}
+
+function deriveMeanCalculationMethods(input: {
+  requestRequirements?: RequestRequirements;
+  evidenceCapabilities: EvidenceCapability[];
+  selectedCapabilityIds: Set<string>;
+  quantities: CalculationContract["quantities"];
+}): CalculationContract["authorisedMethods"] {
+  if (!input.requestRequirements) return [];
+  const requirement = flattenRequirements(input.requestRequirements.requirements).find(
+    (candidate) =>
+      candidate.kind === "CALCULATION" &&
+      [
+        ...candidate.targetConcepts,
+        candidate.baseConcept?.baseConcept ?? "",
+        ...(candidate.baseConcept?.aliases ?? []),
+      ].some((term) => /(?:^|\b)(?:arithmetic\s+)?mean(?:\b|$)/i.test(term))
+  );
+  if (!requirement) return [];
+
+  const method = input.evidenceCapabilities
+    .flatMap((capability) => capability.methods)
+    .find((candidate) =>
+      input.selectedCapabilityIds.has(candidate.id) &&
+      candidate.canonicalConcept?.id === "mean" &&
+      /add(?:ing)?\s+(?:all\s+)?(?:the\s+)?values?.*divid(?:e|ing).*number\s+of\s+values/i.test(
+        candidate.stepsText
+      )
+    );
+  if (!method) return [];
+
+  const values = input.quantities.filter((quantity) =>
+    quantity.calculationKey.startsWith(`${requirement.id}:input:`)
+  );
+  if (values.length === 0) return [];
+  const sum = values
+    .map((quantity) => valueExpression(quantity.calculationKey))
+    .reduce((left, right) => binaryExpression("ADD", left, right));
+  const result = values.reduce((total, quantity) => total + Number(quantity.value), 0) /
+    values.length;
+
+  return [createCalculationMethod({
+    targetQuantity: "arithmetic mean",
+    outputQuantityKey: "mean",
+    inputQuantities: values.map((quantity) => quantity.quantity),
+    inputQuantityKeys: values.map((quantity) => quantity.calculationKey),
+    operation: "MEAN",
+    expressionAst: binaryExpression("DIVIDE", sum, constantExpression(values.length)),
+    expression: `(${values.map((quantity) => quantity.value).join(" + ")}) / ${values.length}`,
+    result: numberToText(result),
+    sourceLabels: [method.sourceLabel],
+  })];
+}
+
 function deriveProbabilityCalculationMethods(
   bindings: Array<SemanticQuantityBinding & { sourceLabels: string[] }>
 ): CalculationContract["authorisedMethods"] {
@@ -2180,6 +2554,9 @@ function pathInputQuantities(
             value: numberToText(input.value ?? NaN),
             role: `${conceptKey}Value`,
             origin: "GIVEN_INPUT" as const,
+            authority: input.sourceCapabilityId
+              ? "MATCHED_REQUIRED_EVIDENCE_OPERAND" as const
+              : "REQUEST_EXPLICIT_OPERAND" as const,
             unit: input.unit,
             sourceLabels: uniqueStrings([
               input.sourceLabel,
@@ -2249,11 +2626,9 @@ function deriveCalculationMethodsFromAnswerabilityPaths(input: {
     if (!expressionAst) return [];
     const result = evaluateExpressionForContract(expressionAst, values);
     if (result === undefined) return [];
-    const referenceResult = findReferenceResult({
-      outputQuantity,
-      formulaText,
-      sourceTexts,
-    });
+    const referenceResult = path.availableInputs.some(operand => !operand.sourceCapabilityId)
+      ? undefined
+      : findReferenceResult({ outputQuantity, formulaText, sourceTexts });
 
     return [
       createCalculationMethod({
@@ -2267,7 +2642,7 @@ function deriveCalculationMethodsFromAnswerabilityPaths(input: {
         ),
         operation: operationForExpression(expressionAst),
         expressionAst,
-        expression: renderFormulaExpressionTemplate(expressionAst, values),
+        expression: renderCalculationExpression(expressionAst, values),
         result: numberToText(result),
         resultUnit: inferResultUnit({
           outputQuantity,
@@ -2459,6 +2834,7 @@ function unitRateInputQuantitiesFromEvidenceCapabilities(
           value: numberToText(numeric.value),
           role: isPrice ? "priceValue" : "quantityCount",
           origin: "GIVEN_INPUT" as const,
+          authority: "SPECIALIZED_TYPED_OPERAND" as const,
           unit: numeric.unit,
           sourceLabels: [numeric.sourceLabel],
         },
@@ -3162,26 +3538,6 @@ function evaluateExpressionForContract(
   }
 }
 
-function renderFormulaExpressionTemplate(
-  expression: CalculationExpression,
-  values: Map<string, number>
-): string {
-  switch (expression.kind) {
-    case "VALUE":
-      return numberToText(values.get(normalizeCalculationKey(expression.quantityKey)) ?? NaN);
-    case "CONSTANT":
-      return numberToText(expression.value);
-    case "ADD":
-      return `${renderFormulaExpressionTemplate(expression.left, values)} + ${renderFormulaExpressionTemplate(expression.right, values)}`;
-    case "SUBTRACT":
-      return `${renderFormulaExpressionTemplate(expression.left, values)} - ${renderFormulaExpressionTemplate(expression.right, values)}`;
-    case "MULTIPLY":
-      return `${renderFormulaExpressionTemplate(expression.left, values)} * ${renderFormulaExpressionTemplate(expression.right, values)}`;
-    case "DIVIDE":
-      return `${renderFormulaExpressionTemplate(expression.left, values)} / ${renderFormulaExpressionTemplate(expression.right, values)}`;
-  }
-}
-
 function operationForExpression(expression: CalculationExpression): string {
   switch (expression.kind) {
     case "ADD":
@@ -3276,24 +3632,24 @@ function deriveRequiredFormulaVariables(
   formulaExpressions: string[],
   requiredUnits: FormulaContract["requiredUnits"] = [],
   options: {
-    additionalEvidenceTexts?: string[];
-    additionalSourceLabels?: string[];
+    formulas?: FormulaCapability[];
     requestedSymbolDisplayByKey?: Map<string, string>;
     restrictToRequestedSymbols?: boolean;
   } = {}
 ): FormulaContract["requiredVariables"] {
   const sourceLabels = uniqueStrings([
     ...units.map((unit) => unit.sourceLabel),
-    ...(options.additionalSourceLabels ?? []),
+    ...(options.formulas ?? []).map((formula) => formula.sourceLabel),
   ]);
   const combinedEvidence = [
     ...units.map((unit) => unit.quotedEvidence),
-    ...(options.additionalEvidenceTexts ?? []),
-  ].join(" ");
+    ...(options.formulas ?? []).map((formula) => formula.evidenceSpan.text),
+  ].join(". ");
   const termMeanings = deriveFormulaTermMeanings(
     formulaExpressions,
     combinedEvidence,
-    requiredUnits
+    requiredUnits,
+    options.formulas
   );
   const explicitSymbols = units.flatMap((unit) =>
     !unit.allowedUses.includes("SYMBOL")
@@ -3323,6 +3679,19 @@ function deriveRequiredFormulaVariables(
   const expressionTerms = uniqueStrings(
     formulaExpressions.flatMap(extractFormulaTerms)
   ).filter((term) => !["area"].includes(normalizeQuantity(term)));
+  const definitions = units.flatMap((unit) =>
+    !unit.allowedUses.includes("DEFINE") ? [] : (unit.semanticComponents ?? []).flatMap((component) => {
+      if (component.kind !== "DEFINITION" || !component.text) return [];
+      const match = component.text.match(/^(.+?)\s+(?:means|is|represents|refers to)\s+(.+)$/i);
+      if (!match) return [];
+      const symbol = expressionTerms.find((term) =>
+        normalizeFormulaSymbolKey(term) === normalizeFormulaSymbolKey(match[1])
+      );
+      if (!symbol || (options.restrictToRequestedSymbols &&
+        !options.requestedSymbolDisplayByKey?.has(normalizeFormulaSymbolKey(symbol)))) return [];
+      return [{ symbol, meaning: match[2].replace(/\.$/, ""), sourceLabels: [unit.sourceLabel] }];
+    })
+  );
   const inferred = expressionTerms.map((term) => ({
     symbol:
       options.requestedSymbolDisplayByKey?.get(normalizeFormulaSymbolKey(term)) ??
@@ -3344,7 +3713,7 @@ function deriveRequiredFormulaVariables(
   });
 
   return uniqueBy(
-    [...explicitSymbols, ...inferred].filter(
+    [...explicitSymbols, ...definitions, ...inferred].filter(
       (item) => item.symbol && item.meaning && !/^(?:area)$/i.test(item.symbol)
     ),
     (item) => normalizeFormulaSymbolKey(item.symbol)
@@ -3380,35 +3749,29 @@ function deriveFormulaExpressionSymbols(
   );
 }
 
-function deriveAvailableFormulaVariables(input: {
-  evidenceCapabilities: EvidenceCapability[];
-  authorisedFormulaCapabilities: FormulaCapability[];
-  formulaExpressions: string[];
-  requiredUnits: FormulaContract["requiredUnits"];
-}): FormulaContract["availableVariables"] {
-  const authorisedScopes = new Set(
-    input.authorisedFormulaCapabilities.map((formula) =>
-      evidenceScopeKey(formula.resourceChunkId, formula.sourceLabel)
-    )
-  );
-  const formulaSymbols = new Set(
-    input.formulaExpressions.flatMap(extractFormulaTerms).map(normalizeFormulaSymbolKey)
-  );
-
+function deriveAvailableFormulaVariables(
+  formulas: FormulaCapability[],
+  capabilities: EvidenceCapability[]
+): FormulaContract["availableVariables"] {
+  // A chunk may contain unrelated equations that reuse the same letter.
   return uniqueBy(
-    input.evidenceCapabilities
-      .filter((capability) =>
-        authorisedScopes.has(
-          evidenceScopeKey(capability.resourceChunkId, capability.sourceLabel)
-        )
-      )
-      .flatMap((capability) => capability.symbolDefinitions)
-      .filter(
-        (definition) =>
-          definition.polarity === "POSITIVE" &&
-          Boolean(definition.meaning) &&
-          formulaSymbols.has(normalizeFormulaSymbolKey(definition.symbol.display))
-      )
+    formulas.flatMap((formula) => {
+      const terms = extractFormulaTerms(formula.expression).map(normalizeFormulaSymbolKey);
+      const related = capabilities.flatMap((capability) =>
+        capability.resourceChunkId === formula.resourceChunkId &&
+        capability.sourceLabel === formula.sourceLabel
+          ? capability.symbolDefinitions.filter((definition) =>
+              definition.formulaContext?.formulaCapabilityId === formula.id
+            )
+          : []
+      );
+      return [...formula.symbolDefinitions, ...related].filter((definition) =>
+        definition.polarity === "POSITIVE" &&
+        Boolean(definition.meaning) &&
+        (!definition.formulaContext || definition.formulaContext.formulaCapabilityId === formula.id) &&
+        terms.includes(normalizeFormulaSymbolKey(definition.symbol.display))
+      );
+    })
       .map((definition) => ({
         symbol: definition.symbol.display,
         meaning: definition.meaning!,
@@ -3514,7 +3877,8 @@ function extractFormulaTerms(expression: string) {
 function deriveFormulaTermMeanings(
   formulaExpressions: string[],
   evidence: string,
-  requiredUnits: FormulaContract["requiredUnits"] = []
+  requiredUnits: FormulaContract["requiredUnits"] = [],
+  formulas: FormulaCapability[] = []
 ) {
   const result = new Map<string, string>();
   const expressionTerms = new Set(
@@ -3532,17 +3896,13 @@ function deriveFormulaTermMeanings(
   for (const expression of formulaExpressions) {
     const parsed = parseBinaryFormulaExpression(expression);
     if (!parsed) continue;
-    if (requiredUnits.length >= 3) {
-      const [target, left, right] = requiredUnits;
-      if (target?.quantity) {
-        result.set(normalizeFormulaSymbolKey(parsed.targetQuantity), target.quantity);
-      }
-      if (left?.quantity) {
-        result.set(normalizeFormulaSymbolKey(parsed.leftInput), left.quantity);
-      }
-      if (right?.quantity) {
-        result.set(normalizeFormulaSymbolKey(parsed.rightInput), right.quantity);
-      }
+    const formula = formulas.find((candidate) => candidate.expression === expression);
+    for (const term of [parsed.targetQuantity, parsed.leftInput, parsed.rightInput]) {
+      const symbol = normalizeFormulaSymbolKey(term);
+      if (result.has(symbol)) continue;
+      const aliases = formulaSymbolQuantityConcepts(symbol, formula);
+      const matches = requiredUnits.filter((unit) => aliases.includes(normalizeQuantity(unit.quantity)));
+      if (matches.length === 1) result.set(symbol, matches[0].quantity);
     }
     const index = evidence.toLowerCase().indexOf(expression.toLowerCase());
     if (index < 0) continue;
@@ -3650,7 +4010,7 @@ function isFormulaExpressionForContract(value: string) {
   const [left, ...rightParts] = value.split("=");
   const right = rightParts.join("=");
   if (!left?.trim() || !right.trim()) return false;
-  return /[0-9*/×x÷()]|\b(?:times|over|divided|multiplied)\b/i.test(right);
+  return /[0-9*/×x÷()+−]|\s-|-\s|\b(?:times|over|divided|multiplied|plus|minus)\b/i.test(right);
 }
 
 function inferFormulaTermMeaning(term: string, evidence: string) {
@@ -3829,25 +4189,6 @@ function evaluateArithmetic(expression: string) {
   return value !== undefined && index === tokens.length ? value : undefined;
 }
 
-function formulaExpressionMatches(expression: string, authorised: string[]) {
-  const normalized = normalizeFormulaExpression(expression);
-  return authorised.some(
-    (item) => normalizeFormulaExpression(item) === normalized ||
-      normalizeFormulaExpression(item).replace(/\bheight\b/g, "perpendicularheight") === normalized.replace(/\bheight\b/g, "perpendicularheight")
-  );
-}
-
-function formulaExpressionAllowedForContract(
-  expression: string,
-  contract: FormulaContract
-) {
-  if (formulaExpressionMatches(expression, contract.expressions)) return true;
-  return (
-    !contract.requiresFormulaExpression &&
-    isFormulaNotRequestedExpression(expression)
-  );
-}
-
 function isFormulaNotRequestedExpression(expression: string) {
   return normalizeText(expression) === normalizeText(FORMULA_NOT_REQUESTED_EXPRESSION);
 }
@@ -3951,24 +4292,6 @@ function meaningMatches(actual: string, expected: string) {
     return actualText.includes("perpendicular") && actualText.includes("height");
   }
   return actualText.includes(expectedText);
-}
-
-function conditionMatches(actual: string, expected: string) {
-  const actualText = normalizeText(actual);
-  const expectedText = normalizeText(expected);
-  if (/right angle|perpendicular/i.test(expected)) {
-    return actualText.includes("right angle") || actualText.includes("perpendicular");
-  }
-  return expectedText
-    .split(" ")
-    .filter((token) => token.length > 2)
-    .every((token) => actualText.includes(token));
-}
-
-function unitMatches(actual: string, expected: string) {
-  const actualText = normalizeUnit(actual);
-  const expectedText = normalizeUnit(expected);
-  return actualText === expectedText || actualText.includes(expectedText);
 }
 
 function bindingsForQuantity(
@@ -4150,17 +4473,6 @@ function normalizeUnit(value: string) {
 
 function normalizeUnitDisplay(value: string) {
   return value.trim().replace(/Ω/g, "Ω").replace(/μ/g, "µ");
-}
-
-function contractText(contract: FormulaContract) {
-  return normalizeText(
-    [
-      ...contract.expressions,
-      ...contract.requiredVariables.map((item) => item.meaning),
-      ...contract.requiredUnits.map((item) => `${item.quantity} ${item.unit}`),
-      ...contract.requiredConditions.map((item) => item.text),
-    ].join(" ")
-  );
 }
 
 function flattenRequirements(requirements: RequestRequirement[]): RequestRequirement[] {

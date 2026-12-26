@@ -12,6 +12,8 @@ export interface LabeledEvidence {
 export interface SelectEvidenceInput {
   candidates: RetrievedChunk[];
   query?: string;
+  questionReference?: { number: string };
+  retainNonExactMatches?: boolean;
   tokenBudget?: number;
   maxChunks?: number;
 }
@@ -23,16 +25,21 @@ export function selectGroundingEvidence(input: SelectEvidenceInput) {
   const usedResources = new Set<string>();
   let usedTokens = 0;
   const topHasExactSupport = (input.candidates[0]?.exactSignals.length ?? 0) > 0;
-  const requestedQuestionNumbers = extractRequestedQuestionNumbers(input.query ?? "");
+  const requestedQuestionNumbers = input.questionReference
+    ? new Set([input.questionReference.number])
+    : extractRequestedQuestionNumbers(input.query ?? "");
 
   for (const candidate of input.candidates) {
     if (selected.length >= maxChunks) break;
-    if (isUnrequestedAnswerKeyCandidate(candidate, requestedQuestionNumbers)) {
+    const number = input.questionReference
+      ? candidate.questionNumber?.trim().toLowerCase().replace(/\s*\(([a-z])\)$/, "$1")
+      : candidate.questionNumber;
+    if (number && !requestedQuestionNumbers.has(number) && /\banswer\s*:/i.test(candidate.content)) {
       continue;
     }
     if (
       selected.length > 0 &&
-      topHasExactSupport &&
+      topHasExactSupport && !input.retainNonExactMatches &&
       candidate.exactSignals.length === 0
     ) {
       continue;
@@ -60,15 +67,6 @@ export function selectGroundingEvidence(input: SelectEvidenceInput) {
   }
 
   return selected;
-}
-
-function isUnrequestedAnswerKeyCandidate(
-  candidate: RetrievedChunk,
-  requestedQuestionNumbers: Set<string>
-) {
-  if (!candidate.questionNumber) return false;
-  if (requestedQuestionNumbers.has(candidate.questionNumber)) return false;
-  return /\banswer\s*:/i.test(candidate.content);
 }
 
 function extractRequestedQuestionNumbers(query: string) {

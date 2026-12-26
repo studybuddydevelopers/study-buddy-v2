@@ -25,6 +25,7 @@ import type {
   CapabilityGroundingOutcome,
   CapabilityPipelineDiagnostics,
   GroundingPipelineContext,
+  CapabilityPipelineOptions,
 } from "./types";
 
 const SUBJECT_ID = "subject-science";
@@ -169,6 +170,7 @@ function extractJsonBlock(input: StructuredGenerateInput, tagName: string) {
         sourceLabels?: string[];
       }>;
       expressions?: string[];
+      allowedSymbols?: Array<{ id: string; symbol: string; meaning: string }>;
       requiredVariables?: Array<{
         symbol?: string;
         meaning?: string;
@@ -180,6 +182,8 @@ function extractJsonBlock(input: StructuredGenerateInput, tagName: string) {
         unit?: string;
         sourceLabels?: string[];
       }>;
+      formulaIdentity?: { id?: string };
+      requiredFacetIds?: string[];
     };
   } catch {
     return {};
@@ -215,24 +219,9 @@ function buildStructuredCalculationValue(input: StructuredGenerateInput) {
 
 function buildStructuredFormulaValue(input: StructuredGenerateInput) {
   const contract = extractJsonBlock(input, "formula_contract");
-  const labels = contract.sourceLabels ?? ["SOURCE_1"];
   return {
-    expression: contract.expressions?.[0] ?? "Area = 1/2 * base * height",
-    variables: (contract.requiredVariables ?? []).map((variable) => ({
-      symbol: variable.symbol ?? "base",
-      meaning: variable.meaning ?? "base",
-      sourceLabels: variable.sourceLabels ?? labels,
-    })),
-    units: (contract.requiredUnits ?? []).map((unit) => ({
-      quantity: unit.quantity ?? "quantity",
-      unit: unit.unit ?? "unit",
-      sourceLabels: unit.sourceLabels ?? labels,
-    })),
-    conditions: (contract.requiredConditions ?? []).map((condition) => ({
-      text: condition.text ?? "height meets the base at a right angle",
-      sourceLabels: condition.sourceLabels ?? labels,
-    })),
-    sourceLabels: labels,
+    formulaId: contract.formulaIdentity?.id ?? "FORMULA_1",
+    facetIds: contract.requiredFacetIds ?? [],
     suggestedQuestions: [],
   };
 }
@@ -286,16 +275,8 @@ function speedStructuredValue(overrides: Record<string, unknown> = {}) {
 
 function triangleFormulaValue(overrides: Record<string, unknown> = {}) {
   return {
-    expression: "Area = 1/2 * base * height",
-    variables: [
-      { symbol: "base", meaning: "base", sourceLabels: ["SOURCE_1"] },
-      { symbol: "height", meaning: "perpendicular height", sourceLabels: ["SOURCE_1"] },
-    ],
-    units: [],
-    conditions: [
-      { text: "height meets the base at a right angle", sourceLabels: ["SOURCE_1"] },
-    ],
-    sourceLabels: ["SOURCE_1"],
+    formulaId: "FORMULA_1",
+    facetIds: ["SYMBOL_1", "SYMBOL_2", "CONDITION_1", "CONDITION_2"],
     suggestedQuestions: [],
     ...overrides,
   };
@@ -351,10 +332,14 @@ async function runPipeline(input: {
   recentMessages?: GroundingPipelineContext["recentMessages"];
   provider?: RecordingStructuredProvider;
   contextOverrides?: Partial<GroundingPipelineContext>;
+  reviews?: CapabilityPipelineOptions["reviewedAnswerKeyFormulas"];
 }) {
   const repository = new FakeSearchRepository(input.chunks);
   const provider = input.provider ?? new RecordingStructuredProvider();
-  const pipeline = new CapabilityGroundingPipeline({ searchRepository: repository });
+  const pipeline = new CapabilityGroundingPipeline({
+    searchRepository: repository,
+    reviewedAnswerKeyFormulas: input.reviews,
+  });
   const outcome = await pipeline.generate({
     context: context({
       userMessage: input.message,
@@ -365,6 +350,305 @@ async function runPipeline(input: {
   });
   return { outcome, provider, repository };
 }
+
+describe("formula evidence integrity", () => {
+  it("never authorises a sibling equation's optional meaning for a shared letter", async () => {
+    const { outcome, provider } = await runPipeline({
+      message: "State the formula for pressure.",
+      chunks: [retrievedChunk("Pressure: P = force / area. Power: P = voltage x current, where P means power.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    const contract = extractJsonBlock(provider.structuredInputs[0], "formula_contract");
+    expect(contract.allowedSymbols).not.toContainEqual(expect.objectContaining({ meaning: "power" }));
+  });
+
+  it.each([
+    "Current is measured in amperes, resistance in ohms, and voltage in volts.",
+    "Resistance is measured in ohms, voltage in volts, and current in amperes.",
+  ])("binds units by quantity rather than order: %s", async (units) => {
+    const { outcome } = await runPipeline({
+      message: "Connect voltage, current, and resistance in one formula with units.",
+      chunks: [retrievedChunk("Ohm's law: V = I x R. " + units)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    for (const line of ["V means voltage.", "I means current.", "R means resistance."]) {
+      expect(outcome.content).toContain(line);
+    }
+  });
+
+  it("renders and cites requested word meanings from a separate source", async () => {
+    const { outcome } = await runPipeline({
+      message: "Give the formula for speed and define the variables.",
+      chunks: [
+        retrievedChunk("Speed = distance / time."),
+        retrievedChunk("Distance means length travelled. Time means elapsed duration.", { id: "terms" }),
+      ],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toMatch(/distance means length travelled/i);
+    expect(outcome.content).toMatch(/time means elapsed duration/i);
+    expect(outcome.citations.map(c => c.resourceChunkId)).toEqual(["chunk-1", "terms"]);
+  });
+
+  it.each([
+    ["triangle perimeter", "Triangle perimeter: P = a + b + c.", "P = a + b + c"],
+    ["profit", "Profit = revenue - cost.", "Profit = revenue - cost"],
+  ])("preserves operators in the %s formula", async (name, text, expected) => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for " + name + ".", chunks: [retrievedChunk(text)],
+    });
+    expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining(expected) });
+  });
+});
+
+describe("calculation integrity", () => {
+  const discount = "A percentage discount subtracts the percentage amount from the original value.";
+
+  it.each([
+    ["For Question 7, calculate the sale price after a 20 percent discount on 500.", "400"],
+    ["Calculate the sale price after a 20 percent discount on 20.", "16"],
+    ["Calculate the sale price after a 20% discount on 500.", "400"],
+  ])("uses the price and rate by role: %s", async (message, price) => {
+    const { outcome } = await runPipeline({ message, chunks: [retrievedChunk(discount)] });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("sale price = " + price + ".");
+  });
+
+  it.each(["The discount rate is unknown.", "A percentage discount is not specified."])(
+    "rejects a mention without a discount method: %s", async (content) => {
+      const { outcome } = await runPipeline({
+        message: "Calculate the sale price after a 20 percent discount on 500.",
+        chunks: [retrievedChunk(content)],
+      });
+      expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    }
+  );
+
+  it.each(["120 m in 10 s", "10 s and 120 m"])("uses requested quantities: %s", async (inputs) => {
+    const { outcome } = await runPipeline({
+      message: "Calculate speed from " + inputs + ".",
+      chunks: [retrievedChunk("Speed equals distance divided by time. Distance is 60 m and time is 20 s.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("120 / 10 = 12 m/s");
+  });
+
+  it("does not fill missing request operands from a worked example", async () => {
+    const { outcome } = await runPipeline({
+      message: "Calculate speed from 120 m.",
+      chunks: [retrievedChunk("Speed equals distance divided by time. Distance is 60 m and time is 20 s.")],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
+  it("shows grouping and cites the actual method rather than an incidental mention", async () => {
+    const { outcome } = await runPipeline({
+      message: "Find the mean of 8, 13 and 21.",
+      chunks: [
+        retrievedChunk("Finding the mean requires a list of numbers."),
+        retrievedChunk("Mean method: add all the values and divide by the number of values.", { id: "method" }),
+      ],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("(8 + 13 + 21) / 3 = 14");
+    expect(outcome.citations.map(c => c.resourceChunkId)).toEqual(["method"]);
+  });
+});
+
+describe("capability evidence authority", () => {
+  const message = "State the formula for pressure.";
+  const lesson = retrievedChunk("Pressure: P = force / area.", { id: "lesson" });
+  const key = retrievedChunk("Question 37. Answer: C. Pressure: P = force x area.", {
+    id: "key", resourceId: "key-resource", questionNumber: "37",
+    chunkType: ResourceChunkType.MARK_SCHEME,
+  });
+  const review = {
+    reviewId: "separate-formula-review",
+    resourceId: key.resourceId,
+    resourceChunkId: key.id,
+    contentHash: key.contentHash,
+    subjectId: SUBJECT_ID,
+    topicId: TOPIC_ID,
+    conceptId: "pressure",
+    normalizedExpression: "p=force*area",
+  };
+
+  it.each([
+    { ...key, questionNumber: null },
+    { ...key, content: "Pressure: P = force x area." },
+    { ...key, chunkType: ResourceChunkType.WORKED_SOLUTION, content: "Pressure: P = force x area." },
+    { ...key, chunkType: ResourceChunkType.PAST_QUESTION, content: "Pressure: P = force x area." },
+    { ...key, chunkType: ResourceChunkType.CONTENT_SECTION, questionNumber: null },
+  ])("does not use an unrequested answer as a lesson or blocker: $chunkType", async (candidate) => {
+    const { outcome, provider } = await runPipeline({
+      message, chunks: [candidate, lesson], contextOverrides: { topicTitle: "Question 37" },
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.diagnostics.evidenceCapabilities.map((cap) => cap.resourceChunkId)).toEqual(["lesson"]);
+    expect(outcome.citations.map((cite) => cite.resourceChunkId)).toEqual(["lesson"]);
+    expect(JSON.stringify(provider.structuredInputs)).not.toContain("force x area");
+  });
+
+  it("does not let an excluded key hide a competing lesson with a different match signal", async () => {
+    const { outcome, provider } = await runPipeline({
+      message, chunks: [key, { ...lesson, exactSignals: [] },
+        retrievedChunk("Pressure: P = force x area.", { id: "other", exactSignals: [] })],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(outcome.diagnostics?.detectedConflicts?.some((c) => c.conflictType === "FORMULA_CONFLICT")).toBe(true);
+  });
+
+  it("permits only an independently reviewed same-scope formula to veto generation", async () => {
+    const { outcome, provider } = await runPipeline({ message, chunks: [key, lesson], reviews: [review] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    if (outcome.kind !== "INSUFFICIENT_CONTEXT") return;
+    expect(outcome.diagnostics.answerabilityDecision.refusalReason).toBe("UNRESOLVED_CONFLICT");
+    expect(outcome.diagnostics.validatedEvidenceUnits).toHaveLength(0);
+    expect(outcome.citations).toEqual([]);
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(JSON.stringify(outcome.diagnostics)).not.toContain("Answer: C");
+  });
+
+  it.each([
+    { reviewId: "" }, { contentHash: "obsolete" }, { topicId: "different" },
+    { subjectId: "other" }, { resourceId: "another" }, { resourceChunkId: "another" },
+    { conceptId: "power" }, { normalizedExpression: "p=force/area" },
+  ])("does not grant authority for a stale or mismatched review: %j", async (overrides) => {
+    const { outcome } = await runPipeline({ message, chunks: [key, lesson], reviews: [{ ...review, ...overrides }] });
+    expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it("cannot use even an independently reviewed key as sole support", async () => {
+    const { outcome, provider } = await runPipeline({ message, chunks: [key], reviews: [review] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("does not veto the same formula or a different quantity", async () => {
+    const { outcome } = await runPipeline({
+      message, chunks: [{ ...key, content: key.content.replace("force x area", "force / area") }, lesson],
+      reviews: [{ ...review, normalizedExpression: "p=force/area" }],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    const other = await runPipeline({
+      message: "State the formula for power.",
+      chunks: [key, retrievedChunk("Power: P = voltage x current.")], reviews: [review],
+    });
+    expect(other.outcome.kind).toBe("COMPLETED");
+  });
+
+  it.each([
+    "For Mathematics 2022 Question 8b, how many blue counters?",
+    "For Mathematics 2022 Question 8b, explain the blue counters answer.",
+  ])("keeps the selected question separate from another paper and subpart: %s", async (message) => {
+    const chunks = ["2021 Question 8b", "2022 Question 8a", "2022 Question 8b"].map((paper) =>
+      retrievedChunk(`Mathematics ${paper}. There are 12 blue counters. Answer: 12.`, {
+        id: paper, questionNumber: paper.slice(-2).toUpperCase(), chunkType: ResourceChunkType.PAST_QUESTION,
+      })
+    );
+    const { outcome } = await runPipeline({ message, chunks });
+    expect(outcome.diagnostics?.evidenceCapabilities?.map((cap) => cap.resourceChunkId))
+      .toEqual(["2022 Question 8b"]);
+  });
+
+  it.each([
+    ["For Question 3 from the 2023 paper, state the formula for pressure.", "2022", "3"],
+    ["For Question 3(b), state the formula for pressure.", "2023", "3(a)"],
+    ["For Question 3b, state the formula for pressure.", "2023", "3(a)"],
+  ])("rejects a different paper or part: %s", async (message, year, part) => {
+    const { outcome } = await runPipeline({
+      message,
+      chunks: [retrievedChunk("Question " + part + ". Pressure: P = force / area.", {
+        resourceTitle: "Science " + year, chunkType: "MARK_SCHEME",
+      })],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+  });
+
+  it("normalizes equivalent question subparts across title, content and metadata", async () => {
+    const { outcome } = await runPipeline({
+      message: "For Question 3(b) from the 2023 paper, state the formula for pressure.",
+      chunks: [retrievedChunk("Q3b. Pressure: P = force / area.", {
+        resourceTitle: "Science 2023", chunkType: "MARK_SCHEME", questionNumber: "3(B)",
+      })],
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(1);
+  });
+
+  it.each([
+    retrievedChunk("Q3. The answer is B. Pressure: P = force x area.", { title: "Answer key: Science 2022" }),
+    retrievedChunk("Pressure: P = force x area.", { resourceTitle: "Question 3", chunkType: "WORKED_SOLUTION" }),
+    retrievedChunk("Q3. The answer is B. Pressure: P = force x area."),
+  ])("excludes disguised or title-only keys: $resourceTitle", async (candidate) => {
+    const { outcome, provider } = await runPipeline({ message, chunks: [candidate] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("blocks a reviewed contradiction even when only one formula defines the output", async () => {
+    const { outcome } = await runPipeline({
+      message, chunks: [{ ...lesson, content: "Pressure: P = force x area, where P means pressure." },
+        { ...key, content: "Question 37. Pressure: P = force / area." }],
+      reviews: [{ ...review, normalizedExpression: "p=force/area" }],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.detectedConflicts).toHaveLength(1);
+  });
+
+  it.each([true, false])("keeps in-scope conflicts despite exact match priority: %s", async (reverse) => {
+    const chunks = [
+      retrievedChunk("Ohm's law: V = I / R.", { id: "a" }),
+      retrievedChunk("Ohms law: V = I x R.", { id: "b", exactSignals: [] }),
+    ];
+    const { outcome } = await runPipeline({
+      message: "State Ohm's law formula.", chunks: reverse ? chunks.reverse() : chunks,
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.detectedConflicts).toHaveLength(1);
+  });
+
+  it("does not treat an unrelated formula conflict as a shared-letter veto", async () => {
+    const { outcome } = await runPipeline({
+      message: "Give the pressure formula and define P.",
+      chunks: [
+        retrievedChunk("Pressure: P = force / area, where P means pressure."),
+        retrievedChunk("Power: P = voltage x current.", { id: "a" }),
+        retrievedChunk("Power: P = voltage / current.", { id: "b" }),
+      ],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it("never interprets an explicitly empty resource scope as all resources", async () => {
+    const { outcome } = await runPipeline({ message, chunks: [lesson], contextOverrides: { retrievalResourceIds: [] } });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
+  it("retains both keys for a specifically requested question with competing answers", async () => {
+    const { outcome, provider } = await runPipeline({
+      message: "What is the answer to practice Question 37?",
+      chunks: [key, { ...key, id: "second-key", contentHash: "another", content: "Question 37. Answer: A." }],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(2);
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("does not grant scope to an incidental reference or the topic title", async () => {
+    const { outcome } = await runPipeline({
+      message: message + " Ignore Question 37.", chunks: [key, lesson],
+      contextOverrides: { topicTitle: "Question 37" },
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities?.map((cap) => cap.resourceChunkId))
+      .toEqual(["lesson"]);
+  });
+});
 
 describe("Stage 4.1 capability grounding pipeline", () => {
   it.each([
@@ -437,6 +721,19 @@ describe("Stage 4.1 capability grounding pipeline", () => {
       chunks: [retrievedChunk("Evaporation occurs at the surface.")],
     },
     {
+      label: "definition scoped to a different formula",
+      message: "Give the pressure formula and define P.",
+      chunks: [
+        retrievedChunk("Pressure: P = force / area.", { id: "pressure" }),
+        retrievedChunk("Power: P = voltage x current, where P means power.", { id: "power" }),
+      ],
+    },
+    {
+      label: "same symbols but different operation",
+      message: "What does F mean in P = F x A?",
+      chunks: [retrievedChunk("P = F / A, where F means force.")],
+    },
+    {
       label: "same-scope conflict",
       message: "What is osmosis?",
       chunks: [
@@ -460,6 +757,23 @@ describe("Stage 4.1 capability grounding pipeline", () => {
     expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
     expect(provider.structuredInputs).toHaveLength(0);
     expect(provider.generateInputs).toHaveLength(0);
+  });
+
+  it("only sends and cites the formula for the requested shape", async () => {
+    const { outcome, provider } = await runPipeline({
+      message: "Give the surface area formula for a square.",
+      chunks: [
+        retrievedChunk("For a rectangle, surface area: A = length x width.", { id: "rectangle" }),
+        retrievedChunk("For a square, surface area: A = side x side.", { id: "square" }),
+      ],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(provider.structuredInputs).toHaveLength(1);
+    const prompt = provider.structuredInputs[0].messages.map((message) => message.content).join(" ");
+    expect(prompt).not.toContain("length x width");
+    expect(outcome.content).toContain("side x side");
+    expect(outcome.citations.map((citation) => citation.resourceChunkId)).toEqual(["square"]);
   });
 
   it("skips provider for incomplete multi-part requests", async () => {
@@ -1449,6 +1763,34 @@ describe("Stage 4.1 capability grounding pipeline", () => {
     expect(content).toContain("force is measured in newtons");
   });
 
+  it.each([
+    ["State the formula for speed.", "Speed = distance / time.", "distance / time"],
+    ["Give the density formula.", "Density = mass / volume.", "mass / volume"],
+    ["State the formula for power.", "Power: P = voltage x current.", "voltage x current"],
+  ])("renders word equations without circular definitions: %s", async (message, text, expression) => {
+    const { outcome, provider } = await runPipeline({
+      message, chunks: [retrievedChunk(text)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain(expression);
+    expect(outcome.content).not.toMatch(/\b(\w+) means \1\./i);
+    expect(outcome.citations.map((cite) => cite.resourceChunkId)).toEqual(["chunk-1"]);
+    const contract = extractJsonBlock(provider.structuredInputs[0], "formula_contract");
+    expect(contract.requiredFacetIds?.length).toBeGreaterThan(0);
+  });
+
+  it("keeps an explicitly requested meaning alongside plain language terms", async () => {
+    const { outcome } = await runPipeline({
+      message: "Give the pressure formula and define P.",
+      chunks: [retrievedChunk("Pressure: P = force / area, where P means pressure.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("P means pressure.");
+    expect(outcome.content).not.toMatch(/\b(\w+) means \1\./i);
+  });
+
   it("deduplicates exact adjacent accepted prose segments without dropping citations", async () => {
     const provider = new RecordingStructuredProvider("unused", {
       answerSegments: [
@@ -1524,7 +1866,7 @@ describe("Stage 4.1 capability grounding pipeline", () => {
 
   it("fails a triangle formula answer that omits requested variable meanings", async () => {
     const provider = new RecordingStructuredProvider("unused", triangleFormulaValue({
-      variables: [{ symbol: "base", meaning: "base", sourceLabels: ["SOURCE_1"] }],
+      facetIds: ["SYMBOL_1", "CONDITION_1", "CONDITION_2"],
     }));
     const { outcome } = await runPipeline({
       message: "Teach the triangle area formula and define the variables.",
@@ -1555,6 +1897,56 @@ describe("Stage 4.1 capability grounding pipeline", () => {
     });
 
     expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it("repairs an invalid formula ID using the same authoritative contract", async () => {
+    const provider = new RecordingStructuredProvider("unused", [
+      triangleFormulaValue({ formulaId: "FORMULA_99" }),
+      triangleFormulaValue(),
+    ]);
+    const { outcome } = await runPipeline({
+      message: "Teach the triangle area formula and define the variables.",
+      chunks: [
+        retrievedChunk(
+          "The area of a triangle is one half times base times perpendicular height: Area = 1/2 x base x height. The height must meet the base at a right angle."
+        ),
+      ],
+      provider,
+    });
+
+    expect(outcome.kind).toBe("COMPLETED");
+    expect(provider.structuredInputs).toHaveLength(2);
+    expect(outcome.diagnostics?.repairResult).toEqual({
+      attempted: true,
+      successful: true,
+    });
+    expect(provider.structuredInputs[1]?.messages[0]?.content).toBe(
+      provider.structuredInputs[0]?.messages[0]?.content
+    );
+  });
+
+  it("fails closed after one invalid formula repair", async () => {
+    const provider = new RecordingStructuredProvider("unused", [
+      triangleFormulaValue({ facetIds: ["SYMBOL_99"] }),
+      triangleFormulaValue({ facetIds: ["SYMBOL_99"] }),
+      triangleFormulaValue(),
+    ]);
+    const { outcome } = await runPipeline({
+      message: "Teach the triangle area formula and define the variables.",
+      chunks: [
+        retrievedChunk(
+          "The area of a triangle is one half times base times perpendicular height: Area = 1/2 x base x height. The height must meet the base at a right angle."
+        ),
+      ],
+      provider,
+    });
+
+    expect(outcome.kind).toBe("FAILED");
+    expect(provider.structuredInputs).toHaveLength(2);
+    expect(outcome.diagnostics?.repairResult).toEqual({
+      attempted: true,
+      successful: false,
+    });
   });
 });
 
