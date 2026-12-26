@@ -104,6 +104,29 @@ The combined candidate passed 1,027 focused and 1,704 repository tests with
 two workers, plus TypeScript. This is independent offline regression evidence,
 not a rerun of the historical campaign. See [AI-040](AI_BUG_AND_FIX_HISTORY.md).
 
+## Answer-key boundary
+
+The capability candidate separates question-specific material from lesson
+evidence before selection. The active request must identify the question;
+a topic title is not a request. A paper year, when specified, and a lettered
+subpart must match. Ambiguous or unmatched keys cannot supply a lesson.
+
+General resource approval does not confer authority to contradict another
+lesson. A separately reviewed formula from an unrequested key may block an
+incompatible answer in the same scope, but cannot support an answer or
+receive a citation. The review is specific to the approved content version
+and expression. The [scope policy](../lib/ai/grounding/pipelines/answer-key-scope.ts)
+accepts reviews only from trusted server configuration. There is no production
+review feed, and the default has no such reviews. Do not infer authority
+from a prompt, text inside a document or an upload approval.
+
+On the combined candidate, 1,725 offline tests passed with two workers.
+TypeScript and the production build passed. Lint retained two existing
+unused-helper warnings.
+The candidate fingerprint now includes the shared evidence selector and
+question-scope module. Freeze review inputs separately for any approved run.
+This does not change the legacy chat path or authorize grounded answers.
+
 ## Boundaries And Operations
 
 - Stage 1 general chat is persistent and provider-neutral, but not
