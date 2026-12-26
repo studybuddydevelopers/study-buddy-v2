@@ -190,6 +190,21 @@ const CONTROLLED_CONCEPTS: ConceptAliasEntry[] = [
   { id: "suffix", label: "Suffix", aliases: ["suffix", "word ending"] },
 ];
 
+// Keep an explicit qualifier when moving between a source heading and a
+// question. A shared output letter is not a scope (e.g. A for several areas).
+export function qualifiedFormulaTarget(text: string): string | undefined {
+  const match = text.match(/\b((?:surface\s+)?area|perimeter|volume|circumference)\b/i);
+  if (!match || match.index === undefined) return undefined;
+  const quantity = match[1];
+  const prefix = text.match(/^\s*for\s+(?:a|an|the)\s+([a-z]+(?:\s+[a-z]+){0,2})\s*,/i);
+  const suffix = text.slice(match.index + match[0].length).replace(/\s+(?:is|equals?)$/i, "").match(
+    /^\s+(?:formula\s+)?(?:for|of)\s+(?:a|an|the)\s+([a-z]+(?:\s+[a-z]+){0,2})[.?:,]?$/i
+  );
+  const qualifier = prefix?.[1] ?? suffix?.[1];
+  if (!qualifier || /\b(?:and|or|formula|units?)\b/i.test(qualifier)) return undefined;
+  return normalizeConceptText(`${quantity} of ${qualifier}`);
+}
+
 export function canonicalizeConcept(
   rawConcept: string,
   scope?: { subjectId?: string; topicId?: string }
