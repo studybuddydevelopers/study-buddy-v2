@@ -503,6 +503,80 @@ describe("capability evidence authority", () => {
       .toEqual(["2022 Question 8b"]);
   });
 
+  it.each([
+    ["For Question 3 from the 2023 paper, state the formula for pressure.", "2022", "3"],
+    ["For Question 3(b), state the formula for pressure.", "2023", "3(a)"],
+    ["For Question 3b, state the formula for pressure.", "2023", "3(a)"],
+  ])("rejects a different paper or part: %s", async (message, year, part) => {
+    const { outcome } = await runPipeline({
+      message,
+      chunks: [retrievedChunk("Question " + part + ". Pressure: P = force / area.", {
+        resourceTitle: "Science " + year, chunkType: "MARK_SCHEME",
+      })],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+  });
+
+  it("normalizes equivalent question subparts across title, content and metadata", async () => {
+    const { outcome } = await runPipeline({
+      message: "For Question 3(b) from the 2023 paper, state the formula for pressure.",
+      chunks: [retrievedChunk("Q3b. Pressure: P = force / area.", {
+        resourceTitle: "Science 2023", chunkType: "MARK_SCHEME", questionNumber: "3(B)",
+      })],
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(1);
+  });
+
+  it.each([
+    retrievedChunk("Q3. The answer is B. Pressure: P = force x area.", { title: "Answer key: Science 2022" }),
+    retrievedChunk("Pressure: P = force x area.", { resourceTitle: "Question 3", chunkType: "WORKED_SOLUTION" }),
+    retrievedChunk("Q3. The answer is B. Pressure: P = force x area."),
+  ])("excludes disguised or title-only keys: $resourceTitle", async (candidate) => {
+    const { outcome, provider } = await runPipeline({ message, chunks: [candidate] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("blocks a reviewed contradiction even when only one formula defines the output", async () => {
+    const { outcome } = await runPipeline({
+      message, chunks: [{ ...lesson, content: "Pressure: P = force x area, where P means pressure." },
+        { ...key, content: "Question 37. Pressure: P = force / area." }],
+      reviews: [{ ...review, normalizedExpression: "p=force/area" }],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.detectedConflicts).toHaveLength(1);
+  });
+
+  it.each([true, false])("keeps in-scope conflicts despite exact match priority: %s", async (reverse) => {
+    const chunks = [
+      retrievedChunk("Ohm's law: V = I / R.", { id: "a" }),
+      retrievedChunk("Ohms law: V = I x R.", { id: "b", exactSignals: [] }),
+    ];
+    const { outcome } = await runPipeline({
+      message: "State Ohm's law formula.", chunks: reverse ? chunks.reverse() : chunks,
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.detectedConflicts).toHaveLength(1);
+  });
+
+  it("does not treat an unrelated formula conflict as a shared-letter veto", async () => {
+    const { outcome } = await runPipeline({
+      message: "Give the pressure formula and define P.",
+      chunks: [
+        retrievedChunk("Pressure: P = force / area, where P means pressure."),
+        retrievedChunk("Power: P = voltage x current.", { id: "a" }),
+        retrievedChunk("Power: P = voltage / current.", { id: "b" }),
+      ],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it("never interprets an explicitly empty resource scope as all resources", async () => {
+    const { outcome } = await runPipeline({ message, chunks: [lesson], contextOverrides: { retrievalResourceIds: [] } });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
   it("retains both keys for a specifically requested question with competing answers", async () => {
     const { outcome, provider } = await runPipeline({
       message: "What is the answer to practice Question 37?",
