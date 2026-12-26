@@ -10,7 +10,7 @@ import { PostgresResourceSearchRepository } from "@/lib/resources/retrieval/post
 import type {
   RetrievedChunk,
 } from "@/lib/resources/retrieval/types";
-import { DEFAULT_EVIDENCE_TOKEN_BUDGET, DEFAULT_MAX_EVIDENCE_CHUNKS, selectGroundingEvidence } from "../evidence";
+import { DEFAULT_EVIDENCE_TOKEN_BUDGET, DEFAULT_MAX_EVIDENCE_CHUNKS, selectGroundingEvidence, type LabeledEvidence } from "../evidence";
 import {
   CAPABILITY_GROUNDED_PROMPT_VERSION,
   CAPABILITY_GROUNDING_VERSION,
@@ -73,11 +73,9 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
 
   async generate(input: {
     context: GroundingPipelineContext;
-    provider: StructuredChatModelProvider;
-  }): Promise<CapabilityGroundingOutcome>;
-  async generate(input: {
-    context: GroundingPipelineContext;
     provider: Parameters<GroundingPipeline["generate"]>[0]["provider"];
+    // Request-local provenance for persistence. Never put source bodies in diagnostics.
+    onSelection?: (items: LabeledEvidence[], configurationId: string | null) => void;
   }): Promise<CapabilityGroundingOutcome> {
     const requestRequirements = extractRequestRequirements({
       requestId: input.context.generationRequestId,
@@ -93,11 +91,14 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       recentMessages: input.context.recentMessages,
     });
 
-    let candidates: RetrievedChunk[];
+    let candidates: RetrievedChunk[] = [];
+    let configurationId: string | null = null;
     try {
-      candidates = requestRequirements.questionReference?.ambiguous
-        ? []
-        : await this.retrieve(input.context, retrievalQuery, Boolean(requestRequirements.questionReference));
+      if (!requestRequirements.questionReference?.ambiguous && input.context.retrievalResourceIds?.length !== 0) {
+        const retrieval = await this.retrieve(input.context, retrievalQuery, Boolean(requestRequirements.questionReference));
+        candidates = retrieval.candidates;
+        configurationId = retrieval.configurationId;
+      }
     } catch (error) {
       return {
         kind: "FAILED",
@@ -131,6 +132,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       tokenBudget: DEFAULT_EVIDENCE_TOKEN_BUDGET,
       maxChunks: DEFAULT_MAX_EVIDENCE_CHUNKS,
     });
+    input.onSelection?.(selectedEvidence, configurationId);
     // Check the whole eligible retrieval window for contradictions. Only
     // budgeted chunks can support an answer or acquire a citation label.
     const labels = new Map(selectedEvidence.map(item => [item.chunk.id, item.sourceLabel]));
@@ -303,8 +305,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
     context: GroundingPipelineContext,
     retrievalQuery: string,
     preserveQuestionSources: boolean
-  ): Promise<RetrievedChunk[]> {
-    if (context.retrievalResourceIds?.length === 0) return [];
+  ) {
     const searchRepository =
       this.options.searchRepository ?? new PostgresResourceSearchRepository();
     const activeConfiguration = await searchRepository.getActiveEmbeddingConfiguration();
@@ -314,7 +315,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
         )
       : undefined;
 
-    return searchRepository.hybridSearch({
+    const candidates = await searchRepository.hybridSearch({
       preserveQuestionSources,
       query: retrievalQuery,
       queryEmbedding,
@@ -337,6 +338,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       vectorLimit: BRANCH_CANDIDATE_LIMIT,
       limit: RETRIEVAL_CANDIDATE_LIMIT,
     });
+    return { candidates, configurationId: activeConfiguration?.id ?? null };
   }
 
   private async generateStructuredCalculation(input: {
