@@ -50,7 +50,7 @@ export default function FlashcardsClient({
 
         {subjects.length === 0 ? (
           <p className="rounded-lg border border-accent-200 bg-white p-4 text-sm text-gray-600">
-            No subjects are configured yet.
+            No subjects are available yet. Please check back soon.
           </p>
         ) : (
           <div className="space-y-10">

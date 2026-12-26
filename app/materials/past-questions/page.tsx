@@ -1,3 +1,4 @@
+import MaterialsUnavailable from "../MaterialsUnavailable";
 import { createPageMetadata } from "@/lib/site-metadata";
 import { getMaterialsOverview } from "../materials-data";
 import PastQuestionsClient from "./PastQuestionsClient";
@@ -11,5 +12,6 @@ export const metadata = createPageMetadata({
 
 export default async function PastQuestionsPage() {
   const subjects = await getMaterialsOverview();
+  if (subjects === null) return <MaterialsUnavailable retryPath="/materials/past-questions" />;
   return <PastQuestionsClient subjects={subjects} />;
 }

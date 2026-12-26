@@ -1,3 +1,4 @@
+import MaterialsUnavailable from "../MaterialsUnavailable";
 import { createPageMetadata } from "@/lib/site-metadata";
 import { getMaterialsOverview } from "../materials-data";
 import TextbooksClient from "./TextbooksClient";
@@ -11,5 +12,6 @@ export const metadata = createPageMetadata({
 
 export default async function TextbooksPage() {
   const subjects = await getMaterialsOverview();
+  if (subjects === null) return <MaterialsUnavailable retryPath="/materials/textbooks" />;
   return <TextbooksClient subjects={subjects} />;
 }
