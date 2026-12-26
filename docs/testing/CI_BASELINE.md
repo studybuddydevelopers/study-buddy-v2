@@ -1,6 +1,7 @@
 # CI testing baseline
 
-Last reviewed: 24 November 2026
+Initial baseline: 24 November 2026. Workflow and local commands checked against
+source on 26 December 2026.
 
 This document describes the first implementation workstream from the
 [testing roadmap](./TESTING_ROADMAP.md). It records repository behavior, not a
@@ -8,11 +9,13 @@ claim about a particular GitHub Actions run or deployed release.
 
 ## What the gate covers
 
-The complete CI workflow runs for pull requests and pushes involving `main`,
-`staging` and `docs/testing-baseline-and-roadmap`. Future `test/*` branches
-should target the testing baseline so they receive this gate before integration.
+The [workflow on staging](../../.github/workflows/ci.yml) includes pushes to
+and pull requests targeting `main`, `staging` and
+`docs/testing-baseline-and-roadmap`. Check the workflow on the actual target
+before relying on these jobs. [Refresh a stale testing baseline](./README.md#refresh-a-stale-testing-baseline)
+before starting work that depends on missing coverage.
 
-The workflow checks:
+The **Full CI** job checks:
 
 1. the exact Node version shared by `package.json`, `.nvmrc` and the active CI
    runtime;
@@ -46,7 +49,7 @@ this step only in a disposable build directory. Run `npm ci --include=dev`
 to restore local development packages. The separate E2E job keeps its browser
 dependencies. Check the live image after changes to Railpack or its settings.
 
-The checks above are the **Full CI** job. Two additional jobs run in the same
+Two additional jobs run in the same
 [workflow](../../.github/workflows/ci.yml). **Real Next.js E2E** uses disposable
 PostgreSQL, builds and starts the app, and exercises browser journeys with
 synthetic provider services. **Database migrations, roles and RLS** applies the
@@ -96,7 +99,10 @@ evidence remains in the restricted company register.
 
 ## Local verification
 
-Activate the pinned Node version before installing or running the gate:
+Activate the pinned Node version before running the local checks. Install
+the fixture browsers once after installing dependencies. Leave runtime
+pruning to a disposable build directory. The E2E and database jobs each
+require their own disposable environment.
 
 ```bash
 nvm use
@@ -109,6 +115,7 @@ npx --no-install tsc --noEmit --pretty false
 npm run test:policy
 npm run test:coverage
 npm run test:scripts
+npx --no-install playwright install chromium webkit
 npm run test:browser
 npm run build
 ```
