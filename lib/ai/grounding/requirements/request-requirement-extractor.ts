@@ -16,6 +16,7 @@ import {
   inferRequestedFacet,
   makeSemanticComponent,
   normalizeSemanticBaseConcept,
+  qualifiedFormulaTarget,
   type SemanticComponent,
   type SemanticFacet,
 } from "../semantic-concepts";
@@ -356,7 +357,9 @@ function buildFormulaAndUnitRequirement(
   question: string,
   context: RequirementBuildContext
 ): RequirementDraft | undefined {
-  if (!/\b(?:units?|measured\s+in)\b/i.test(question)) return undefined;
+  // "per unit length" names a denominator, not a request for a unit.
+  const unitIntent = question.replace(/\bper\s+unit\s+(?=[a-z])/gi, "");
+  if (!/\b(?:units?|measured\s+in)\b/i.test(unitIntent)) return undefined;
 
   const formulaish =
     /\bformula\b/i.test(question) ||
@@ -1168,7 +1171,7 @@ function buildProcedureMethodRequirement(
 ): RequirementDraft | undefined {
   const methodExplanation = extractMethodExplanationCalculationRequest(question);
   if (methodExplanation && extractNumericInputs(question).length === 0) {
-    const target = cleanCalculationTarget(methodExplanation.target);
+    const target = cleanConcept(methodExplanation.target);
     return {
       kind: "PROCEDURE_METHOD",
       targetConcepts: compactStrings([target]),
@@ -2345,6 +2348,8 @@ function detectPresentationStyle(question: string): PresentationStyle | undefine
 }
 
 function extractFormulaConcept(question: string): string {
+  const qualified = qualifiedFormulaTarget(question);
+  if (qualified) return qualified;
   const shapeArea =
     firstMatch(question, /\barea\s+of\s+(?:a\s+)?(circle|triangle|rectangle|parallelogram)\s+formula\b/i) ??
     firstMatch(question, /\b(circle|triangle|rectangle|parallelogram)\s+area\s+formula\b/i);
@@ -2368,6 +2373,7 @@ function inferFormulaUnitTarget(
   context: RequirementBuildContext
 ): string | undefined {
   const lower = question.toLowerCase();
+  if (/\bper\s+unit\s+/.test(lower)) return extractFormulaConcept(question) || undefined;
   if (/\bvoltage\b/.test(lower) && /\bcurrent\b/.test(lower) && /\bresistance\b/.test(lower)) {
     return "ohm's law";
   }
