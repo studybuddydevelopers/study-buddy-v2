@@ -1361,7 +1361,8 @@ function findRelevantConflicts(
           targetIds.length === 0 &&
           normalizedSymbols.length === 0) ||
           targetIds.some((target) => formulaConflictScopeMatches(conflict.scopeKey, target)) ||
-          normalizedSymbols.some((symbol) => formulaConflictScopeMatches(conflict.scopeKey, symbol))))
+          (targetIds.length === 0 && normalizedSymbols.some((symbol) =>
+            formulaConflictScopeMatches(conflict.scopeKey, symbol)))))
       ) {
         return true;
       }
