@@ -30,6 +30,12 @@ export function assessCalculationReadiness(input: {
     evidenceCapabilities: input.evidenceCapabilities,
   });
   const reasons = validateCalculationPlan(contract);
+  const validatedLabels = new Set(input.validatedEvidenceUnits.map(unit => unit.sourceLabel));
+  if (contract.authorisedMethods.some(method =>
+    !method.sourceLabels.length || method.sourceLabels.some(label => !validatedLabels.has(label))
+  )) {
+    reasons.push("MISSING_AUTHORISED_METHOD");
+  }
   if (reasons.length === 0) {
     return { status: "READY", reasons, contract };
   }
