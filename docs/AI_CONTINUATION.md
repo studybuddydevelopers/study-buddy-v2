@@ -101,10 +101,15 @@ a holdout. Grounded chat remains **DO_NOT_ENABLE**.
 PR #163 merged at `ad7b807` with grounding disabled. A separate
 [bounded synthetic diagnostic](GROUNDED_CHAT_STAGE_4.md#staging-integration-check-26-december-2026)
 on that revision found incomplete answers and false refusals. The
-`fix/ai-formula-completeness` branch addresses AI-061 through AI-065.
-Independent review of `cd77872` found four regressions (6/10). The revised
-branch passed the same ten isolated database scenarios with fake providers.
-Next: have the reviewer rerun the restricted formula checks on the new tip,
+`fix/ai-formula-completeness` branch addresses AI-061 through AI-068.
+Independent review of `cd77872` found four regressions (6/10). The reviewer
+confirmed 10/10 at `af4e31d8` but found six further failures in 14 additional
+checks. The follow-up adds [context-aware symbol resolution](GROUNDED_CHAT_STAGE_4.md#formula-symbol-identity),
+measurement consistency checks and order-independent task handling. Both
+review sets passed locally (24/24) on isolated PostgreSQL with fake providers.
+Next: obtain the two restricted formula review bundles and the exact revision
+from the workstream owner. Have the reviewer repeat all 24 checks on that
+branch tip and independently vary symbol case, equation and lesson context,
 then verify the exact integration revision with the
 [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
 Obtain separate approval for a fresh, bounded live-model check. The
