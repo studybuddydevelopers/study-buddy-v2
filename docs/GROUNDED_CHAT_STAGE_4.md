@@ -75,6 +75,19 @@ must be run only under an approved, bounded protocol against an approved
 target. This public guide intentionally does not contain instructions for
 rerunning consumed holdouts.
 
+## Offline integration checks
+
+On 26 December 2026 the evaluation-only calculation changes were reconciled
+with staging at `9dab6c1`. The [readiness check](../lib/ai/grounding/calculation/calculation-readiness.ts)
+verifies the calculation plan before generation. Missing authorised inputs
+or methods must not be treated as successful answers, and an internal plan
+error is distinct from insufficient evidence. The supporting evidence must
+cover the operands and steps used, not just the result.
+
+The calculation integration passed 958 targeted offline tests and TypeScript.
+Lint reported two pre-existing unused helpers. These checks do not reproduce
+the private diagnostic, exercise a paid model or change the release decision.
+
 ## Boundaries And Operations
 
 - Stage 1 general chat is persistent and provider-neutral, but not
