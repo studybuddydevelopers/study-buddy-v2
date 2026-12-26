@@ -15,6 +15,7 @@ export function partitionQuestionEvidence(
   const requested = request.questionReference;
   const eligible: RetrievedChunk[] = [];
   const excluded: RetrievedChunk[] = [];
+  if (requested?.ambiguous) return { eligible, excluded, ambiguous: true };
   const matchingPapers = new Set<string>();
   for (const chunk of candidates) {
     if (chunk.subjectId !== request.subjectId || (request.topicId && chunk.topicId !== request.topicId)) {
@@ -25,13 +26,15 @@ export function partitionQuestionEvidence(
     if (chunk.questionNumber) {
       numbers.add(chunk.questionNumber.trim().toLowerCase().replace(/\s*\(([a-z])\)$/, "$1"));
     }
-    const isKey = chunk.chunkType === "MARK_SCHEME" ||
+    const papers = paperNumbers(document);
+    const examSource = /\bpast\s+(?:exams?|papers?|questions?)\b/i.test(document) ||
+      (chunk.chunkType === "WORKED_SOLUTION" && papers.size > 0);
+    const isKey = examSource || chunk.chunkType === "MARK_SCHEME" ||
       chunk.chunkType === "PAST_QUESTION" || chunk.sourceKind === "LEGACY_PAST_QUESTION" ||
       (chunk.chunkType === "WORKED_SOLUTION" && numbers.size > 0) ||
       /\b(?:answer[\s-]*key|mark(?:ing)?[\s-]*scheme)\b|\banswer\s*:/i.test(document) ||
       (numbers.size > 0 && /\b(?:answer is|worked solution)\b/i.test(document));
     const years = new Set(document.match(/\b(?:19|20)\d{2}\b/g));
-    const papers = paperNumbers(document);
     const matches = requested && numbers.size === 1 && numbers.has(requested.number) &&
       years.size <= 1 && (!requested.year || years.has(requested.year)) &&
       papers.size <= 1 && (!requested.paper || papers.has(requested.paper));
