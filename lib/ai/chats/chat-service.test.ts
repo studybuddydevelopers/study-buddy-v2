@@ -1949,7 +1949,7 @@ describe("ChatService Stage 1 lifecycle", () => {
     expect(errorCode).toBe("INTERNAL_ERROR");
   });
 
-  it("citation preview enforces ownership and returns bounded historical evidence", async () => {
+  it("citation preview enforces ownership and returns only current authorised evidence", async () => {
     const db = new InMemoryChatDb();
     const provider = new StructuredSequenceProvider([], [
       {
@@ -1982,5 +1982,27 @@ describe("ChatService Stage 1 lifecycle", () => {
     await expect(
       service.getCitationPreview("intruder", "chat-1", citationId)
     ).rejects.toMatchObject({ code: "CHAT_NOT_FOUND" });
+
+    const denied = () => expect(
+      service.getCitationPreview("user-a", "chat-1", citationId)
+    ).rejects.toMatchObject({ code: "CHAT_NOT_FOUND", status: 404 });
+    db.resources[0].approvalStatus = ResourceApprovalStatus.REJECTED;
+    await denied();
+    db.resources[0].approvalStatus = ResourceApprovalStatus.APPROVED;
+    db.resources[0].processingStatus = ResourceProcessingStatus.FAILED;
+    await denied();
+    db.resources[0].processingStatus = ResourceProcessingStatus.PROCESSED;
+    db.resources[0].activeChunkVersion = 2;
+    await denied();
+    db.resources[0].activeChunkVersion = 1;
+    db.resourceChunks[0].contentHash = "changed";
+    await denied();
+    db.resourceChunks[0].contentHash = "chunk-hash-1";
+    db.chats[0].subjectId = "different-subject";
+    await denied();
+    db.chats[0].subjectId = null;
+    await expect(service.getCitationPreview("user-a", "chat-1", citationId)).resolves.toBeDefined();
+    db.messages[1].currentGroundingAttemptId = null;
+    await denied();
   });
 });
