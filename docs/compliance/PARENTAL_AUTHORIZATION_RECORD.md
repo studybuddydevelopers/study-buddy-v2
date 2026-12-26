@@ -29,8 +29,9 @@ For the current direct-to-learner product:
 - guardian approval enables ordinary study. AI access stays paused for
   learners under 18, including those with a previous AI permission record.
   WhatsApp tutoring is unavailable; and
-- withdrawal currently uses the verified privacy-email process while an online
-  guardian self-service route remains pending.
+- a verified privacy-email request starts withdrawal. Only an authorised
+  operator can record it. The later guardian decision link cannot initiate
+  withdrawal.
 
 ## Minimum live-record fields
 
@@ -90,6 +91,18 @@ privacy settings harder to reject than accept.
 
 ## Withdrawal and disputes
 
+**Release checkpoint (26 December 2026).** Staging at `e11807a` contains
+[operator withdrawal](../../lib/guardian-withdrawal.ts) and
+[follow-up decisions](../../lib/guardian-withdrawal-follow-up.ts). Both are absent
+from `main` at `d6f6560`. The [account lifecycle tests](../../tests/e2e/account-lifecycle.spec.ts) exercise
+these paths with synthetic accounts. Before production release, verify the
+backup restore, [session revocation migration](../../prisma/migrations/20261127090000_guardian_withdrawal/migration.sql),
+[follow-up migration](../../prisma/migrations/20261130120000_guardian_withdrawal_follow_up/migration.sql)
+and approved operator access under the [database release procedure](../DEPLOYMENT.md#database-changes). Record live
+checks of restriction, session termination, both notifications and both
+decision paths in the restricted register. The maximum wait for a decision
+and the retention period for event evidence still need approval.
+
 - Accept withdrawal only through a verified request to
   `privacy@studybuddyng.com`; do not add a self-service route unless the policy
   changes.
@@ -105,8 +118,9 @@ privacy settings harder to reject than accept.
 ### Decisions after withdrawal
 
 Match the verified guardian request to the original withdrawal in the
-restricted privacy register. Keep the account restricted until the decision is
-verified and recorded. Record the outcome and notify the learner and guardian.
+restricted privacy register. The operator sends a link for the requested
+decision. Sending or viewing it leaves the account restricted. The guardian
+must confirm the decision. Record the outcome and notify the learner and guardian.
 
 - **Reauthorisation.** Record a fresh guardian approval against the current
   notices before restoring ordinary study access. Keep the original withdrawal
@@ -135,6 +149,10 @@ result and evidence reference over copies of identity documents. Apply the
 approved Data Retention and Deletion Schedule and legal holds.
 
 ## Implementation acceptance tests
+
+Checked items describe the implemented workflow. For a release, verify the
+previous learner session can no longer access study data and confirm receipt
+in both test inboxes. Provider acceptance alone cannot confirm delivery.
 
 - [x] A child who requires authorisation cannot access restricted features first.
 - [x] The authoriser sees current policy versions before deciding.
