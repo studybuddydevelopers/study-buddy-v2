@@ -82,11 +82,26 @@ mean the entire source branch was deployed.
 
 ### Latest offline candidate
 
-The follow-up work starts at main `83d4760` and ends at
-`fix/ai-paper-metadata` (`5479bc7`). The dependent fix branches are
-listed in the [issue register](AI_BUG_AND_FIX_HISTORY.md#identity-review-26-december-2026).
-Use the combined tip, not a single intermediate change. The [identity checks](GROUNDED_CHAT_STAGE_4.md#identity-review)
-are offline evidence only. No new deployment or activation is recorded here.
+The identity fixes start at main `83d4760` and run through `5479bc7`.
+See the [issue register](AI_BUG_AND_FIX_HISTORY.md#identity-review-26-december-2026)
+and [identity checks](GROUNDED_CHAT_STAGE_4.md#identity-review).
+The dependent work continues through capability chat integration (`436e745`),
+retry integrity (`72850ee`), current citation access (`04e9451`) and embedding
+identity (`ba60d7a`). The citation navigation branch pointed to that same tip.
+
+The staging integration at `8512c5c` combines that stack with the existing
+staging changes. Its AI and retrieval implementations match `ba60d7a`.
+Check the release PR and active Railway revision before inferring deployment.
+The engineering review used synthetic examples, fake providers and an
+isolated PostgreSQL database with pgvector. It covered paper and subpart
+selection, contradictory evidence, calculations, search, citation ownership,
+withdrawal, replay and retired indexes. It did not use a real model or rerun
+a holdout. Grounded chat remains **DO_NOT_ENABLE**.
+
+To continue, run the chat service, capability pipeline and retrieval suites
+with the [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
+Reconcile the candidate with the restricted evaluation record before any
+new acceptance work. The normal learner chat remains general.
 
 ## How to resume safely
 
