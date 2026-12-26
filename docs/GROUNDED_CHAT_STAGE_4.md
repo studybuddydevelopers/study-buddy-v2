@@ -96,6 +96,14 @@ check that missing or invented fields do not become facts. The combined
 candidate passed 1,683 offline tests and TypeScript. It retains the newer
 staging provider adapter and is not the historical evaluation candidate.
 
+The subsequent formula-scope candidate keeps qualifiers, output bindings and
+the expression's operators when matching questions to evidence. A definition
+from a different formula is not a substitute for a missing symbol meaning.
+It distinguishes a method explanation from a request for a numeric result.
+The combined candidate passed 1,027 focused and 1,704 repository tests with
+two workers, plus TypeScript. This is independent offline regression evidence,
+not a rerun of the historical campaign. See [AI-040](AI_BUG_AND_FIX_HISTORY.md).
+
 ## Boundaries And Operations
 
 - Stage 1 general chat is persistent and provider-neutral, but not
