@@ -1,8 +1,8 @@
 API v1 Reference
 ================
 
-Frontend contracts checked against source on 23 November 2026. This is not a
-deployment record or a guarantee that every feature is enabled. See the
+Frontend contracts checked against the feature-branch source on 13 December
+2026. Check the release record for the revision deployed to each environment. See the
 [website guide](../../../docs/WEBSITE_GUIDE.md) for page behaviour and the
 [security policy](../../../SECURITY.md) for safe reporting. Examples must use
 synthetic data; do not publish session cookies, recovery links or live identifiers.
@@ -14,13 +14,17 @@ Conventions
 - Browser mutations must follow the application's same-origin and JSON request requirements. Reuse existing clients rather than bypassing validation.
 - Marking-review support is restricted to authorised staff; there is no general administrator dashboard.
 - Paths are shown relative to `/api/v1`.
+- [The route contract registry](../../../tests/api-route-contracts.ts) covers
+  the explicit methods and access requirements. The app also has a public
+  `GET /api/health` process check and the `/auth/confirm` and
+  `/auth/password-reset` browser email callbacks outside `/api/v1`.
 
 Auth & Account
 --------------
 - POST `/signup` — Submit the account form: names, email, phone, password, date of birth, terms acceptance, and guardian/CAPTCHA fields when required. On success, follow the response's `X-Study-Buddy-Next` destination for verification or guardian authorisation; do not assume unrestricted access immediately after signup.
 - POST `/login` — Sign in with `identifier` (email or phone) and `password`. Sets Supabase cookies, returns `{ success: true }` or `{ error }`.
 - POST `/logout` — Clears Supabase session cookies. Body unused. Returns `{ ok: true }`.
-- GET `/account/lifecycle` (auth, including restricted accounts) — Returns the current account status and any scheduled permanent-deletion date.
+- GET `/account/lifecycle` (auth) — Returns account lifecycle status and any scheduled permanent-deletion date for an eligible signed-in account.
 - POST `/account/lifecycle` (auth, including restricted accounts) — Body action is `DEACTIVATE`, `REQUEST_DELETION`, `REACTIVATE`, or `CANCEL_DELETION`. `REQUEST_DELETION` requires the current password and exact `confirmation: "DELETE"`, then sends a 24-hour one-time email link without restricting the account. Deactivation, reactivation, and cancellation clear the browser session.
 - POST `/account/deletion/confirm` — Public token exchange used by the email-confirmation page. A valid unused token immediately locks the account, starts the 15-day cancellation window, schedules the retryable purge, clears any browser session, and sends the final pending-deletion notice.
 - Scheduled account lifecycle processing is server-to-server, not a frontend action. Keep its credentials and operating procedure out of client code and public examples.
@@ -45,8 +49,8 @@ Profile
 
 Settings and summaries
 ----------------------
-- GET `/settings` (auth) — Returns `{ settings }` with `cloudPracticeDraftsEnabled`, `lowDataModeEnabled` and `updatedAt`.
-- PATCH `/settings` (auth) — Partial update of the two boolean preferences. Returns `{ success: true, settings }`. Keep local preference state in sync through the existing provider.
+- GET `/settings` (auth) — Returns `{ settings }` with `cloudPracticeDraftsEnabled`, `lowDataModeEnabled` and `updatedAt`. The settings include `chatVoice`, which defaults to `en-GB`.
+- PATCH `/settings` (auth) — Partial update of the boolean preferences. The `chatVoice` preference accepts `en-GB` or `en-US`. Older Jude and Idera IDs resolve to those preferences respectively. Returns `{ success: true, settings }`. Keep local preference state in sync through the existing provider.
 - GET `/dashboard/stats` (auth) — Supplies dashboard activity, continuation and topic-insight summaries. This is not an AI-generation request.
 - GET `/materials/overview` (auth) — Supplies subject/topic availability and learner activity for the materials screen. Empty results must render a useful empty state.
 
@@ -71,6 +75,13 @@ AI
 - GET `/ai/chats/:chatId/messages` (auth) — Query: `page?=1`, `pageSize?=50` (max 100). Lists messages ordered by `createdAt ASC, id ASC`.
 - GET `/ai/chats/:chatId/messages/:messageId/report` (auth) — Returns the owned completed tutor response's report receipt/status, or `null` when none exists.
 - POST `/ai/chats/:chatId/messages/:messageId/report` (auth) — Body: `reason` (`INCORRECT`, `INCOMPLETE`, `UNSAFE`, `OTHER`), optional `details` (max 2000 characters). Creates or returns the response's existing report; the server attaches the owned message and question. Requires the chat-report migration.
+- POST `/ai/chats/:chatId/messages/:messageId/speech` (read-aloud enabled, AI access required) — Body `{ voice }` accepts `en-GB` or `en-US`. Queues audio for the authenticated learner's own completed tutor response in an active chat. With `Accept: text/event-stream`, the browser receives each PCM frame as a base64-encoded event as soon as it is available. Existing clients can still use `Accept: application/vnd.studybuddy.speech-pcm` for binary frames. Cached audio returns private `audio/wav`. Clients without a stream receive `202` with `Retry-After` while the audio is still being prepared.
+- POST with `{ voice, prepareOpening: true }` asks the idle worker to prepare
+  just the opening phrase and returns `204` without audio. A subsequent
+  playback request can send `reuseOpening: true` to start with a ready phrase.
+  Preparation has its own account limit and uses the same ownership and AI
+  access checks as playback.
+- GET `/ai/chats/:chatId/messages/:messageId/speech?voice=…` (same access requirements) — Checks an existing job for the current version of the reply. With `opening=true`, retrieves only that reply's prepared opening WAV if available and within the browser prefetch size limit. Returns the same preparing or audio response, `410` for expired jobs and `503` for failures. The endpoint never enqueues work. [Runtime and release requirements](../../../scripts/speech/README.md#staging-rollout)
 - POST `/ai/chats/:chatId/messages` (auth) — Body: `message` (1–4000 chars), `clientRequestId` (req). Creates/persists one user message, one empty pending assistant message, and one generation request. Duplicate completed/pending requests return existing state. Duplicate failed requests return failed state with `retryRequired`; use retry endpoint.
 - POST `/ai/chats/:chatId/requests/:requestId/retry` (auth) — Atomically retries a failed generation request without duplicating the user or assistant message.
 - GET `/ai/chats/:chatId/citations/:citationId` (auth) — Stage 4 citation preview. Verifies chat ownership and citation/message/attempt relationships, then returns bounded historical excerpt metadata. Does not expose private storage bucket/path or full original files.
@@ -106,9 +117,10 @@ Mock Exams
 - GET `/mock-exams/marking-reviews` (auth) — Lists up to 50 marking-review cases owned by the learner, including reference, status and decision.
 - POST `/mock-exams/marking-reviews` (auth) — Body: `answerId`, `reason`. Creates one tracked review case per AI-marked written answer and snapshots the exam, question, learner answer, model answer, marking guide, AI rationale and original score.
 
-Marking Review Support
-----------------------
+Case-specific support
+---------------------
 - GET `/support/marking-reviews` (authorised support) — Query: `status=PENDING|RESOLVED|ALL`. Returns the restricted review queue with case evidence and audit events.
+- PATCH `/support/chat-reports/:id` (authorised support) — Body `{ resolutionNote }` marks an open report reviewed and returns the learner-visible report receipt. The first saved resolution wins. The review queue is rendered by the restricted support page. [Chat report workflow](../../../docs/CHAT_RESPONSE_REPORTS.md)
 - PATCH `/support/marking-reviews/:id` (authorised support) — Body: `decision` (`UPHOLD` or `ADJUST`), `note`, and integer `score` for an adjustment. Resolves a pending case once. An adjustment updates the answer, recalculates the paper total and updates the subject progress record when this is the learner's latest graded paper in that subject. The decision and learner notification are recorded atomically.
 
 Progress
@@ -129,6 +141,9 @@ Payments
 
 WhatsApp webhook
 ----------------
+The production proxy currently disables this route. Treat its handlers as
+integration source until the separate WhatsApp launch checks pass.
+
 - GET `/whatsapp/webhook` — Provider verification handshake. It is a provider callback, not a browser or learner action.
 - POST `/whatsapp/webhook` — Signed inbound WhatsApp delivery. The handler validates the raw request before parsing it, acknowledges accepted deliveries, and processes supported text messages asynchronously. Do not expose callback credentials or copy provider payloads containing phone numbers/messages into public logs or documentation.
 
