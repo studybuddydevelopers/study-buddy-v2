@@ -689,12 +689,9 @@ Implemented internal resource-ingestion infrastructure (not exposed over HTTP):
 - Approval is separate from processing. Only `PROCESSED` resources with a usable active chunk set can be approved, and low-quality extraction still requires human review through future separately authorised tooling.
 - Legacy `PastQuestion` records can be migrated into `Resource`/`ResourceChunk` using a conservative report-first workflow. Existing past questions are not automatically approved unless explicit provenance, completeness, subject mapping, usable content, duplication, and usage-rights checks all pass. The current legacy model lacks provenance and usage-rights fields, so migrated records normally remain `PENDING_REVIEW`.
 
-Migration/report command:
-
-```bash
-npm run resources:migrate-past-questions -- --dry-run --report=docs/reports/past-question-migration-report.json
-npm run resources:migrate-past-questions -- --apply --report=docs/reports/past-question-migration-report.json
-```
+Start with the [legacy migration report](docs/RESOURCE_INGESTION_STAGE_2.md#legacy-past-questions).
+Keep reports outside the checkout. Review the proposed changes and obtain
+approval before applying them to the selected database.
 
 That was the Stage 2 delivery boundary; later stages added retrieval and feature-gated grounding code. The ingestion service is still internal-only.
 
@@ -707,7 +704,7 @@ Implemented retrieval infrastructure:
 - The migration installs `vector` in Supabase's `extensions` schema and stores embeddings as `extensions.vector(1536)` for the first release.
 - Embedding configuration lifecycle uses `BUILDING`, `READY`, `ACTIVE`, `RETIRED`, and `FAILED`; only one configuration may be `ACTIVE`.
 - Exact vector search only. No HNSW/IVFFlat index is added in Stage 3.
-- `pg_trgm` is not installed. Add it only after retrieval evaluation shows a measured need.
+- Stage 3 migrations do not require `pg_trgm`. Check the target database separately before making claims about installed extensions.
 - Keyword retrieval works for approved processed active chunks even when embeddings are incomplete.
 - Vector retrieval requires the active configuration, completed embedding rows, and matching current chunk content hashes.
 - Hybrid retrieval uses Reciprocal Rank Fusion, deterministic tie-breaking, subject/topic filters, and exact duplicate suppression with alternate provenance retained.
@@ -715,16 +712,10 @@ Implemented retrieval infrastructure:
 
 Stage 3 itself was retrieval-only. Later Stage 4 code can connect retrieval to `/chat` behind a disabled feature flag; normal chat does not use it.
 
-Commands:
-
-```bash
-npm run resources:rebuild-search-text -- --dry-run
-npm run resources:embed-chunks -- --dry-run
-npm run resources:search -- --mode=keyword --query="WAEC Mathematics question 5"
-npm run resources:evaluate-retrieval -- --mode=hybrid --with-vector --split=development
-```
-
-Details, activation rules, evaluation notes, and rollback: [`docs/RESOURCE_RETRIEVAL_STAGE_3.md`](docs/RESOURCE_RETRIEVAL_STAGE_3.md).
+Read the [retrieval command guide](docs/RESOURCE_RETRIEVAL_STAGE_3.md#commands)
+before selecting a command. An embedding dry run can update coverage counts,
+and vector search can call a provider even without `--with-vector`. These
+operations require an approved target and are separate from normal app setup.
 
 ## Grounded Chat Stage 4
 
@@ -757,25 +748,24 @@ Applied DB optimization migration: [`20260726090000_add_query_performance_indexe
 
 Implemented DB/query optimizations:
 
-- Added query-focused indexes for dashboard/progress aggregates, practice materials, AI Study Buddy Tutor threads/messages, mock exam resume/history, recommendations, subscriptions, admin user listing, subject/topic lookup, and payment verification.
+- Added indexes for dashboard and progress queries, practice materials, legacy AI questions and replies, mock exams, recommendations, subscriptions, accounts, subject/topic lookup and payment verification. The saved-chat tables arrived in a later migration.
 - Added `Transaction.reference` as a unique DB constraint so Paystack duplicate-prevention is enforced by the database, not only by application code.
 - Added `ProgressTrack(userId, subjectId)` as a unique DB constraint so each user has one progress row per subject.
 - Updated progress update APIs to use direct composite upserts against `ProgressTrack(userId, subjectId)`.
 - Backfilled missing `UserSettings` rows for existing users and updated signup to create default settings for future users.
-- Refreshed PostgreSQL planner statistics with `ANALYZE` after the audit so row estimates match the current small production dataset more closely.
-- Verified the deployed migration: no missing optimization indexes, no duplicate payment references, no duplicate user/subject progress rows, and no orphaned FK data.
+- The July audit refreshed PostgreSQL planner statistics and found no missing optimisation indexes, duplicate payment references, duplicate user/subject progress rows or orphaned foreign keys in the database checked at that time.
 
-Observed DB cleanup candidates, not automatically deleted:
-
-- Old `Recommendation` rows exist past 30 days. Decide a retention policy before deleting or archiving recommendations.
-- Two WAEC Mathematics topics currently have no questions: `Variation & Graphs` and `Vectors & Transformation`.
+The audit also found recommendations older than 30 days and two empty
+Mathematics topics. These are historical observations. Recheck the authorised
+target before planning any cleanup. The [retention schedule](docs/compliance/DATA_RETENTION_AND_DELETION_SCHEDULE.md)
+requires a separate decision on active-account recommendation expiry.
 
 ## Code Quality And CI Reliability Optimizations
 
 - Removed explicit `any` lint debt from API routes and WhatsApp parsing. Shared helpers live in [`lib/type-utils.ts`](lib/type-utils.ts).
 - API request bodies now parse through `unknown` plus small type guards before field access.
 - Caught errors now use a shared `getErrorMessage` helper instead of `err: any`.
-- Supabase admin upload cookie callbacks now use typed cookie options from `@supabase/ssr`.
+- The former admin upload routes have since been removed. [Resource ingestion](docs/RESOURCE_INGESTION_STAGE_2.md) remains internal.
 - Internal client navigation warnings were fixed by using `useRouter().push()` instead of `window.location.href` for app routes.
 - App request interception uses the Next.js 16 [`proxy.ts`](proxy.ts) convention.
 - `npm run lint`, `npx tsc --noEmit --pretty false`, `git diff --check`, and `npm run build` were verified after the cleanup.
