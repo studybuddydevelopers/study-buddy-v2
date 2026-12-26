@@ -146,10 +146,9 @@ the secret manager.
    [Deferred production checks](#deferred-production-checks) ·
    [Beta readiness checklist](./docs/BETA_READINESS.md#required-before-inviting-beta-users)
 3. **Keep guardian withdrawal on staging until its release checks pass.**
-   PRs #82 and #83 let a guardian withdraw permission and choose whether to
-   reauthorise study or request deletion. The production release needs a
-   verified backup restore, the database migrations and approved company
-   operator access.
+   In PRs #82 and #83, an authorised operator records a verified withdrawal.
+   The guardian then confirms either fresh study permission or a deletion
+   request. Verify the restore, migrations and operator access before release.
    [Guardian authorisation workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md) ·
    [Database release procedure](./docs/DEPLOYMENT.md#database-changes)
 4. **Continue testing and content work.** Use the testing roadmap to
