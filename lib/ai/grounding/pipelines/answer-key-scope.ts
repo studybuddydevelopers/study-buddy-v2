@@ -5,7 +5,7 @@ import {
 } from "../capabilities/evidence-capability-extractor";
 import type { ConflictCapability, EvidenceCapability } from "../capabilities/types";
 import type { RequestRequirements } from "../requirements/types";
-import { questionReferences } from "../requirements/request-requirement-extractor";
+import { paperNumbers, questionReferences } from "../requirements/request-requirement-extractor";
 import type { ReviewedAnswerKeyFormula } from "./types";
 
 export function partitionQuestionEvidence(
@@ -15,6 +15,7 @@ export function partitionQuestionEvidence(
   const requested = request.questionReference;
   const eligible: RetrievedChunk[] = [];
   const excluded: RetrievedChunk[] = [];
+  const matchingPapers = new Set<string>();
   for (const chunk of candidates) {
     if (chunk.subjectId !== request.subjectId || (request.topicId && chunk.topicId !== request.topicId)) {
       continue;
@@ -30,15 +31,21 @@ export function partitionQuestionEvidence(
       /\b(?:answer[\s-]*key|mark(?:ing)?[\s-]*scheme)\b|\banswer\s*:/i.test(document) ||
       (numbers.size > 0 && /\b(?:answer is|worked solution)\b/i.test(document));
     const years = new Set(document.match(/\b(?:19|20)\d{2}\b/g));
+    const papers = paperNumbers(document);
     const matches = requested && numbers.size === 1 && numbers.has(requested.number) &&
-      years.size <= 1 && (!requested.year || years.has(requested.year));
+      years.size <= 1 && (!requested.year || years.has(requested.year)) &&
+      papers.size <= 1 && (!requested.paper || papers.has(requested.paper));
     if (isKey && !matches) {
       excluded.push(chunk);
     } else {
+      if (isKey) matchingPapers.add(JSON.stringify([[...years][0], [...papers][0]]));
       eligible.push(chunk);
     }
   }
-  return { eligible, excluded };
+  // Keep competing keys for the same paper for conflict checks. Never
+  // resolve distinct papers by rank, even if their printed answers agree.
+  const ambiguous = matchingPapers.size > 1;
+  return { eligible: ambiguous ? [] : eligible, excluded, ambiguous };
 }
 
 // A separate review of one expression may veto a conflicting lesson, never
