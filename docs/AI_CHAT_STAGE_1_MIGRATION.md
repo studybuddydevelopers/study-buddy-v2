@@ -58,7 +58,7 @@ Retry atomically acquires only failed requests by updating `status = PENDING` an
 `DELETE /api/v1/ai/chats/:chatId` is ownership-scoped and permanently deletes the
 chat from the live database. Database cascades remove its messages, generation
 requests, grounding attempts, citations and response reports. In the
-[staging schema](../prisma/schema.prisma) the same cascade removes speech
+[chat schema](../prisma/schema.prisma) the same cascade removes speech
 jobs and their audio chunks. The web client requires an explicit
 destructive-action confirmation before calling this route.
 
