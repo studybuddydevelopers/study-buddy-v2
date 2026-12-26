@@ -170,6 +170,7 @@ function extractJsonBlock(input: StructuredGenerateInput, tagName: string) {
         sourceLabels?: string[];
       }>;
       expressions?: string[];
+      allowedSymbols?: Array<{ id: string; symbol: string; meaning: string }>;
       requiredVariables?: Array<{
         symbol?: string;
         meaning?: string;
@@ -349,6 +350,58 @@ async function runPipeline(input: {
   });
   return { outcome, provider, repository };
 }
+
+describe("formula evidence integrity", () => {
+  it("never authorises a sibling equation's optional meaning for a shared letter", async () => {
+    const { outcome, provider } = await runPipeline({
+      message: "State the formula for pressure.",
+      chunks: [retrievedChunk("Pressure: P = force / area. Power: P = voltage x current, where P means power.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    const contract = extractJsonBlock(provider.structuredInputs[0], "formula_contract");
+    expect(contract.allowedSymbols).not.toContainEqual(expect.objectContaining({ meaning: "power" }));
+  });
+
+  it.each([
+    "Current is measured in amperes, resistance in ohms, and voltage in volts.",
+    "Resistance is measured in ohms, voltage in volts, and current in amperes.",
+  ])("binds units by quantity rather than order: %s", async (units) => {
+    const { outcome } = await runPipeline({
+      message: "Connect voltage, current, and resistance in one formula with units.",
+      chunks: [retrievedChunk("Ohm's law: V = I x R. " + units)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    for (const line of ["V means voltage.", "I means current.", "R means resistance."]) {
+      expect(outcome.content).toContain(line);
+    }
+  });
+
+  it("renders and cites requested word meanings from a separate source", async () => {
+    const { outcome } = await runPipeline({
+      message: "Give the formula for speed and define the variables.",
+      chunks: [
+        retrievedChunk("Speed = distance / time."),
+        retrievedChunk("Distance means length travelled. Time means elapsed duration.", { id: "terms" }),
+      ],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toMatch(/distance means length travelled/i);
+    expect(outcome.content).toMatch(/time means elapsed duration/i);
+    expect(outcome.citations.map(c => c.resourceChunkId)).toEqual(["chunk-1", "terms"]);
+  });
+
+  it.each([
+    ["triangle perimeter", "Triangle perimeter: P = a + b + c.", "P = a + b + c"],
+    ["profit", "Profit = revenue - cost.", "Profit = revenue - cost"],
+  ])("preserves operators in the %s formula", async (name, text, expected) => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for " + name + ".", chunks: [retrievedChunk(text)],
+    });
+    expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining(expected) });
+  });
+});
 
 describe("calculation integrity", () => {
   const discount = "A percentage discount subtracts the percentage amount from the original value.";
