@@ -51,6 +51,7 @@ const routes: Record<string, Partial<Record<HttpMethod, Contract>>> = {
     GET: rule("ai", "Poll or retrieve read-aloud for an owned completed assistant message and supported voice"),
   },
   "/api/v1/ai/chats/[chatId]/requests/[requestId]/retry": { POST: rule("ai", "Owned chat and retryable request IDs") },
+  "/api/v1/ai/speech-metrics": { POST: rule("ai", "Bounded read-aloud startup timing and outcome, no content or identifiers") },
   "/api/v1/ai/messages": { POST: rule("ai", "Validated legacy question and bounded message") },
   "/api/v1/ai/questions/[id]/reply": { POST: rule("ai", "Owned legacy question and bounded reply") },
   "/api/v1/ai/questions/create": { POST: rule("ai", "Bounded question and study scope") },
