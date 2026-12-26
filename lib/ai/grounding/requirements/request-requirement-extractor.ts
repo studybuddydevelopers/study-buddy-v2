@@ -815,7 +815,25 @@ export function questionReferences(text: string) {
 }
 
 export function paperNumbers(text: string) {
-  return new Set(Array.from(text.matchAll(/\bpaper\s*#?\s*(\d{1,2})\b/gi), match => match[1]));
+  const roman = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+  const pattern = /\bpaper\s*#?\s*(\d{1,2}|VIII|VII|VI|IV|IX|V|X|I{1,3})\b/gi;
+  return new Set(Array.from(text.matchAll(pattern), match => {
+    const index = roman.indexOf(match[1].toUpperCase());
+    return String(index >= 0 ? index + 1 : Number(match[1]));
+  }));
+}
+
+// A number in the body is not exam metadata just because it looks like a year.
+export function referencedExamYears(text: string) {
+  return Array.from(text.matchAll(/\b(?:19|20)\d{2}\b/g)).flatMap(match => {
+    const index = match.index ?? 0;
+    const before = text.slice(0, index);
+    const after = text.slice(index + match[0].length);
+    const examContext = /\b(?:waec|wassce|neco|exam|paper|year)\s+$/i.test(before) ||
+      /\b(?:question|q)\s*#?\s*\d{1,3}(?:[a-z]|\([a-z]\))?\s*(?:,|from|in|of|\()?\s*(?:the\s+)?$/i.test(before) ||
+      /^\s+(?:paper|exam|question|q\d)/i.test(after);
+    return examContext ? [match[0]] : [];
+  });
 }
 
 function extractQuestionReference(question: string): RequestRequirements["questionReference"] {
@@ -831,7 +849,9 @@ function extractQuestionReference(question: string): RequestRequirements["questi
     return undefined;
   }
   if (/\b(?:not|ignore|except|exclude|disregard|without)\b/i.test(before)) return undefined;
-  const years = [...new Set(task.match(/\b(?:19|20)\d{2}\b/g))];
+  // Keep uncertain dates conservative but exclude clearly monetary operands.
+  const dateContext = task.replace(/(?:\p{Sc}|\bNGN)\s*\d+|\b\d+\s*(?:naira|dollars|pounds)\b/giu, " ");
+  const years = [...new Set(dateContext.match(/\b(?:19|20)\d{2}\b/g))];
   const papers = [...paperNumbers(task)];
   if (references.length > 1 || years.length > 1 || papers.length > 1) {
     return { number: reference.number, ambiguous: true };
