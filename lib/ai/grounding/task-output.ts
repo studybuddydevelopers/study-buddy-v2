@@ -463,8 +463,9 @@ export function buildCalculationContract(
     strictRequestProjection: legacyFamily.quantities.length > 0,
   });
   const quantities = projectedQuantities.active;
-  const authorisedMethods = [
-    ...legacyFamily.methods,
+  // With a complete request-bound plan, worked numbers are reference
+  // material only. Their derived outputs cannot become the new target.
+  const authorisedMethods = legacyFamily.methods.length ? legacyFamily.methods : [
     ...deriveMeanCalculationMethods({
       requestRequirements: options.requestRequirements,
       evidenceCapabilities: options.evidenceCapabilities ?? [],
