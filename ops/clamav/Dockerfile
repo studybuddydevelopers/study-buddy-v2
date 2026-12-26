@@ -1,0 +1,10 @@
+FROM clamav/clamav@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
+
+# Keep the vendor daemon, entrypoint, database and private service contract.
+RUN apk add --no-cache --upgrade \
+    busybox=1.38.0-r13 \
+    busybox-binsh=1.38.0-r13 \
+    ssl_client=1.38.0-r13 \
+    libcurl=8.24.0-r0 \
+ && clamd --version \
+ && freshclam --version

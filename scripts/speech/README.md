@@ -167,3 +167,17 @@ audio. The phonemizer loads a temporary copy of its shared library. A
 non-executable temp mount prevents synthesis even when all packages import.
 Use the worker's isolated temporary directory for this check. Avoid changing
 host mount settings.
+
+## Release verification
+
+Use a private service and synthetic replies. Verify the warmed worker on both voices,
+including a Nigerian currency amount and a longer reply. Test both fresh and prepared
+starts, stopping, replay and expiry. Capture completion and gaps separately from time
+to first audio. The renderer uses a fixed UTF-8 locale and excludes user-installed
+Python packages. Its isolated fixture checks that database credentials stay outside
+the renderer.
+
+Keep the staging Access tunnel independent of the worker. Compare the running
+tunnel image digest to the reviewed vendor manifest, verify the anonymous Access
+redirect and repeat the signed-in smoke check after changing the image. Revisit
+unpatched library matches when the vendor or distribution publishes an update.

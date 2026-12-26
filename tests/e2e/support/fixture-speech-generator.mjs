@@ -9,6 +9,10 @@ if (process.env.STUDY_BUDDY_E2E_TEST_MODE !== "true") {
   throw new Error("The speech fixture requires the isolated browser harness.");
 }
 
+if (process.env.LC_ALL !== "C.UTF-8" || process.env.PYTHONNOUSERSITE !== "1" || process.env.DATABASE_URL) {
+  throw new Error("Unexpected speech renderer environment.");
+}
+
 let rejectedBritishPhrase = false;
 for await (const input of createInterface({ input: process.stdin })) {
   const { output, voice, text } = JSON.parse(input);
