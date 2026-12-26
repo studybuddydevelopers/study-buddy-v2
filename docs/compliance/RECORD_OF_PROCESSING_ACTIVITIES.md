@@ -32,6 +32,13 @@ NDPC-approved CBDTI remain open. See the
 
 ## Controller processing
 
+For ROPA-05 and ROPA-06, separate ordinary progress tracking from AI use.
+The [AI access check](../../lib/ai-access.ts) excludes under-18s even after
+guardian approval. AI recommendations can be generated on demand or by a
+[scheduled job](../../app/api/v1/ai/recommendations/cron/route.ts) using
+progress summaries. See the [transfer map](./INTERNATIONAL_DATA_TRANSFER_ASSESSMENT.md#current-transfer-map)
+for the outstanding review.
+
 | ID | Activity and purpose | Data subjects and data | Selected basis (certified-DPO validation pending) | Recipients/transfers | Retention | Owner/status |
 | --- | --- | --- | --- | --- | --- | --- |
 | ROPA-01 | Register, authenticate, recover and secure user accounts | Students/adults; name, email, phone, date of birth, terms version, account/AI-authorisation status, auth ID, session and security data; for ages 13–17, guardian name/email/relationship and decision events; exceptional verification evidence only for disputed, inconsistent, or suspicious cases | Contract/requested steps for adults; verified parent/legal-guardian consent and the appropriate guardian agreement for ages 13–17; legitimate interests for security | Supabase primary project in North EU (Stockholm), Sweden (`eu-north-1`); Resend provides production Supabase Auth custom SMTP; CAPTCHA, Resend and hosting processing regions pending | Account life plus 36 months after voluntary deactivation, with expiry notices at 90, 60, 15, and 1 day; confirmed permanent deletion has a 15-day cancellation window and active purge within 30 days; delete raw exceptional verification evidence after recording the result unless law requires limited retention | Production Resend custom SMTP and verification/reset delivery are confirmed. Routine identity documents are not collected. Re-test the app-owned callbacks after deployment; other account-lifecycle workflows are implemented and the production scheduler has passed an invocation |
@@ -77,7 +84,7 @@ NDPC-approved CBDTI remain open. See the
 | Correction | Some profile fields editable; otherwise verified email request and source/provider correction under the approved procedure | Test propagation to derived records and processors |
 | Deletion | Web chat hard delete; two-step WhatsApp chat delete; self-service deactivation with 36-month expiry and four warning notices; password plus one-time email-confirmed permanent deletion; 15-day cancellation window; retryable account/Auth purge | Verify provider deletion behaviour and backup expiry |
 | Restriction/objection | Verified email request; immediate triage for urgent restriction; document any overriding lawful reason | Add operational flags and test downstream-provider handling |
-| Consent withdrawal | Verified email request; stop consent-based processing promptly; separate approved guardian-withdrawal procedure applies | Build the restricted operator action and append the withdrawal event |
+| Consent withdrawal | Verified email request; stop consent-based processing promptly; separate approved guardian-withdrawal procedure applies | The staging branch includes the restricted operator action and withdrawal event. Record live acceptance of [withdrawal and follow-up decisions](./PARENTAL_AUTHORIZATION_RECORD.md#withdrawal-and-disputes) before release. |
 | Portability | Verified email request; eligible data in JSON or CSV through a private expiring link | Create and test export generation and secure delivery |
 | Automated decision review | Verified email request; meaningful review by a competent person under the approved procedure | No legally significant automated decision is intended; test before introducing one |
 | Complaint | Email reconsideration and NDPC route in Privacy Policy; refusals require second-person review | Create restricted case ownership/deadline tracking and test escalation |
