@@ -63,7 +63,10 @@ approvals are held in the restricted company tracker, not this public repo.
 The local integration sequence starts at staging snapshot `9dab6c1`, then
 `fix/ai-calculation-readiness` (`09919f5`), `fix/ai-formula-contract`
 (`dd3ce28`), `fix/ai-formula-scope` (`7962be4`),
-`fix/ai-answer-key-scope` (`263b640`) and `fix/ai-formula-terms`.
+`fix/ai-answer-key-scope` (`263b640`) and `fix/ai-formula-terms` (`1753456`).
+The follow-up stack continues with `fix/ai-calculation-integrity` (`52d4478`),
+`fix/ai-evidence-boundaries` (`a3730ae`) and `fix/ai-formula-bindings`
+(tested revision `18febbd`).
 Each depends on the preceding branch.
 See [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
 These are independent fixes tested on synthetic inputs. They do not recreate
@@ -81,15 +84,14 @@ shared-environment work. Do not assume this stack has been released.
    result, reviewer decision, and stop conditions. Verify that the candidate
    and evidence are accessible and match before running anything. If they are
    unavailable or disagree, stop and report the gap; do not reconstruct a pass.
-3. Review the [answer-key boundary](GROUNDED_CHAT_STAGE_4.md#answer-key-boundary)
-   and formula scoping in the combined candidate. The next step is an
-   independent review of the source, the approved evidence policy, and the
-   trace and fixture provenance. A new synthetic check of `263b640` covered
-   evidence scope in both source orders. The follow-up presentation change
-   was checked separately against saved outputs. Neither constitutes the
-   missing historical diagnostic or an independent acceptance review. Have
-   a separate reviewer assess the combined candidate and agree a bounded
-   runtime protocol before using a database or paid provider.
+3. The first independent AI review requested changes. The initial isolated
+   check stopped on misleading arithmetic. After corrections a new local
+   check passed 48/48 with synthetic documents and fake providers. See
+   [what was tested](GROUNDED_CHAT_STAGE_4.md#post-review-engineering-check).
+   Next: have a separate reviewer verify the combined fixes, the
+   [answer-key boundary](GROUNDED_CHAT_STAGE_4.md#answer-key-boundary)
+   and the restricted evidence. This is not the missing historical diagnostic
+   or acceptance of real model answers.
 4. Only a separately approved protocol may authorize database or real-provider
    evaluation. Freeze the exact candidate and synthetic inputs first. Never
    rerun a consumed holdout as fresh acceptance, reuse real student data, or
