@@ -2341,12 +2341,15 @@ function findFormulaVariableSupport(
 
   // Word equations can name their operands directly. Link definitions by
   // whole operand, never by a letter occurring inside an unrelated word.
-  const terms = toSemanticTokens(formula.expression.split("=")[1] ?? "");
+  const operands = (formula.expression.split("=")[1] ?? "").replaceAll("/", " ");
+  const terms = toSemanticTokens(operands).filter(term => /[a-z]/.test(term));
+  const explained = new Set<string>();
   for (const definition of context.definitions) {
     const subject = normalizedText(definition.evidenceSpan.text.split(/\s+(?:means|is|represents|refers to)\s+/i)[0]);
     if (definition.polarity === "POSITIVE" && (terms.includes(subject) ||
         (definition.resourceChunkId === formula.resourceChunkId &&
          definition.canonicalConcept.id === formula.canonicalConcept?.id))) {
+      if (terms.includes(subject)) explained.add(subject);
       refs.push(supportRef(requirement.id, definition.id, ["DEFINE"]));
     }
   }
@@ -2354,10 +2357,11 @@ function findFormulaVariableSupport(
     if (fact.resourceChunkId !== formula.resourceChunkId || fact.polarity !== "POSITIVE") continue;
     const words = toSemanticTokens(fact.factText);
     if (terms.some(term => words.includes(term))) {
+      for (const term of terms) if (words.includes(term)) explained.add(term);
       refs.push(supportRef(requirement.id, fact.id, ["DEFINE"]));
     }
   }
-  return uniqueSupportRefs(refs);
+  return terms.length && terms.every(term => explained.has(term)) ? uniqueSupportRefs(refs) : [];
 }
 
 function findUnitFactSupport(
