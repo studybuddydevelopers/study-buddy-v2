@@ -25,7 +25,7 @@ export const metadata = createPageMetadata({
   path: "/privacy-policy",
 });
 
-const LAST_UPDATED = "26 November 2026";
+const LAST_UPDATED = "26 December 2026";
 
 const summaryItems: {
   title: string;
@@ -301,6 +301,10 @@ export default function PrivacyPolicyPage() {
                 rate-limit records produced by our app and hosting providers.
                 This includes password-reset warning, temporary-lock, recovery,
                 and delivery events where those controls are triggered.
+                To spot read-aloud delays and failures, we log the selected voice,
+                whether playback started, and, when it did, how the audio was
+                delivered and the estimated time it took to start. The timing
+                report contains no chat text, audio, account ID or message ID.
               </ListItem>
             </ul>
             <p>
