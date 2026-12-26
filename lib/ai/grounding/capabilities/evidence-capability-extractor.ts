@@ -1175,7 +1175,7 @@ function extractNumericValues(
   }
 
   for (const noUnit of sentence.text.matchAll(
-    /\b(?:the\s+)?([A-Za-z][A-Za-z ]{0,40}?)\s+(?:is|are|=|equals?)\s+([-+]?\d+(?:\.\d+)?)(?=,|;|\.|\s+and\b|\s+so\b|$)/gi
+    /\b(?:the\s+)?([A-Za-z][A-Za-z ]{0,40}?)\s+(?:is|are|=|equals?)\s+([-+]?\d+(?:\.\d+)?)(?=,|;|\.(?!\d)|\s+and\b|\s+so\b|$)/gi
   )) {
     values.push(
       createNumericValue({
@@ -1522,13 +1522,15 @@ function percentageOperation(text: string) {
   return text.match(/(?:percent|%)\s+(discount|increase)\s+on\b/i)?.[1]?.toLowerCase();
 }
 
-function normalizeGroupedAmounts(text: string) {
-  return text.replace(/\b\d{1,3}(?:,\d{3})+\b/g, value => value.replaceAll(",", ""));
+function normalizeWorkedAmounts(text: string) {
+  return text
+    .replace(/(?:\p{Sc}|\b(?:NGN|USD|GBP))\s*(?=\d)/giu, "")
+    .replace(/\b\d{1,3}(?:,\d{3})+\b/g, value => value.replaceAll(",", ""));
 }
 
 function contradictoryPercentageMethods(text: string) {
   const invalid = new Set<NonNullable<MethodCapability["calculationMethodKind"]>>();
-  const normalized = normalizeGroupedAmounts(text);
+  const normalized = normalizeWorkedAmounts(text);
   const worked = /(\d+(?:\.\d+)?)\s*(?:percent|%)\s+(discount|increase)\s+on\s+(\d+(?:\.\d+)?)\s+(?:is|equals)\s+([-+]?\d+(?:\.\d+)?)/gi;
   for (const match of normalized.matchAll(worked)) {
     const discount = match[2].toLowerCase() === "discount";
@@ -1559,13 +1561,14 @@ function inferCalculationMethodKind(
     /\b(?:total\s+parts?|parts?|share|split|divide|multiply|labelled\s+part|add)\b/i.test(text)
   ) return "RATIO_ALLOCATION";
   if (/\b(?:unknown|unspecified|unavailable|missing|not|never|cannot)\b/i.test(text)) return undefined;
-  const worked = /\d+(?:\.\d+)?\s*(?:percent|%)\s+(?:discount|increase)\s+on\s+\d+(?:\.\d+)?\s+(?:is|equals)\s+\d/i.test(normalizeGroupedAmounts(text));
-  if (/\bdiscount\b/i.test(text) && (worked ||
-    (/\b(?:subtract|reduce|deduct)\w*\b/i.test(text) && /\b(?:percentage|percent|rate)\b/i.test(text)))) {
+  const worked = normalizeWorkedAmounts(text).match(/\d+(?:\.\d+)?\s*(?:percent|%)\s+(discount|increase)\s+on\s+\d+(?:\.\d+)?\s+(?:is|equals)\s+\d/i);
+  if (worked) return worked[1].toLowerCase() === "discount" ? "PERCENTAGE_DISCOUNT" : "PERCENTAGE_INCREASE";
+  const percentageBase = /\b(?:percentage|percent|rate)\b/i.test(text) &&
+    /\b(?:original|base|starting|initial)\s+(?:price|value|amount|cost)\b/i.test(text);
+  if (percentageBase && /\bdiscount\b/i.test(text) && /\b(?:subtract|reduce|deduct)\w*\b/i.test(text)) {
     return "PERCENTAGE_DISCOUNT";
   }
-  if (/\bincrease\b/i.test(text) && (worked ||
-    (/\badd\w*\b/i.test(text) && /\b(?:percentage|percent|rate)\b/i.test(text)))) {
+  if (percentageBase && /\bincrease\b/i.test(text) && /\badd\w*\b/i.test(text)) {
     return "PERCENTAGE_INCREASE";
   }
   if (/\bpercent(?:age)?[- ]of\b/i.test(text) &&
@@ -2876,7 +2879,8 @@ function inferProseFormulaConcept(value: string): string | undefined {
 
 function splitSentences(content: string): SentenceSpan[] {
   const spans: SentenceSpan[] = [];
-  const pattern = /[^.!?\n]+[.!?]?/g;
+  // Keep decimal points inside the same source span as their operands.
+  const pattern = /(?:[^.!?\n]|(?<=\d)\.(?=\d))+[.!?]?/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(content)) !== null) {
     const raw = match[0];
