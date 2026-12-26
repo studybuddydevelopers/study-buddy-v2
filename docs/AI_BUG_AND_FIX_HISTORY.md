@@ -124,6 +124,7 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-057 | Older retries could see later turns, and unavailable grounding metadata could prevent saving failure. | Bound context to earlier messages and condition failure writes on the pending attempt. Roll back and save the terminal state without optional metadata when necessary. | Offline regression tests; no activation. |
 | AI-058 | Citation previews needed current access checks on each read. | Check the selected answer, evidence scope, version, approval and content identity before returning any excerpt. | Offline regression tests; no activation. |
 | AI-059 | Grounded queries could mix incompatible embedding models of the same size. | Compare provider, model, dimensions and version before embedding. Require the same configuration ID during vector lookup; do not silently change indexes. | Offline regression tests; no activation. |
+| AI-060 | Retirement between configuration selection and vector search could return stale matches. | Check active configuration and select hits in one database snapshot; distinguish no eligible rows from a retired configuration. | Offline regression tests; no activation. |
 
 ### Identity review, 26 December 2026
 
