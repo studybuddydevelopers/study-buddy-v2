@@ -130,77 +130,13 @@ export const structuredFormulaOutputSchema: StructuredOutputSchema = {
   schema: {
     type: "object",
     additionalProperties: false,
-    required: [
-      "expression",
-      "variables",
-      "units",
-      "conditions",
-      "sourceLabels",
-      "suggestedQuestions",
-    ],
+    required: ["formulaId", "facetIds", "suggestedQuestions"],
     properties: {
-      expression: { type: "string", minLength: 1, maxLength: 220 },
-      variables: {
+      formulaId: { type: "string", pattern: "^FORMULA_[1-9][0-9]*$" },
+      facetIds: {
         type: "array",
-        maxItems: 12,
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["symbol", "meaning", "sourceLabels"],
-          properties: {
-            symbol: { type: "string", minLength: 1, maxLength: 40 },
-            meaning: { type: "string", minLength: 1, maxLength: 100 },
-            sourceLabels: {
-              type: "array",
-              minItems: 1,
-              maxItems: 8,
-              items: { type: "string", pattern: "^SOURCE_[1-9][0-9]*$" },
-            },
-          },
-        },
-      },
-      units: {
-        type: "array",
-        maxItems: 12,
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["quantity", "unit", "sourceLabels"],
-          properties: {
-            quantity: { type: "string", minLength: 1, maxLength: 80 },
-            unit: { type: "string", minLength: 1, maxLength: 60 },
-            sourceLabels: {
-              type: "array",
-              minItems: 1,
-              maxItems: 8,
-              items: { type: "string", pattern: "^SOURCE_[1-9][0-9]*$" },
-            },
-          },
-        },
-      },
-      conditions: {
-        type: "array",
-        maxItems: 8,
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["text", "sourceLabels"],
-          properties: {
-            text: { type: "string", minLength: 1, maxLength: 220 },
-            sourceLabels: {
-              type: "array",
-              minItems: 1,
-              maxItems: 8,
-              items: { type: "string", pattern: "^SOURCE_[1-9][0-9]*$" },
-            },
-          },
-        },
-      },
-      sourceLabels: {
-        type: "array",
-        minItems: 1,
-        maxItems: 8,
-        items: { type: "string", pattern: "^SOURCE_[1-9][0-9]*$" },
+        maxItems: 32,
+        items: { type: "string", pattern: "^(SYMBOL|UNIT|CONDITION)_[1-9][0-9]*$" },
       },
       suggestedQuestions: {
         type: "array",
@@ -234,49 +170,10 @@ const structuredCalculationSchema = z
 
 const structuredFormulaSchema = z
   .object({
-    expression: z.string().trim().min(1).max(220),
-    variables: z
-      .array(
-        z
-          .object({
-            symbol: z.string().trim().min(1).max(40),
-            meaning: z.string().trim().min(1).max(100),
-            sourceLabels: z
-              .array(z.string().regex(/^SOURCE_[1-9][0-9]*$/))
-              .min(1)
-              .max(8),
-          })
-          .strict()
-      )
-      .max(12),
-    units: z
-      .array(
-        z
-          .object({
-            quantity: z.string().trim().min(1).max(80),
-            unit: z.string().trim().min(1).max(60),
-            sourceLabels: z
-              .array(z.string().regex(/^SOURCE_[1-9][0-9]*$/))
-              .min(1)
-              .max(8),
-          })
-          .strict()
-      )
-      .max(12),
-    conditions: z
-      .array(
-        z
-          .object({
-            text: z.string().trim().min(1).max(220),
-            sourceLabels: z
-              .array(z.string().regex(/^SOURCE_[1-9][0-9]*$/))
-              .min(1)
-              .max(8),
-          })
-          .strict()
-      )
-      .max(8),
-    sourceLabels: z.array(z.string().regex(/^SOURCE_[1-9][0-9]*$/)).min(1).max(8),
+    formulaId: z.string().regex(/^FORMULA_[1-9][0-9]*$/),
+    facetIds: z
+      .array(z.string().regex(/^(?:SYMBOL|UNIT|CONDITION)_[1-9][0-9]*$/))
+      .max(32),
     suggestedQuestions: z.array(z.string().trim().min(1).max(160)).max(3),
   })
   .strict();
@@ -415,6 +312,29 @@ export type CalculationAnswerViewModel = {
 };
 
 export type FormulaContract = {
+  formulaIdentity: {
+    id: string;
+    canonicalExpression: string;
+    sourceLabels: string[];
+  };
+  allowedSymbols: Array<{
+    id: string;
+    symbol: string;
+    meaning: string;
+    sourceLabels: string[];
+  }>;
+  unitFacets: Array<{
+    id: string;
+    quantity: string;
+    unit: string;
+    sourceLabels: string[];
+  }>;
+  conditionFacets: Array<{
+    id: string;
+    text: string;
+    sourceLabels: string[];
+  }>;
+  requiredFacetIds: string[];
   requiresFormulaExpression?: boolean;
   requiredRequestedSymbols?: string[];
   requiresUnitEvidence?: boolean;
@@ -957,8 +877,54 @@ export function buildFormulaContract(
       .filter((condition) => /right angle|perpendicular/i.test(condition.text)),
     (condition) => normalizeText(condition.text)
   );
+  const canonicalExpression = requiresFormulaExpression
+    ? formulaExpressions[0] ?? ""
+    : FORMULA_NOT_REQUESTED_EXPRESSION;
+  const formulaSourceLabels = uniqueStrings(
+    authorisedFormulaCapabilities
+      .filter(
+        (formula) =>
+          normalizeFormulaExpression(formula.expression) ===
+          normalizeFormulaExpression(canonicalExpression)
+      )
+      .map((formula) => formula.sourceLabel)
+  );
+  const allowedSymbols = uniqueBy(
+    [...requiredVariables, ...availableVariables],
+    (variable) => normalizeFormulaSymbolKey(variable.symbol)
+  ).map((variable, index) => ({
+    id: `SYMBOL_${index + 1}`,
+    ...variable,
+  }));
+  const unitFacets = requiredUnits.map((unit, index) => ({
+    id: `UNIT_${index + 1}`,
+    ...unit,
+  }));
+  const conditionFacets = requiredConditions.map((condition, index) => ({
+    id: `CONDITION_${index + 1}`,
+    ...condition,
+  }));
+  const requiredSymbolKeys = new Set(
+    requiredVariables.map((variable) => normalizeFormulaSymbolKey(variable.symbol))
+  );
 
   return {
+    formulaIdentity: {
+      id: "FORMULA_1",
+      canonicalExpression,
+      sourceLabels:
+        formulaSourceLabels.length > 0 ? formulaSourceLabels : sourceLabels,
+    },
+    allowedSymbols,
+    unitFacets,
+    conditionFacets,
+    requiredFacetIds: [
+      ...allowedSymbols
+        .filter((symbol) => requiredSymbolKeys.has(normalizeFormulaSymbolKey(symbol.symbol)))
+        .map((symbol) => symbol.id),
+      ...unitFacets.map((unit) => unit.id),
+      ...conditionFacets.map((condition) => condition.id),
+    ],
     requiresFormulaExpression,
     requiredRequestedSymbols,
     requiresUnitEvidence,
@@ -1212,6 +1178,16 @@ export function validateFormulaContractCompleteness(
   contract: FormulaContract
 ): StructuredTaskValidationResult<FormulaContract> {
   const errors: StructuredTaskValidationError[] = [];
+  if (
+    contract.formulaIdentity.id !== "FORMULA_1" ||
+    !contract.formulaIdentity.canonicalExpression
+  ) {
+    errors.push({
+      code: "FORMULA_CONTRACT_INCOMPLETE",
+      message: "Formula contract has no server-authoritative formula identity.",
+      path: "formulaIdentity",
+    });
+  }
   if ((contract.requiresFormulaExpression ?? true) && contract.expressions.length === 0) {
     errors.push({
       code: "FORMULA_CONTRACT_INCOMPLETE",
@@ -1242,6 +1218,20 @@ export function validateFormulaContractCompleteness(
   }
 
   const allowedLabels = new Set(contract.sourceLabels);
+  const allowedFacetIds = new Set([
+    ...contract.allowedSymbols.map((symbol) => symbol.id),
+    ...contract.unitFacets.map((unit) => unit.id),
+    ...contract.conditionFacets.map((condition) => condition.id),
+  ]);
+  for (const facetId of contract.requiredFacetIds) {
+    if (!allowedFacetIds.has(facetId)) {
+      errors.push({
+        code: "FORMULA_CONTRACT_INCOMPLETE",
+        message: "Required formula facet is not present in the authoritative contract.",
+        path: "requiredFacetIds",
+      });
+    }
+  }
   for (const [index, variable] of contract.requiredVariables.entries()) {
     if (!variable.meaning || variable.sourceLabels.some((label) => !allowedLabels.has(label))) {
       errors.push({
@@ -1305,9 +1295,10 @@ export function buildStructuredFormulaPrompt(input: {
     "You are the WAEC StudyBuddy tutor.",
     "Return only the requested strict JSON object.",
     "Use the supplied formula contract as a closed world.",
-    "Do not invent conventional symbols or geometric relations that are not in the contract.",
-    "Every variable meaning, unit, and condition must use authorised source labels.",
-    `If requiresFormulaExpression is false and no expression is required, set expression to ${FORMULA_NOT_REQUESTED_EXPRESSION}.`,
+    "Return formulaId exactly as supplied by the server.",
+    "Return every requiredFacetId in facetIds and no unknown IDs.",
+    "Do not emit formula expressions, symbols, meanings, units, conditions, source labels, or factual prose.",
+    "The server will assemble all factual formula content from the authoritative contract.",
     input.subjectName ? `Subject: ${input.subjectName}` : null,
     input.topicTitle ? `Topic: ${input.topicTitle}` : null,
     `<formula_contract>\n${JSON.stringify(input.contract, null, 2)}\n</formula_contract>`,
@@ -1512,132 +1503,60 @@ export function validateStructuredFormulaOutput(input: {
   contract: FormulaContract;
   validatedEvidenceUnits: ValidatedEvidenceUnit[];
 }): StructuredTaskValidationResult<StructuredFormulaOutput> {
+  void input.validatedEvidenceUnits;
   const parsed = structuredFormulaSchema.safeParse(input.value);
   if (!parsed.success) {
     return fail("INVALID_SCHEMA", "Structured formula output is invalid.");
   }
 
   const errors: StructuredTaskValidationError[] = [];
-  const allowedLabels = new Set(input.contract.sourceLabels);
-  const checkLabels = (labels: string[], path: string) => {
-    for (const label of labels) {
-      if (!allowedLabels.has(label)) {
-        errors.push({
-          code: "UNKNOWN_SOURCE_LABEL",
-          message: "Source label is not authorised for this formula.",
-          path,
-        });
-      }
-    }
-  };
-
-  checkLabels(parsed.data.sourceLabels, "sourceLabels");
-  if (!formulaExpressionAllowedForContract(parsed.data.expression, input.contract)) {
+  if (parsed.data.formulaId !== input.contract.formulaIdentity.id) {
     errors.push({
       code: "UNSUPPORTED_EXPRESSION",
-      message: "Formula expression does not match authorised evidence.",
-      path: "expression",
+      message: "Formula identifier is not authorised by the server contract.",
+      path: "formulaId",
     });
   }
 
-  const seenVariables = new Set<string>();
-  for (const [index, variable] of parsed.data.variables.entries()) {
-    checkLabels(variable.sourceLabels, `variables.${index}.sourceLabels`);
-    const symbol = normalizeFormulaSymbolKey(variable.symbol);
-    if (seenVariables.has(symbol)) {
+  const allowedFacetIds = new Set([
+    ...input.contract.allowedSymbols.map((symbol) => symbol.id),
+    ...input.contract.unitFacets.map((unit) => unit.id),
+    ...input.contract.conditionFacets.map((condition) => condition.id),
+  ]);
+  const seenFacetIds = new Set<string>();
+  for (const [index, facetId] of parsed.data.facetIds.entries()) {
+    if (seenFacetIds.has(facetId)) {
       errors.push({
         code: "DUPLICATE_VARIABLE",
-        message: "Variable was defined more than once.",
-        path: `variables.${index}.symbol`,
+        message: "Formula facet was referenced more than once.",
+        path: `facetIds.${index}`,
       });
     }
-    seenVariables.add(symbol);
-
-    const expected = input.contract.requiredVariables.find(
-      (item) => normalizeFormulaSymbolKey(item.symbol) === symbol
-    ) ?? input.contract.availableVariables.find(
-      (item) => normalizeFormulaSymbolKey(item.symbol) === symbol
-    );
-    if (!expected) {
+    seenFacetIds.add(facetId);
+    if (!allowedFacetIds.has(facetId)) {
       errors.push({
-        code: "UNSUPPORTED_SYMBOL",
-        message: "Variable/symbol is not authorised by the selected evidence.",
-        path: `variables.${index}.symbol`,
-      });
-      continue;
-    }
-    if (!meaningMatches(variable.meaning, expected.meaning)) {
-      errors.push({
-        code: "INCORRECT_VARIABLE_MEANING",
-        message: "Variable meaning does not match authorised evidence.",
-        path: `variables.${index}.meaning`,
+        code: facetId.startsWith("SYMBOL_")
+          ? "UNSUPPORTED_SYMBOL"
+          : facetId.startsWith("UNIT_")
+            ? "UNSUPPORTED_UNIT"
+            : "UNSUPPORTED_RELATION",
+        message: "Formula facet identifier is not authorised by the server contract.",
+        path: `facetIds.${index}`,
       });
     }
   }
 
-  for (const required of input.contract.requiredVariables) {
-    if (!seenVariables.has(normalizeFormulaSymbolKey(required.symbol))) {
+  for (const facetId of input.contract.requiredFacetIds) {
+    if (!seenFacetIds.has(facetId)) {
+      const code = facetId.startsWith("SYMBOL_")
+        ? "MISSING_REQUIRED_VARIABLE"
+        : facetId.startsWith("UNIT_")
+          ? "MISSING_REQUIRED_UNIT"
+          : "MISSING_REQUIRED_CONDITION";
       errors.push({
-        code: "MISSING_REQUIRED_VARIABLE",
-        message: `Missing required variable definition: ${required.symbol}.`,
-      });
-    }
-  }
-
-  const seenUnits = new Set<string>();
-  for (const [index, unit] of parsed.data.units.entries()) {
-    checkLabels(unit.sourceLabels, `units.${index}.sourceLabels`);
-    const quantity = normalizeQuantity(unit.quantity);
-    const expected = input.contract.requiredUnits.find(
-      (item) => normalizeQuantity(item.quantity) === quantity
-    );
-    if (!expected) {
-      errors.push({
-        code: "UNSUPPORTED_UNIT",
-        message: "Unit quantity is not authorised by the selected evidence.",
-        path: `units.${index}.quantity`,
-      });
-      continue;
-    }
-    if (!unitMatches(unit.unit, expected.unit)) {
-      errors.push({
-        code: "INCORRECT_UNIT",
-        message: "Unit does not match authorised evidence.",
-        path: `units.${index}.unit`,
-      });
-    }
-    seenUnits.add(quantity);
-  }
-
-  for (const required of input.contract.requiredUnits) {
-    if (!seenUnits.has(normalizeQuantity(required.quantity))) {
-      errors.push({
-        code: "MISSING_REQUIRED_UNIT",
-        message: `Missing required unit: ${required.quantity}.`,
-      });
-    }
-  }
-
-  for (const [index, condition] of parsed.data.conditions.entries()) {
-    checkLabels(condition.sourceLabels, `conditions.${index}.sourceLabels`);
-    if (/opposite\s+vertex/i.test(condition.text) && !contractText(input.contract).includes("opposite vertex")) {
-      errors.push({
-        code: "UNSUPPORTED_RELATION",
-        message: "Condition introduces an unsupported geometric relation/entity.",
-        path: `conditions.${index}.text`,
-      });
-    }
-  }
-
-  for (const required of input.contract.requiredConditions) {
-    if (
-      !parsed.data.conditions.some((condition) =>
-        conditionMatches(condition.text, required.text)
-      )
-    ) {
-      errors.push({
-        code: "MISSING_REQUIRED_CONDITION",
-        message: "Required formula condition was omitted.",
+        code,
+        message: `Required server-authoritative formula facet was omitted: ${facetId}.`,
+        path: "facetIds",
       });
     }
   }
@@ -1908,20 +1827,33 @@ export function structuredCalculationOutputFromTrace(
   };
 }
 
-export function renderStructuredFormulaAnswer(output: StructuredFormulaOutput): {
+export function renderStructuredFormulaAnswer(
+  output: StructuredFormulaOutput,
+  contract: FormulaContract
+): {
   content: string;
   answerSegments: GroundedTeachAnswerSegment[];
 } {
-  const variableLines = output.variables.map(
+  const selectedFacetIds = new Set(output.facetIds);
+  const variables = contract.allowedSymbols.filter((item) =>
+    selectedFacetIds.has(item.id)
+  );
+  const units = contract.unitFacets.filter((item) => selectedFacetIds.has(item.id));
+  const conditions = contract.conditionFacets.filter((item) =>
+    selectedFacetIds.has(item.id)
+  );
+  const variableLines = variables.map(
     (variable) => `- ${variable.symbol} means ${variable.meaning}.`
   );
-  const unitLines = output.units.map(
+  const unitLines = units.map(
     (unit) => `- ${unit.quantity} is measured in ${unit.unit}.`
   );
-  const conditionLines = output.conditions.map((condition) => `- ${condition.text}.`);
-  const formulaLine = isFormulaNotRequestedExpression(output.expression)
+  const conditionLines = conditions.map((condition) => `- ${condition.text}.`);
+  const formulaLine = isFormulaNotRequestedExpression(
+    contract.formulaIdentity.canonicalExpression
+  )
     ? null
-    : `The formula is ${output.expression}.`;
+    : `The formula is ${contract.formulaIdentity.canonicalExpression}.`;
   const text = [
     formulaLine,
     variableLines.length > 0 ? variableLines.join("\n") : null,
@@ -1930,7 +1862,12 @@ export function renderStructuredFormulaAnswer(output: StructuredFormulaOutput): 
   ]
     .filter(Boolean)
     .join("\n");
-  const sourceLabels = uniqueStrings(output.sourceLabels);
+  const sourceLabels = uniqueStrings([
+    ...(formulaLine ? contract.formulaIdentity.sourceLabels : []),
+    ...variables.flatMap((variable) => variable.sourceLabels),
+    ...units.flatMap((unit) => unit.sourceLabels),
+    ...conditions.flatMap((condition) => condition.sourceLabels),
+  ]);
   return {
     content: renderSegment({ text, sourceLabels }),
     answerSegments: [{ text, sourceLabels }],
@@ -1958,8 +1895,9 @@ export function structuredRepairInstruction(input: {
   }
   return [
     ...shared,
-    "Fix missing variable definitions, incorrect meanings, unsupported symbols, missing required units, incorrect units, missing required conditions, or unsupported relations/entities.",
-    "Do not invent conventional symbols or relations that are not in the formula contract.",
+    "Return the exact server-issued formulaId and every requiredFacetId.",
+    "Remove unknown or duplicate facet IDs.",
+    "Do not emit expressions, symbols, meanings, units, conditions, source labels, or factual prose.",
   ].join(" ");
 }
 
@@ -4266,25 +4204,6 @@ function evaluateArithmetic(expression: string) {
   return value !== undefined && index === tokens.length ? value : undefined;
 }
 
-function formulaExpressionMatches(expression: string, authorised: string[]) {
-  const normalized = normalizeFormulaExpression(expression);
-  return authorised.some(
-    (item) => normalizeFormulaExpression(item) === normalized ||
-      normalizeFormulaExpression(item).replace(/\bheight\b/g, "perpendicularheight") === normalized.replace(/\bheight\b/g, "perpendicularheight")
-  );
-}
-
-function formulaExpressionAllowedForContract(
-  expression: string,
-  contract: FormulaContract
-) {
-  if (formulaExpressionMatches(expression, contract.expressions)) return true;
-  return (
-    !contract.requiresFormulaExpression &&
-    isFormulaNotRequestedExpression(expression)
-  );
-}
-
 function isFormulaNotRequestedExpression(expression: string) {
   return normalizeText(expression) === normalizeText(FORMULA_NOT_REQUESTED_EXPRESSION);
 }
@@ -4388,24 +4307,6 @@ function meaningMatches(actual: string, expected: string) {
     return actualText.includes("perpendicular") && actualText.includes("height");
   }
   return actualText.includes(expectedText);
-}
-
-function conditionMatches(actual: string, expected: string) {
-  const actualText = normalizeText(actual);
-  const expectedText = normalizeText(expected);
-  if (/right angle|perpendicular/i.test(expected)) {
-    return actualText.includes("right angle") || actualText.includes("perpendicular");
-  }
-  return expectedText
-    .split(" ")
-    .filter((token) => token.length > 2)
-    .every((token) => actualText.includes(token));
-}
-
-function unitMatches(actual: string, expected: string) {
-  const actualText = normalizeUnit(actual);
-  const expectedText = normalizeUnit(expected);
-  return actualText === expectedText || actualText.includes(expectedText);
 }
 
 function bindingsForQuantity(
@@ -4587,17 +4488,6 @@ function normalizeUnit(value: string) {
 
 function normalizeUnitDisplay(value: string) {
   return value.trim().replace(/Ω/g, "Ω").replace(/μ/g, "µ");
-}
-
-function contractText(contract: FormulaContract) {
-  return normalizeText(
-    [
-      ...contract.expressions,
-      ...contract.requiredVariables.map((item) => item.meaning),
-      ...contract.requiredUnits.map((item) => `${item.quantity} ${item.unit}`),
-      ...contract.requiredConditions.map((item) => item.text),
-    ].join(" ")
-  );
 }
 
 function flattenRequirements(requirements: RequestRequirement[]): RequestRequirement[] {

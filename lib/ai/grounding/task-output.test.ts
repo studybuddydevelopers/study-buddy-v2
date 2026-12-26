@@ -213,16 +213,8 @@ function formulaSymbolDecision(input: {
 
 function formulaOutput(overrides: Record<string, unknown> = {}) {
   return {
-    expression: "Area = 1/2 * base * height",
-    variables: [
-      { symbol: "base", meaning: "base", sourceLabels: ["SOURCE_1"] },
-      { symbol: "height", meaning: "perpendicular height", sourceLabels: ["SOURCE_1"] },
-    ],
-    units: [],
-    conditions: [
-      { text: "height meets the base at a right angle", sourceLabels: ["SOURCE_1"] },
-    ],
-    sourceLabels: ["SOURCE_1"],
+    formulaId: "FORMULA_1",
+    facetIds: ["SYMBOL_1", "SYMBOL_2", "CONDITION_1", "CONDITION_2"],
     suggestedQuestions: [],
     ...overrides,
   };
@@ -1165,16 +1157,8 @@ describe("Stage 4.1 structured task output", () => {
     const contract = buildFormulaContract(decision.validatedEvidenceUnits);
     const result = validateStructuredFormulaOutput({
       value: {
-        expression: "A = 1/2 * b * h",
-        variables: [
-          { symbol: "b", meaning: "base", sourceLabels: ["SOURCE_1"] },
-          { symbol: "h", meaning: "perpendicular height", sourceLabels: ["SOURCE_1"] },
-        ],
-        units: [],
-        conditions: [
-          { text: "height meets the base at a right angle", sourceLabels: ["SOURCE_1"] },
-        ],
-        sourceLabels: ["SOURCE_1"],
+        formulaId: contract.formulaIdentity.id,
+        facetIds: contract.requiredFacetIds,
         suggestedQuestions: [],
       },
       contract,
@@ -1204,11 +1188,8 @@ describe("Stage 4.1 structured task output", () => {
 
     const supported = validateStructuredFormulaOutput({
       value: {
-        expression: "NOT_REQUESTED",
-        variables: [{ symbol: "Y", meaning: "percentage yield", sourceLabels: ["SOURCE_1"] }],
-        units: [],
-        conditions: [],
-        sourceLabels: ["SOURCE_1"],
+        formulaId: contract.formulaIdentity.id,
+        facetIds: contract.requiredFacetIds,
         suggestedQuestions: [],
       },
       contract,
@@ -1217,7 +1198,7 @@ describe("Stage 4.1 structured task output", () => {
 
     expect(supported.supported).toBe(true);
     if (supported.supported) {
-      expect(renderStructuredFormulaAnswer(supported.output).content).not.toContain(
+      expect(renderStructuredFormulaAnswer(supported.output, contract).content).not.toContain(
         "The formula is"
       );
     }
@@ -1225,11 +1206,8 @@ describe("Stage 4.1 structured task output", () => {
     expect(
       validateStructuredFormulaOutput({
         value: {
-          expression: "Area = 1/2 x base x height",
-          variables: [{ symbol: "Y", meaning: "percentage yield", sourceLabels: ["SOURCE_1"] }],
-          units: [],
-          conditions: [],
-          sourceLabels: ["SOURCE_1"],
+          formulaId: "FORMULA_99",
+          facetIds: contract.requiredFacetIds,
           suggestedQuestions: [],
         },
         contract,
@@ -1286,23 +1264,8 @@ describe("Stage 4.1 structured task output", () => {
 
     const result = validateStructuredFormulaOutput({
       value: {
-        expression: "F = m x a",
-        variables: [
-          { symbol: "F", meaning: "force", sourceLabels: ["SOURCE_1"] },
-          { symbol: "m", meaning: "mass", sourceLabels: ["SOURCE_1"] },
-          { symbol: "a", meaning: "acceleration", sourceLabels: ["SOURCE_1"] },
-        ],
-        units: [
-          { quantity: "Force", unit: "newtons", sourceLabels: ["SOURCE_1"] },
-          { quantity: "mass", unit: "kilograms", sourceLabels: ["SOURCE_1"] },
-          {
-            quantity: "acceleration",
-            unit: "metres per second squared",
-            sourceLabels: ["SOURCE_1"],
-          },
-        ],
-        conditions: [],
-        sourceLabels: ["SOURCE_1"],
+        formulaId: contract.formulaIdentity.id,
+        facetIds: contract.requiredFacetIds,
         suggestedQuestions: [],
       },
       contract,
@@ -1313,24 +1276,8 @@ describe("Stage 4.1 structured task output", () => {
     expect(
       validateStructuredFormulaOutput({
         value: {
-          expression: "F = m x a",
-          variables: [
-            { symbol: "F", meaning: "force", sourceLabels: ["SOURCE_1"] },
-            { symbol: "m", meaning: "mass", sourceLabels: ["SOURCE_1"] },
-            { symbol: "a", meaning: "acceleration", sourceLabels: ["SOURCE_1"] },
-            { symbol: "d", meaning: "distance", sourceLabels: ["SOURCE_1"] },
-          ],
-          units: [
-            { quantity: "Force", unit: "newtons", sourceLabels: ["SOURCE_1"] },
-            { quantity: "mass", unit: "kilograms", sourceLabels: ["SOURCE_1"] },
-            {
-              quantity: "acceleration",
-              unit: "metres per second squared",
-              sourceLabels: ["SOURCE_1"],
-            },
-          ],
-          conditions: [],
-          sourceLabels: ["SOURCE_1"],
+          formulaId: contract.formulaIdentity.id,
+          facetIds: [...contract.requiredFacetIds, "SYMBOL_99"],
           suggestedQuestions: [],
         },
         contract,
@@ -1341,6 +1288,11 @@ describe("Stage 4.1 structured task output", () => {
 
   it("fails formula contract completeness before provider repair when formula evidence is absent", () => {
     const incomplete = {
+      formulaIdentity: { id: "FORMULA_1", canonicalExpression: "", sourceLabels: [] },
+      allowedSymbols: [],
+      unitFacets: [],
+      conditionFacets: [],
+      requiredFacetIds: [],
       expressions: [],
       expressionSymbols: [],
       requiredVariables: [],
@@ -1439,11 +1391,8 @@ describe("Stage 4.1 structured task output", () => {
     expect(
       validateStructuredFormulaOutput({
         value: {
-          expression: "rho = m / V",
-          variables: [{ symbol: "V", meaning: "volume", sourceLabels: ["SOURCE_1"] }],
-          units: [],
-          conditions: [],
-          sourceLabels: ["SOURCE_1"],
+          formulaId: contract.formulaIdentity.id,
+          facetIds: contract.requiredFacetIds,
           suggestedQuestions: [],
         },
         contract,
@@ -1482,11 +1431,8 @@ describe("Stage 4.1 structured task output", () => {
     expect(
       validateStructuredFormulaOutput({
         value: {
-          expression: "s = d / t",
-          variables: [{ symbol: "t", meaning: "time", sourceLabels: ["SOURCE_1"] }],
-          units: [],
-          conditions: [],
-          sourceLabels: ["SOURCE_1"],
+          formulaId: contract.formulaIdentity.id,
+          facetIds: contract.requiredFacetIds,
           suggestedQuestions: [],
         },
         contract,
@@ -1506,14 +1452,8 @@ describe("Stage 4.1 structured task output", () => {
     expect(
       validateStructuredFormulaOutput({
         value: {
-          expression: "rho = m / V",
-          variables: [
-            { symbol: "V", meaning: "volume", sourceLabels: ["SOURCE_1"] },
-            { symbol: "m", meaning: "mass", sourceLabels: ["SOURCE_1"] },
-          ],
-          units: [],
-          conditions: [],
-          sourceLabels: ["SOURCE_1"],
+          formulaId: contract.formulaIdentity.id,
+          facetIds: contract.requiredFacetIds,
           suggestedQuestions: [],
         },
         contract,
@@ -1524,14 +1464,8 @@ describe("Stage 4.1 structured task output", () => {
     expect(
       validateStructuredFormulaOutput({
         value: {
-          expression: "rho = m / V",
-          variables: [
-            { symbol: "V", meaning: "volume", sourceLabels: ["SOURCE_1"] },
-            { symbol: "rho", meaning: "density", sourceLabels: ["SOURCE_1"] },
-          ],
-          units: [],
-          conditions: [],
-          sourceLabels: ["SOURCE_1"],
+          formulaId: contract.formulaIdentity.id,
+          facetIds: [...contract.requiredFacetIds, "SYMBOL_99"],
           suggestedQuestions: [],
         },
         contract,
