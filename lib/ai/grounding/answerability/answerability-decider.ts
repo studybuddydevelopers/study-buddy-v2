@@ -179,7 +179,9 @@ function downgradeCalculationReadiness(
     ...decision,
     classification: "INSUFFICIENT_CONTEXT",
     validatedEvidenceUnits: [],
-    refusalReason: "MISSING_REQUIRED_EVIDENCE",
+    refusalReason: reasons.includes("REFERENCE_RESULT_MISMATCH")
+      ? "UNRESOLVED_CONFLICT"
+      : "MISSING_REQUIRED_EVIDENCE",
     requirementResults: decision.requirementResults.map((result) => ({
       ...result,
       status: "MISSING",
