@@ -1,6 +1,6 @@
 # Deployment Guide
 
-Last reviewed: 24 November 2026
+Runtime instructions reviewed 26 December 2026
 
 This is the public-safe deployment guide for Study Buddy. It deliberately omits
 real environment values, internal network names, service identifiers, account
@@ -24,25 +24,37 @@ development, staging, and production.
 The current hosting provider is Railway, but these boundaries apply on any
 platform.
 
-### Refreshing Debian runtime packages
+### Railway container builds
 
-Railpack installs the web and scheduled services' runtime packages from
-`railpack.json`. Keep the provider defaults and Ghostscript when refreshing
-the explicit Debian packages. Review the package names when the distribution
-changes. The speech worker uses its own pinned Node and Python build stages
-and a separate Python runtime. Refresh both digests and rebuild all stages
-with fresh package lists when applying operating system updates.
+Select the Dockerfile builder per service. Use the repository root as the
+build context for web, scheduled jobs and speech. Keep the scanner on its
+own source directory. Avoid a root Dockerfile that changes every service.
 
-A restrictive checkout made the Python renderer readable only by root during
-a local image rehearsal. The Dockerfile sets the renderer read-only for all
-users and checks both entry points as the application user. Test both English
-voices in the resulting image without overriding that user.
+| Service | Build recipe | Startup |
+| --- | --- | --- |
+| Web | [ops/web/Dockerfile](../ops/web/Dockerfile) | Use the image command and the platform port. Check `/api/health` before switching traffic. |
+| Scheduled jobs | [ops/jobs/Dockerfile](../ops/jobs/Dockerfile) | Set one [job command](#scheduled-services) per service. Preserve its schedule. |
+| Speech | [scripts/speech/Dockerfile.railway](../scripts/speech/Dockerfile.railway) | Use the image command. Follow the [voice checks](../scripts/speech/README.md#worker-base-images). |
+| Malware scanner | [ops/clamav/Dockerfile](../ops/clamav/Dockerfile) | Preserve the approved private service and signature volume. |
 
-Check the actual package versions in the resulting staging images against
-the applicable Debian advisories. Verify Ghostscript, application health,
-speech generation and the next scheduled run. A successful build alone
-cannot confirm the installed revisions. Record the image digests, results
-and any remaining updates privately before promotion.
+Clear old build overrides when selecting a recipe. Change a job's start
+command in the same operation. npm is a build tool and is absent from the
+final application images. The retained [Railpack configuration](../railpack.json)
+is for compatibility with previous deployments. Roll back both the builder
+and the corresponding start command together if necessary.
+
+Keep the image digests pinned. Update the Node pin across every builder,
+the repository version files and the lock together. Test the Linux images
+as their default non-root users. Verify the [web runtime checks](../ops/web/README.md),
+the [job entry points](../ops/jobs/README.md), private worker health and
+the next scheduled executions. Use only public browser variables as web
+build arguments. Keep server secrets at runtime.
+
+Scan the actual final images and compare package versions, advisory IDs and
+severities with the last reviewed inventory. Compare vendor releases by digest
+for infrastructure outside this repository. Preserve the original findings
+when affected files are absent or a vendor patch is pending. Keep deployment
+IDs, runtime inventories and review evidence in restricted storage.
 
 ### Set up a Railway environment
 
@@ -50,8 +62,7 @@ and any remaining updates privately before promotion.
    source branch for the Railway web service and the separate Supabase project
    for that environment. Keep staging access restricted before using it for
    any test. [Provider ownership and configuration](MAINTAINER_REFERENCE.md#environment-and-provider-ownership)
-2. Use [`railpack.json`](../railpack.json) for the checked-in system package
-   settings. Confirm Node, the build and start commands, the listener port and
+2. Select the matching [service recipe](#railway-container-builds). Confirm Node, the build and start commands, the listener port and
    the variables on the intended Railway service. The framework build generates
    the Prisma client. Run the database procedure separately from the web build.
 3. Set the canonical HTTPS origin and match the project's Supabase Auth Site
@@ -83,7 +94,7 @@ or unreliable dependency tree. FNM users can run
 `fnm use --install-if-missing`; use one active Node version manager rather than
 loading both NVM and FNM in the same shell.
 
-Start it with:
+For a local production build with npm installed, start it with the following command.
 
 ```bash
 npm start
@@ -297,8 +308,8 @@ test.
 
 | Job | Start command and configuration boundary |
 | --- | --- |
-| Account lifecycle | `npm run cron:account-lifecycle`. The scheduler calls the web service using the matching `ACCOUNT_DELETION_CRON_SECRET`. For a Railway private origin, set `ACCOUNT_LIFECYCLE_CRON_ORIGIN` to the approved same-environment private HTTP origin and include the web service's listener port. `APP_ORIGIN` remains the public browser origin. |
-| Monthly security report | `npm run cron:security-operations-report`. Give the runner the reporting database connection, Resend configuration and recipients. Add the organisation cost key and project filter only when authorised for the report. [Reporting and evidence](RAILWAY_SECURITY_OPERATIONS.md#security-operations-reporting) |
+| Account lifecycle | `/usr/local/bin/node scripts/run-account-lifecycle-cron.mjs`. The scheduler calls the web service using the matching `ACCOUNT_DELETION_CRON_SECRET`. For a Railway private origin, set `ACCOUNT_LIFECYCLE_CRON_ORIGIN` to the approved same-environment private HTTP origin and include the web service's listener port. `APP_ORIGIN` remains the public browser origin. |
+| Monthly security report | `/usr/local/bin/node scripts/run-security-operations-report.mjs`. Give the runner the reporting database connection, Resend configuration and recipients. Add the organisation cost key and project filter only when authorised for the report. [Reporting and evidence](RAILWAY_SECURITY_OPERATIONS.md#security-operations-reporting) |
 | Recommendations callback | The separate server callback uses `RECOMMENDATIONS_CRON_SECRET`. Check the private deployment record for whether this job is configured and for its approved scheduler. |
 
 For a failed lifecycle invocation, confirm the Railway environment, private
