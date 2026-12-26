@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { GenerateMessage, StructuredOutputSchema } from "@/lib/ai/chat/types";
 import type { AnswerabilityDecision } from "./answerability/types";
+import { formulaSymbolQuantityConcepts } from "./answerability/answerability-decider";
 import type {
   SemanticQuantityBinding,
   ValidatedEvidenceUnit,
@@ -843,12 +844,7 @@ export function buildFormulaContract(
     formulaExpressions,
     requiredUnits,
     {
-      additionalEvidenceTexts: authorisedFormulaCapabilities.map(
-        (formula) => formula.evidenceSpan.text
-      ),
-      additionalSourceLabels: authorisedFormulaCapabilities.map(
-        (formula) => formula.sourceLabel
-      ),
+      formulas: authorisedFormulaCapabilities,
       requestedSymbolDisplayByKey,
       restrictToRequestedSymbols: shouldRestrictFormulaVariablesToRequestedSymbols(
         options.requestRequirements
@@ -859,12 +855,9 @@ export function buildFormulaContract(
     authorisedFormulaCapabilities,
     formulaExpressions
   );
-  const availableVariables = deriveAvailableFormulaVariables({
-    evidenceCapabilities: options.evidenceCapabilities ?? [],
-    authorisedFormulaCapabilities,
-    formulaExpressions,
-    requiredUnits,
-  });
+  const availableVariables = deriveAvailableFormulaVariables(
+    authorisedFormulaCapabilities, options.evidenceCapabilities ?? []
+  );
   const requiredConditions = uniqueBy(
     units
       .flatMap((unit) =>
@@ -3639,24 +3632,24 @@ function deriveRequiredFormulaVariables(
   formulaExpressions: string[],
   requiredUnits: FormulaContract["requiredUnits"] = [],
   options: {
-    additionalEvidenceTexts?: string[];
-    additionalSourceLabels?: string[];
+    formulas?: FormulaCapability[];
     requestedSymbolDisplayByKey?: Map<string, string>;
     restrictToRequestedSymbols?: boolean;
   } = {}
 ): FormulaContract["requiredVariables"] {
   const sourceLabels = uniqueStrings([
     ...units.map((unit) => unit.sourceLabel),
-    ...(options.additionalSourceLabels ?? []),
+    ...(options.formulas ?? []).map((formula) => formula.sourceLabel),
   ]);
   const combinedEvidence = [
     ...units.map((unit) => unit.quotedEvidence),
-    ...(options.additionalEvidenceTexts ?? []),
-  ].join(" ");
+    ...(options.formulas ?? []).map((formula) => formula.evidenceSpan.text),
+  ].join(". ");
   const termMeanings = deriveFormulaTermMeanings(
     formulaExpressions,
     combinedEvidence,
-    requiredUnits
+    requiredUnits,
+    options.formulas
   );
   const explicitSymbols = units.flatMap((unit) =>
     !unit.allowedUses.includes("SYMBOL")
@@ -3686,6 +3679,19 @@ function deriveRequiredFormulaVariables(
   const expressionTerms = uniqueStrings(
     formulaExpressions.flatMap(extractFormulaTerms)
   ).filter((term) => !["area"].includes(normalizeQuantity(term)));
+  const definitions = units.flatMap((unit) =>
+    !unit.allowedUses.includes("DEFINE") ? [] : (unit.semanticComponents ?? []).flatMap((component) => {
+      if (component.kind !== "DEFINITION" || !component.text) return [];
+      const match = component.text.match(/^(.+?)\s+(?:means|is|represents|refers to)\s+(.+)$/i);
+      if (!match) return [];
+      const symbol = expressionTerms.find((term) =>
+        normalizeFormulaSymbolKey(term) === normalizeFormulaSymbolKey(match[1])
+      );
+      if (!symbol || (options.restrictToRequestedSymbols &&
+        !options.requestedSymbolDisplayByKey?.has(normalizeFormulaSymbolKey(symbol)))) return [];
+      return [{ symbol, meaning: match[2].replace(/\.$/, ""), sourceLabels: [unit.sourceLabel] }];
+    })
+  );
   const inferred = expressionTerms.map((term) => ({
     symbol:
       options.requestedSymbolDisplayByKey?.get(normalizeFormulaSymbolKey(term)) ??
@@ -3707,7 +3713,7 @@ function deriveRequiredFormulaVariables(
   });
 
   return uniqueBy(
-    [...explicitSymbols, ...inferred].filter(
+    [...explicitSymbols, ...definitions, ...inferred].filter(
       (item) => item.symbol && item.meaning && !/^(?:area)$/i.test(item.symbol)
     ),
     (item) => normalizeFormulaSymbolKey(item.symbol)
@@ -3743,35 +3749,29 @@ function deriveFormulaExpressionSymbols(
   );
 }
 
-function deriveAvailableFormulaVariables(input: {
-  evidenceCapabilities: EvidenceCapability[];
-  authorisedFormulaCapabilities: FormulaCapability[];
-  formulaExpressions: string[];
-  requiredUnits: FormulaContract["requiredUnits"];
-}): FormulaContract["availableVariables"] {
-  const authorisedScopes = new Set(
-    input.authorisedFormulaCapabilities.map((formula) =>
-      evidenceScopeKey(formula.resourceChunkId, formula.sourceLabel)
-    )
-  );
-  const formulaSymbols = new Set(
-    input.formulaExpressions.flatMap(extractFormulaTerms).map(normalizeFormulaSymbolKey)
-  );
-
+function deriveAvailableFormulaVariables(
+  formulas: FormulaCapability[],
+  capabilities: EvidenceCapability[]
+): FormulaContract["availableVariables"] {
+  // A chunk may contain unrelated equations that reuse the same letter.
   return uniqueBy(
-    input.evidenceCapabilities
-      .filter((capability) =>
-        authorisedScopes.has(
-          evidenceScopeKey(capability.resourceChunkId, capability.sourceLabel)
-        )
-      )
-      .flatMap((capability) => capability.symbolDefinitions)
-      .filter(
-        (definition) =>
-          definition.polarity === "POSITIVE" &&
-          Boolean(definition.meaning) &&
-          formulaSymbols.has(normalizeFormulaSymbolKey(definition.symbol.display))
-      )
+    formulas.flatMap((formula) => {
+      const terms = extractFormulaTerms(formula.expression).map(normalizeFormulaSymbolKey);
+      const related = capabilities.flatMap((capability) =>
+        capability.resourceChunkId === formula.resourceChunkId &&
+        capability.sourceLabel === formula.sourceLabel
+          ? capability.symbolDefinitions.filter((definition) =>
+              definition.formulaContext?.formulaCapabilityId === formula.id
+            )
+          : []
+      );
+      return [...formula.symbolDefinitions, ...related].filter((definition) =>
+        definition.polarity === "POSITIVE" &&
+        Boolean(definition.meaning) &&
+        (!definition.formulaContext || definition.formulaContext.formulaCapabilityId === formula.id) &&
+        terms.includes(normalizeFormulaSymbolKey(definition.symbol.display))
+      );
+    })
       .map((definition) => ({
         symbol: definition.symbol.display,
         meaning: definition.meaning!,
@@ -3877,7 +3877,8 @@ function extractFormulaTerms(expression: string) {
 function deriveFormulaTermMeanings(
   formulaExpressions: string[],
   evidence: string,
-  requiredUnits: FormulaContract["requiredUnits"] = []
+  requiredUnits: FormulaContract["requiredUnits"] = [],
+  formulas: FormulaCapability[] = []
 ) {
   const result = new Map<string, string>();
   const expressionTerms = new Set(
@@ -3895,17 +3896,13 @@ function deriveFormulaTermMeanings(
   for (const expression of formulaExpressions) {
     const parsed = parseBinaryFormulaExpression(expression);
     if (!parsed) continue;
-    if (requiredUnits.length >= 3) {
-      const [target, left, right] = requiredUnits;
-      if (target?.quantity) {
-        result.set(normalizeFormulaSymbolKey(parsed.targetQuantity), target.quantity);
-      }
-      if (left?.quantity) {
-        result.set(normalizeFormulaSymbolKey(parsed.leftInput), left.quantity);
-      }
-      if (right?.quantity) {
-        result.set(normalizeFormulaSymbolKey(parsed.rightInput), right.quantity);
-      }
+    const formula = formulas.find((candidate) => candidate.expression === expression);
+    for (const term of [parsed.targetQuantity, parsed.leftInput, parsed.rightInput]) {
+      const symbol = normalizeFormulaSymbolKey(term);
+      if (result.has(symbol)) continue;
+      const aliases = formulaSymbolQuantityConcepts(symbol, formula);
+      const matches = requiredUnits.filter((unit) => aliases.includes(normalizeQuantity(unit.quantity)));
+      if (matches.length === 1) result.set(symbol, matches[0].quantity);
     }
     const index = evidence.toLowerCase().indexOf(expression.toLowerCase());
     if (index < 0) continue;
@@ -4013,7 +4010,7 @@ function isFormulaExpressionForContract(value: string) {
   const [left, ...rightParts] = value.split("=");
   const right = rightParts.join("=");
   if (!left?.trim() || !right.trim()) return false;
-  return /[0-9*/×x÷()]|\b(?:times|over|divided|multiplied)\b/i.test(right);
+  return /[0-9*/×x÷()+−]|\s-|-\s|\b(?:times|over|divided|multiplied|plus|minus)\b/i.test(right);
 }
 
 function inferFormulaTermMeaning(term: string, evidence: string) {
