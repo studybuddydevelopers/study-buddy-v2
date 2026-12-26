@@ -1,3 +1,4 @@
+import { expandSymbolProduct, formulaTarget, requestedSymbolQuantity } from "../formula-symbols";
 import type {
   ComparisonDirection,
   ComparisonMetric,
@@ -16,7 +17,6 @@ import {
   inferRequestedFacet,
   makeSemanticComponent,
   normalizeSemanticBaseConcept,
-  formulaUnitConceptForSymbol,
   qualifiedFormulaTarget,
   type SemanticComponent,
   type SemanticFacet,
@@ -153,15 +153,18 @@ function buildRequirementDrafts(
 ): RequirementDraft[] {
   // Only a genuine variable list or unit request can extend the first
   // equation. Preserve other tasks instead of losing them to the first match.
-  const [first, ...rest] = question.split(
-    /[.?!;]+(?:\s+|(?=[A-Za-z]))|,?\s+and\s+(?=(?:define|explain|identify|name|describe|give|state|list|what|calculate|find)\b)/i
+  const clauses = question.split(
+    /[.?!;]+(?:\s+|(?=[A-Za-z]))|,?\s+(?:and|then)\s+(?=(?:also\s+)?(?:define|explain|identify|name|describe|give|state|write|list|what|calculate|find)\b)/i
   );
-  if (!rest.length || !/\b(?:formula|law)\b/i.test(first)) {
+  const formulaIndex = clauses.findIndex(part => /\b(?:formula|law)\b/i.test(part) || formulaTarget(extractFormulaContextExpression(part)));
+  if (clauses.length === 1 || formulaIndex === -1) {
     return buildSingleTask(question, context);
   }
 
+  const first = clauses[formulaIndex];
+  const rest = clauses.filter((_, index) => index !== formulaIndex);
   if (rest.length === 1) {
-    const continuation = rest[0].replace(/[.?!]+$/, "").trim();
+    const continuation = rest[0].replace(/^(?:also|please)\s+/i, "").replace(/[.?!]+$/, "").trim();
     if (/^(?:(?:give|state|list|name|what are)\s+)?(?:(?:the|its)\s+)?(?:si\s+)?units?\b/i.test(continuation)) {
       return buildSingleTask(question, context);
     }
@@ -169,12 +172,12 @@ function buildRequirementDrafts(
       continuation.match(/^(?:define|name|identify|explain|state)\s+(.+)$/i)?.[1] ??
       continuation.match(/^what\s+(?:does|do)\s+(.+?)\s+(?:mean|represent|stand for)$/i)?.[1] ??
       continuation.match(/^what\s+is\s+the\s+meaning\s+of\s+(.+)$/i)?.[1];
-    if (variables && /\bformula\b/i.test(first)) {
+    if (variables && (/\bformula\b/i.test(first) || formulaTarget(context.currentFormula))) {
       const targetConcepts = compactStrings([extractFormulaConcept(first), context.contextConcept]);
       if (/^(?:(?:the|its)\s+)?(?:variables|symbols)$/i.test(variables)) {
         return buildSingleTask(question, context);
       }
-      const symbols = splitRequestedList(variables);
+      const symbols = splitRequestedList(variables.replace(/^(?:the\s+)?(?:symbols|variables)\s+/i, ""));
       if (symbols.length && symbols.every(isSymbolToken)) {
         return [withContext({
           kind: "FORMULA_WITH_SYMBOLS", targetConcepts, requiredSymbols: symbols,
@@ -187,7 +190,7 @@ function buildRequirementDrafts(
     }
   }
 
-  const tasks = [first, ...rest].flatMap(part => buildSingleTask(part, {
+  const tasks = clauses.flatMap(part => buildSingleTask(part, {
     ...context, currentFormula: extractFormulaContextExpression(part),
   }));
   return [{
@@ -419,7 +422,8 @@ function buildFormulaAndUnitRequirement(
   const unitIntent = question.replace(/\bper\s+unit\s+(?=[a-z])/gi, "");
   if (!/\b(?:units?|measured\s+in)\b/i.test(unitIntent)) return undefined;
 
-  const unitsOnly = isUnitsOnlyFormulaScopeQuestion(question);
+  const unitsOnly = isUnitsOnlyFormulaScopeQuestion(question) &&
+    !/\b(?:explain|state|write|give)\s+[A-Za-z]\s*=/i.test(question);
   const formulaish =
     /\bformula\b/i.test(question) ||
     /\b(?:equation|relation)\b/i.test(question) ||
@@ -428,6 +432,18 @@ function buildFormulaAndUnitRequirement(
     /\bone\s+formula\b/i.test(question);
   const concept = inferFormulaUnitTarget(question, context);
   if (!concept) return undefined;
+
+  const expression = context.currentFormula ?? context.contextFormula;
+  const namedUnits = namedFormulaUnitRequirements(question, concept, expression);
+  const explicitLookup = /\bwhat (?:is|are) (?:the )?(?:si )?units?\b/i.test(question);
+  if (expression && namedUnits.length && (explicitLookup || (unitsOnly && namedUnits.some(unit => unit.requiredSymbols)))) {
+    return {
+      kind: "MULTI_PART",
+      targetConcepts: [concept],
+      requestedAction: "STATE_UNIT",
+      childRequirements: namedUnits,
+    };
+  }
 
   if (unitsOnly) {
     const unitRequirements = buildUnitsOnlyRequirements(question, concept);
@@ -446,7 +462,7 @@ function buildFormulaAndUnitRequirement(
 
   const unitTarget = inferUnitFactTarget(question, concept);
   const completeFormulaSymbolUnits =
-    formulaish && asksForCompleteFormulaSymbolUnits(question);
+    formulaish && (asksForCompleteFormulaSymbolUnits(question) || Boolean(formulaTarget(expression) && /\bunits\b/i.test(question)));
   const unitChild: RequirementDraft = {
     kind: "FACT_LOOKUP",
     targetConcepts: compactStrings([unitTarget]),
@@ -459,7 +475,6 @@ function buildFormulaAndUnitRequirement(
   };
 
   if (formulaish) {
-    const namedUnits = namedFormulaUnitRequirements(question, concept);
     return {
       kind: "MULTI_PART",
       targetConcepts: namedUnits.length
@@ -496,7 +511,7 @@ function buildFormulaAndUnitRequirement(
   };
 }
 
-function namedFormulaUnitRequirements(question: string, concept: string): RequirementDraft[] {
+function namedFormulaUnitRequirements(question: string, concept: string, expression?: string): RequirementDraft[] {
   const list = question.match(/\bunits?\s+(?:of|for)\s+([^?.!;]+)/i)?.[1]
     ?.split(/\s+and\s+(?:state|give|write|explain|what is)\b|\s+in\b/i, 1)[0]
     ?.replace(/^the\s+/i, "").trim();
@@ -504,10 +519,12 @@ function namedFormulaUnitRequirements(question: string, concept: string): Requir
     return [];
   }
   return splitRequestedList(list).map(name => {
-    const quantity = formulaUnitConceptForSymbol(cleanSymbolToken(name), concept) ?? name;
+    const symbol = isSymbolToken(name) ? cleanSymbolToken(name) : undefined;
+    const quantity = symbol ? requestedSymbolQuantity(symbol, concept, expression) ?? symbol : name;
     return {
       kind: "FACT_LOOKUP",
       targetConcepts: [quantity],
+      requiredSymbols: symbol ? [symbol] : undefined,
       requestedFact: quantity + " unit",
       requestedFacet: "UNIT",
       requestedAction: "STATE_NAMED_UNIT",
@@ -581,7 +598,7 @@ function inferRequestedUnitTargets(
   if (/\bresistance\b/i.test(lower)) push("resistance", "resistance", "R");
 
   for (const symbol of extractFormulaUnitSymbols(question)) {
-    const concept = formulaUnitConceptForSymbol(cleanSymbolToken(symbol), formulaScopeConcept);
+    const concept = requestedSymbolQuantity(cleanSymbolToken(symbol), formulaScopeConcept);
     push(concept ?? symbol, symbol, symbol);
   }
 
@@ -2328,7 +2345,8 @@ function extractFormulaContextExpression(question: string): string | undefined {
   if (!match) return undefined;
 
   const left = normalizeFormulaContextLeft(match[1] ?? "");
-  const right = normalizeFormulaSide(match[2] ?? "");
+  const rhs = (match[2] ?? "").split(/\s+(?:what\s+(?:do|does|is|are)|and\s+(?:give|state|list|write))\b/i, 1)[0];
+  const right = expandSymbolProduct(left, normalizeFormulaSide(rhs));
   if (/:/.test(right) && !/[+\-*/×÷^]/.test(right)) {
     return undefined;
   }
@@ -2506,6 +2524,8 @@ function inferFormulaUnitTarget(
 ): string | undefined {
   const lower = question.toLowerCase();
   if (/\bper\s+unit\s+/.test(lower)) return extractFormulaConcept(question) || undefined;
+  const explicitTarget = formulaTarget(context.currentFormula);
+  if (explicitTarget) return explicitTarget;
   if (/\bvoltage\b/.test(lower) && /\bcurrent\b/.test(lower) && /\bresistance\b/.test(lower)) {
     return "ohm's law";
   }
