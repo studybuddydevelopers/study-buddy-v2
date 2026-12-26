@@ -91,3 +91,10 @@ that:
 - no critical or high-severity security finding remains open.
 
 The exact values and evidence for these checks must not be committed here.
+
+## Local artefacts
+
+Keep database archives and recovery keys outside the checkout. Put synthetic test
+output and restricted release checks in the ignored `output/` directory. Use
+`git check-ignore -v` on a sample path and review the staged files before pushing.
+Keep `.env.example` and reviewed Prisma migration SQL versioned.
