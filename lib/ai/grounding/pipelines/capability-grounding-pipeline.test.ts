@@ -355,6 +355,97 @@ async function runPipeline(input: {
 describe("formula scope and completeness", () => {
   const quantities = "V means voltage in volts. I means current in amperes. R means resistance in ohms.";
   const lawRequest = "State Ohm's law and give the units of voltage, current and resistance.";
+  const partial = "Ohm's law: V = I x R. V means voltage in volts. I means current in amperes.";
+  const triangle = "Area of a triangle: A = 1/2 x b x h, where A is area, b is the base and h is the perpendicular height. Height meets the base at a right angle.";
+
+  async function expectNoPartialAnswer(message: string, content: string) {
+    const { outcome, provider } = await runPipeline({ message, chunks: [retrievedChunk(content)] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(outcome.diagnostics?.validatedEvidenceUnits).toEqual([]);
+    if (outcome.kind === "INSUFFICIENT_CONTEXT") expect(outcome.citations).toEqual([]);
+  }
+
+  it.each([
+    "State Ohm's law. Give the units of voltage, current and resistance.",
+    "State Ohm's law; list the units for R, V and I.",
+    "State Ohm's law. Give the units of each quantity.",
+    "Give the units of resistance and current and state Ohm's law.",
+  ])("requires every listed unit regardless of clause order: %s", async message => {
+    await expectNoPartialAnswer(message, partial);
+    const { outcome } = await runPipeline({
+      message, chunks: [retrievedChunk(partial + " R means resistance in ohms.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") {
+      expect(outcome.content).toContain("V = I x R");
+      expect(outcome.content).toContain("resistance is measured in ohms");
+    }
+  });
+
+  it.each([
+    "Give Ohm's law and state the units of voltage and current.",
+    "State Ohm's law. Give the units of V and I.",
+    "Give the units for potential difference and current and state Ohm's law.",
+  ])("does not require the unit of an unrequested quantity: %s", async message => {
+    const { outcome } = await runPipeline({
+      message, chunks: [retrievedChunk(partial + " R means resistance.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    for (const term of ["V = I x R", "voltage is measured in volts", "current is measured in amperes"]) {
+      expect(outcome.content).toContain(term);
+    }
+    expect(outcome.content).not.toMatch(/ohms/i);
+  });
+
+  it.each([
+    "Voltage is measured in volts, current in amperes, and resistance in ohms.",
+    "Voltage is measured in volts and current in amperes.",
+    "Voltage is measured in volts; current is measured in amperes.",
+    "V is measured in volts. I is measured in amperes. R is measured in ohms.",
+  ])("renders just the two requested units from compact evidence: %s", async evidence => {
+    const { outcome } = await runPipeline({
+      message: "State Ohm's law. Give the units of voltage and current.",
+      chunks: [retrievedChunk("Ohm's law: V = I x R. " + evidence)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("voltage is measured in volts");
+    expect(outcome.content).toContain("current is measured in amperes");
+    expect(outcome.content).not.toMatch(/ohms/i);
+  });
+
+  it("rejects unit definitions attached to the wrong law symbols", async () => {
+    await expectNoPartialAnswer(
+      "State Ohm's law and give the units of voltage and current.",
+      "Ohm's law: V = I x R. V means current in amperes. I means voltage in volts."
+    );
+  });
+
+  it("does not ignore a requested quantity outside the formula", async () => {
+    await expectNoPartialAnswer(
+      "State Ohm's law and give the units of voltage, current, resistance and power.",
+      "Ohm's law: V = I x R. " + quantities
+    );
+  });
+
+  it.each([
+    "Explain the perimeter formula for a rectangle.",
+    "Define momentum.",
+    "Define b and h. Define momentum.",
+    "Define b and momentum.",
+    "What is the perimeter of a rectangle?",
+  ])("does not discard another task after the formula: %s", async task => {
+    await expectNoPartialAnswer("What is the area formula for a triangle? " + task, triangle);
+  });
+
+  it("declines independent tasks even when both facts exist but the renderer only supports one", async () => {
+    await expectNoPartialAnswer(
+      "What is the area formula for a triangle? Define momentum.",
+      triangle + " Momentum is the product of mass and velocity."
+    );
+  });
 
   it("requires the law as well as each requested unit", async () => {
     const { outcome } = await runPipeline({
@@ -393,7 +484,7 @@ describe("formula scope and completeness", () => {
   ])("retains the shape and quantity across a variable request for a %s", async (shape, kind) => {
     const { outcome } = await runPipeline({
       message: "What is the area formula for a " + shape + "? Define b and h.",
-      chunks: [retrievedChunk("Area of a triangle: A = 1/2 x b x h, where A is area, b is the base and h is the perpendicular height. Height meets the base at a right angle.")],
+      chunks: [retrievedChunk(triangle)],
     });
     expect(outcome.kind).toBe(kind);
     if (outcome.kind !== "COMPLETED") return;
