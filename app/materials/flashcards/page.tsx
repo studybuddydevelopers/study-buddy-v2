@@ -1,3 +1,4 @@
+import MaterialsUnavailable from "../MaterialsUnavailable";
 import { createPageMetadata } from "@/lib/site-metadata";
 import { getMaterialsOverview } from "../materials-data";
 import FlashcardsClient from "./FlashcardsClient";
@@ -11,5 +12,6 @@ export const metadata = createPageMetadata({
 
 export default async function FlashcardsPage() {
   const subjects = await getMaterialsOverview();
+  if (subjects === null) return <MaterialsUnavailable retryPath="/materials/flashcards" />;
   return <FlashcardsClient subjects={subjects} />;
 }
