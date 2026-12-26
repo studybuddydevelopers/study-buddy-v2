@@ -101,9 +101,12 @@ a holdout. Grounded chat remains **DO_NOT_ENABLE**.
 PR #163 merged at `ad7b807` with grounding disabled. A separate
 [bounded synthetic diagnostic](GROUNDED_CHAT_STAGE_4.md#staging-integration-check-26-december-2026)
 on that revision found incomplete answers and false refusals. The
-`fix/ai-formula-completeness` branch addresses AI-061 through AI-063.
-Next: independently review those corrections and verify the exact
-integration revision with the [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
+`fix/ai-formula-completeness` branch addresses AI-061 through AI-065.
+Independent review of `cd77872` found four regressions (6/10). The revised
+branch passed the same ten isolated database scenarios with fake providers.
+Next: have the reviewer rerun the restricted formula checks on the new tip,
+then verify the exact integration revision with the
+[offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
 Obtain separate approval for a fresh, bounded live-model check. The
 original results still stand and normal learner chat remains general.
 
