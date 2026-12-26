@@ -95,7 +95,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
 
     let candidates: RetrievedChunk[];
     try {
-      candidates = await this.retrieve(input.context, retrievalQuery);
+      candidates = await this.retrieve(input.context, retrievalQuery, Boolean(requestRequirements.questionReference));
     } catch (error) {
       return {
         kind: "FAILED",
@@ -120,7 +120,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       };
     }
 
-    const { eligible, excluded } = partitionQuestionEvidence(candidates, requestRequirements);
+    const { eligible, excluded, ambiguous } = partitionQuestionEvidence(candidates, requestRequirements);
     const selectedEvidence = selectGroundingEvidence({
       candidates: eligible,
       questionReference: requestRequirements.questionReference,
@@ -147,6 +147,9 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       evidenceCapabilities,
       conflicts,
     });
+    if (ambiguous && answerabilityDecision.refusalReason === "MISSING_REQUIRED_EVIDENCE") {
+      answerabilityDecision.refusalReason = "AMBIGUOUS_QUESTION";
+    }
     const taskOutputMode = selectTaskOutputMode({
       requestRequirements,
       answerabilityDecision,
@@ -292,7 +295,8 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
 
   private async retrieve(
     context: GroundingPipelineContext,
-    retrievalQuery: string
+    retrievalQuery: string,
+    preserveQuestionSources: boolean
   ): Promise<RetrievedChunk[]> {
     if (context.retrievalResourceIds?.length === 0) return [];
     const searchRepository =
@@ -305,6 +309,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       : undefined;
 
     return searchRepository.hybridSearch({
+      preserveQuestionSources,
       query: retrievalQuery,
       queryEmbedding,
       filters: {
@@ -905,6 +910,8 @@ function uniqueStrings(values: string[]): string[] {
 
 function refusalMessage(reason: CapabilityPipelineDiagnostics["answerabilityDecision"]["refusalReason"]) {
   switch (reason) {
+    case "AMBIGUOUS_QUESTION":
+      return "Which exam year and paper do you mean? Please include the question number and any subpart.";
     case "UNRESOLVED_CONFLICT":
       return "I don’t have a reliable approved source answer for that yet because the available StudyBuddy evidence conflicts.";
     case "UNSAFE_REQUEST":
