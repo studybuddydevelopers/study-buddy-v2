@@ -3651,6 +3651,11 @@ function deriveRequiredFormulaVariables(
     requiredUnits,
     options.formulas
   );
+  const expressionDisplay = new Map(
+    options.formulas?.flatMap(formula => formula.symbols.map(symbol =>
+      [normalizeFormulaSymbolKey(symbol.display), symbol.display] as const
+    ))
+  );
   const explicitSymbols = units.flatMap((unit) =>
     !unit.allowedUses.includes("SYMBOL")
       ? []
@@ -3667,7 +3672,7 @@ function deriveRequiredFormulaVariables(
         symbol:
           options.requestedSymbolDisplayByKey?.get(
             normalizeFormulaSymbolKey(component.symbol!)
-          ) ?? component.symbol!,
+          ) ?? expressionDisplay.get(normalizeFormulaSymbolKey(component.symbol!)) ?? component.symbol!,
         meaning:
           termMeanings.get(normalizeFormulaSymbolKey(component.symbol!)) ??
           (cleanMeaningPhrase(component.text ?? "") ||
