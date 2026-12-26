@@ -28,6 +28,8 @@ export type SemanticComponentKind =
   | "PASSAGE_INTERPRETATION";
 
 export type SemanticComponent = {
+  boundQuantity?: string;
+  symbolDisplay?: string;
   kind: SemanticComponentKind;
   concept?: SemanticConcept;
   symbol?: string;
@@ -384,21 +386,12 @@ export function componentKindMatches(
   return false;
 }
 
-export function formulaUnitConceptForSymbol(symbol: string, formulaConcept?: string) {
-  if (!formulaConcept || !/\bohm'?s?[-\s]+law\b/i.test(formulaConcept)) return undefined;
-  const normalized = symbol.trim().toLowerCase();
-  if (normalized === "v") return "voltage";
-  if (normalized === "i") return "current";
-  if (normalized === "r") return "resistance";
-  return undefined;
-}
-
 // Answerability and the formula renderer must agree on which quantities
 // actually have units, including several measurements in one sentence.
-export function unitMappingsForComponent(component: SemanticComponent, formulaConcept?: string) {
+export function unitMappingsForComponent(component: SemanticComponent) {
   if (component.kind !== "UNIT" || !component.text) return [];
   const [first, ...rest] = component.text.split(/\s*(?:,|;|\band\b|\bwhen\b)\s*/i);
-  const bound = formulaUnitConceptForSymbol(component.symbol ?? "", formulaConcept);
+  const bound = component.boundQuantity;
   const fallback = bound ?? component.concept?.aliases?.[0];
   const mappings = [
     ...extractLeadingUnitMapping(first, fallback),
@@ -406,8 +399,7 @@ export function unitMappingsForComponent(component: SemanticComponent, formulaCo
     ...rest.flatMap(extractUnitMappings),
   ];
   return mappings.flatMap(mapping => {
-    const raw = mapping.quantity === "measured" && fallback ? fallback : mapping.quantity;
-    const quantity = formulaUnitConceptForSymbol(raw, formulaConcept) ?? raw;
+    const quantity = mapping.quantity === "measured" && fallback ? fallback : mapping.quantity;
     if (bound && canonicalizeConcept(quantity).id !== canonicalizeConcept(bound).id) return [];
     return [{ ...mapping, quantity }];
   });
