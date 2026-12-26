@@ -191,10 +191,16 @@ some supported requests were declined or only partly answered. This is
 not release acceptance or a test through a deployed learner session.
 
 The [issue register](AI_BUG_AND_FIX_HISTORY.md#grounded-answers-and-model-quality)
-tracks the follow-up corrections (AI-061 through AI-063). Exercise the
-formula scope and completeness tests offline; a live result on the parent
-revision does not validate the fixes. Keep the legacy default and grounded
-chat disabled. See the
+tracks the follow-up corrections (AI-061 through AI-065). The revised
+formula branch passed 10/10 saved-message checks on disposable PostgreSQL
+with fake providers, compared with 6/10 on the first submission and 8/10
+on staging. Named units require individual support. A formula can include
+its own symbol definitions, but the single-formula answer format declines
+independent tasks together rather than saving a partial reply.
+
+Independent re-review and live validation are separate. A live result on
+the parent revision does not validate the fixes. Keep the legacy default
+and grounded chat disabled. See the
 [continuation checkpoint](AI_CONTINUATION.md#latest-offline-candidate).
 
 ## Boundaries And Operations
