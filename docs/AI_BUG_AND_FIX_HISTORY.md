@@ -113,6 +113,7 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-046 | General requests for symbol meanings could import a definition from a different equation. | Resolve each symbol against the selected formula and preserve the expression's letter case. Reject incomplete symbolic explanations before generation. | Offline regression tests; no activation. |
 | AI-047 | Different papers could supply the same question number or lose their identity during deduplication. | Preserve candidates for question lookups, match numbered papers and ask for clarification across ambiguous paper or year references. | Offline regression tests; no activation. |
 | AI-048 | Unnumbered exam material could support general lessons. | Check source and chunk type independently of printed question numbers. Keep specific questions eligible for matching requests and reviewed keys restricted to conflict checks. | Offline regression tests; no activation. |
+| AI-049 | A printed result could contradict its calculation but reach generation readiness or be attributed to a provider. | Check arithmetic during readiness, reuse the trace, reject inconsistent worked percentages and classify local failures separately. | Offline regression tests; no activation. |
 
 ## AI-assisted written marking
 
