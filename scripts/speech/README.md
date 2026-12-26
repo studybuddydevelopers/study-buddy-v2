@@ -110,6 +110,47 @@ cold starts, concurrent loads and authenticated staging measurements
 separately. Report the number of attempts, failures and starts within 1.5
 seconds for every mode.
 
+## Live read-aloud monitoring
+
+In Railway, select **production → Observability** and scroll to **Read aloud**.
+Use a time range ending now for live updates. Staging has its own charts.
+The web app sends one best-effort report per manual play. Background preparation
+and the Stop button never start a measurement. No extra speech jobs, database
+migration, tracking cookies or external analytics provider are required.
+
+- **First play** covers streams, prefetched openings and downloaded clips.
+  Browser replays appear separately in the path charts. A server cache hit can
+  still be a first play. Timings start in the click handler. Web Audio estimates
+  output from the first scheduled buffer and reported device latency. Downloaded
+  clips use the browser's playing event. Neither measures audible sound, later
+  stalls or completion.
+- **Playback outcomes** counts starts, failures, cancellations before startup
+  and attempts still waiting at ten minutes. Only successful starts enter
+  percentiles. The delay bands are up to 1,500 ms, 1,501–15,000 ms and over
+  15,000 ms. Inspect failures and cancellations alongside them.
+- **Telemetry delivery** shows submission status. Missing data can indicate low
+  traffic, an older client, blocked delivery or rejection. **Speech HTTP requests**
+  includes preparation and polling. These counts need not match play attempts.
+  Reports are client supplied and can be lost, throttled or inaccurate.
+
+For the 1,000-start milestone, use the same production time range for the
+first-play count and each percentile. Use one bucket over that range in Railway
+Explorer or the linked Railway CLI. A graph's individual points describe their
+own intervals. Never average percentiles. For example, run this with the correct
+project selected and repeat the histogram with p95 and p99.
+
+```sh
+railway o11y query -e production 'logs{service=study-buddy-v2 @event=read_aloud_startup @outcome=started @playback!=replay} rollup count' --since 7d --step 0
+railway o11y query -e production 'logs{service=study-buddy-v2 @event=read_aloud_startup @outcome=started @playback!=replay} rollup histogram(@latency_ms) | p50' --since 7d --step 0
+```
+
+Railway retains logs for a limited window. Save dated aggregate counts,
+percentiles and outcomes privately before that window expires. Low sample
+counts make p99 especially unstable. A blank chart gives no latency estimate.
+To verify a rollout, start a disposable staging reply, replay it and confirm two
+accepted submissions with only one first play. Revert the web change to stop
+reporting. Removing the dashboard panels alone only changes visibility.
+
 ## Staging rollout
 
 Use the [migration runbook](../../docs/DEPLOYMENT.md#database-changes)
