@@ -21,9 +21,18 @@ Buddy resources or as carrying verified citations.
   files and storage locations are not returned.
 - Stage 4.1 adds a capability-based pipeline for development evaluation. It
   extracts request requirements and evidence capabilities, decides whether the
-  whole request can be answered, and uses a narrower output validator. This
-  path is **not wired into normal chat requests**. Production pipeline
-  selection remains legacy, and grounded chat itself remains disabled.
+  whole request can be answered, and uses a narrower output validator. Opted-in
+  development chat can now test it through the same message, retry, and
+  citation storage path. Production selection stays legacy. Grounded chat
+  remains disabled; neither request bodies nor clients select a pipeline.
+
+For an isolated development check use the [chat service tests](../lib/ai/chats/chat-service.test.ts)
+with fake providers. In capability mode, unclassified questions cannot search
+the corpus and titles are local. Only validated source mappings cross into
+the existing persistence contract; evaluator diagnostics are not chat records.
+Keep the pipeline fingerprint separate from the application revision and
+record both when checking the integration. The evaluator never inherits the
+chat service's development selection.
 
 No HINT, SOLVE, or MARK tutor mode, unrestricted web search, or unrestricted
 model-memory fallback is part of this release.
