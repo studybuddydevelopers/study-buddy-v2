@@ -339,6 +339,9 @@ the client waits for message responses. See the [AI guide](../AI_FEATURES_GUIDE.
 When read-aloud is enabled, a completed tutor reply exposes
 **Read response aloud** and a stop control. Select **British English** or **American English** in
 **Chat settings → Read-aloud voice**. The preference is saved per account.
+The separate opening-preparation checkbox starts enabled each time the chat
+page loads. Check that preparing the latest reply never starts playback and
+that switching it off does not disable manual playback.
 Exercise loading, stopping, retry, repeat playback and preference persistence
 in the fixture suite. For real audio, use the provisioned local harness and
 human listening checks in the [speech guide](../scripts/speech/README.md#local-verification).
