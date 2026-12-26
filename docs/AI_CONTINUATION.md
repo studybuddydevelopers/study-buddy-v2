@@ -76,7 +76,32 @@ See [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
 These are independent fixes tested on synthetic inputs. They do not recreate
 the missing tracing checkout or establish a pass on the original cases.
 Reconcile the current candidate with the restricted record before any
-shared-environment work. Do not assume this stack has been released.
+shared-environment work. The scoped AI changes were promoted with grounding
+disabled through staging PR #159 and production PR #160. This does not
+mean the entire source branch was deployed.
+
+### Latest offline candidate
+
+The identity fixes start at main `83d4760` and run through `5479bc7`.
+See the [issue register](AI_BUG_AND_FIX_HISTORY.md#identity-review-26-december-2026)
+and [identity checks](GROUNDED_CHAT_STAGE_4.md#identity-review).
+The dependent work continues through capability chat integration (`436e745`),
+retry integrity (`72850ee`), current citation access (`04e9451`) and embedding
+identity (`ba60d7a`). The citation navigation branch pointed to that same tip.
+
+The staging integration at `8512c5c` combines that stack with the existing
+staging changes. Its AI and retrieval implementations match `ba60d7a`.
+Check the release PR and active Railway revision before inferring deployment.
+The engineering review used synthetic examples, fake providers and an
+isolated PostgreSQL database with pgvector. It covered paper and subpart
+selection, contradictory evidence, calculations, search, citation ownership,
+withdrawal, replay and retired indexes. It did not use a real model or rerun
+a holdout. Grounded chat remains **DO_NOT_ENABLE**.
+
+To continue, run the chat service, capability pipeline and retrieval suites
+with the [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
+Reconcile the candidate with the restricted evaluation record before any
+new acceptance work. The normal learner chat remains general.
 
 ## How to resume safely
 
@@ -92,10 +117,12 @@ shared-environment work. Do not assume this stack has been released.
    check stopped on misleading arithmetic. After corrections a new local
    check passed 48/48 with synthetic documents and fake providers. See
    [what was tested](GROUNDED_CHAT_STAGE_4.md#post-review-engineering-check).
-   Next: have a separate reviewer verify the combined fixes, the
-   [answer-key boundary](GROUNDED_CHAT_STAGE_4.md#answer-key-boundary)
-   and the restricted evidence. This is not the missing historical diagnostic
-   or acceptance of real model answers.
+   The later identity review led to additional corrections and an independent
+   synthetic recheck. The 48-case result is for the earlier code only.
+   Next: obtain an approved isolated check with a schema matching the
+   latest candidate, including the revised question and lesson filters.
+   Preserve the earlier environment and rejected examples. This is not the
+   missing historical diagnostic or acceptance of real model answers.
 4. Only a separately approved protocol may authorize database or real-provider
    evaluation. Freeze the exact candidate and synthetic inputs first. Never
    rerun a consumed holdout as fresh acceptance, reuse real student data, or

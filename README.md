@@ -730,16 +730,16 @@ Implemented behind `AI_GROUNDED_CHAT_ENABLED=false` by default:
 - Evidence sufficiency is versioned and considers result count, keyword/vector signals, RRF rank, exact signals, subject/topic match, score separation, selected-evidence coverage, and citation availability.
 - Insufficient evidence uses deterministic refusal and skips the model call.
 - The chat provider contract now supports structured generation without importing OpenAI inside routes or services.
-- `AiGroundingAttempt` stores bounded diagnostics for every substantive grounded attempt, including retries, selected evidence, final answer segments, and segment validator results where available.
+- `AiGroundingAttempt` stores retrieval and decision metadata, versions, timing and selected evidence metadata. Raw model diagnostics are not part of this record.
 - `AiMessageCitation` stores validated server-controlled labels, historical chunk IDs, content hashes, ranks, and scores.
-- Citation previews are bounded, authenticated, ownership-checked, storage-redacted, and indicate when a cited chunk is no longer from the active resource version.
+- Citation previews require the chat owner, current answer and still-approved active evidence. A withdrawn or changed source no longer returns an excerpt.
 
 Stage 4 still does not add HINT, SOLVE, MARK, public web search, external browsing, unrestricted fallback, or official WAEC marking claims.
 
 Current status: **DO_NOT_ENABLE**. Earlier synthetic holdouts, including v8,
 are consumed and cannot be reused as fresh acceptance evidence. Stage 4.1's
-capability pipeline is under separate evaluation; it is not wired into ordinary
-`/chat` requests. Historical database-backed work has not produced an accepted
+capability pipeline can exercise the chat lifecycle in isolated development
+checks, not production. Historical database-backed work has not produced an accepted
 passing gate, and a later isolated diagnostic remains inconclusive. Passing
 disclosed tests or a schema inspection does not authorize enablement.
 

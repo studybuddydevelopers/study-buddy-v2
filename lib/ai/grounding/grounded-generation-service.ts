@@ -7,7 +7,7 @@ import type {
   StructuredChatModelProvider,
 } from "@/lib/ai/chat/types";
 import { supportsStructuredGeneration } from "@/lib/ai/chat/types";
-import { getConfiguredEmbeddingProvider } from "@/lib/ai/embeddings/provider";
+import { embedConfiguredQuery } from "@/lib/ai/embeddings/provider";
 import type { EmbeddingProvider } from "@/lib/ai/embeddings/types";
 import { PostgresResourceSearchRepository } from "@/lib/resources/retrieval/postgres-resource-search-repository";
 import type {
@@ -18,7 +18,10 @@ import {
   GROUNDED_PROMPT_VERSION,
   GROUNDING_VERSION,
   SUFFICIENCY_POLICY_VERSION,
+  resolveGroundingPipelineKind,
+  type GroundingPipelineKind,
 } from "./config";
+import { generateCapabilityChat } from "./pipelines/capability-chat";
 import {
   buildSelectedEvidenceMetadata,
   selectGroundingEvidence,
@@ -117,6 +120,7 @@ export type GroundedGenerationOutcome =
     };
 
 interface GroundedGenerationServiceOptions {
+  pipeline?: GroundingPipelineKind;
   searchRepository?: ResourceSearchRepository;
   embeddingProvider?: EmbeddingProvider;
   groundingValidator?: GroundingValidator;
@@ -129,6 +133,10 @@ const GROUNDED_MAX_OUTPUT_TOKENS = 700;
 
 export class GroundedGenerationService {
   constructor(private readonly options: GroundedGenerationServiceOptions = {}) {}
+
+  get usesCapability() {
+    return resolveGroundingPipelineKind(this.options.pipeline) === "capability";
+  }
 
   async generate(input: {
     context: GroundedChatContext;
@@ -156,6 +164,7 @@ export class GroundedGenerationService {
       };
     }
 
+    if (this.usesCapability) return generateCapabilityChat(input, this.options);
     return this.generateSubstantiveAnswer(input.context, input.provider, category);
   }
 
@@ -182,12 +191,11 @@ export class GroundedGenerationService {
       const activeConfiguration = await searchRepository.getActiveEmbeddingConfiguration();
       activeConfigurationId = activeConfiguration?.id ?? null;
       if (activeConfiguration) {
-        const embeddingProvider =
-          this.options.embeddingProvider ?? getConfiguredEmbeddingProvider();
-        queryEmbedding = await embeddingProvider.embedQuery(retrievalQuery);
+        queryEmbedding = await embedConfiguredQuery(retrievalQuery, activeConfiguration, this.options.embeddingProvider);
       }
 
       const candidates = await searchRepository.hybridSearch({
+        configurationId: activeConfiguration?.id,
         query: retrievalQuery,
         queryEmbedding,
         filters: {

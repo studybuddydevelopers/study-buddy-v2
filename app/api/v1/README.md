@@ -98,7 +98,7 @@ status and use the saved request ID for an explicit retry.
 - GET `/ai/chats/:chatId/messages/:messageId/speech?voice=…` (same access requirements) — Checks an existing job without queueing work. Returns audio when ready, `202` while preparing, `410` for a missing or expired job and `503` for a failed job. With `opening=true`, checks only the prepared opening and returns `204` if it exceeds the prefetch size limit. [Release verification](../../../scripts/speech/README.md#release-verification)
 - POST `/ai/chats/:chatId/messages` (auth) — Body: `message` (1–4000 chars), `clientRequestId` (req). Creates/persists one user message, one empty pending assistant message, and one generation request. Duplicate completed/pending requests return existing state. Duplicate failed requests return failed state with `retryRequired`; use retry endpoint.
 - POST `/ai/chats/:chatId/requests/:requestId/retry` (auth) — Atomically retries a failed generation request without duplicating the user or assistant message.
-- GET `/ai/chats/:chatId/citations/:citationId` (auth) — Stage 4 citation preview. Verifies chat ownership and citation/message/attempt relationships, then returns bounded historical excerpt metadata. Does not expose private storage bucket/path or full original files.
+- GET `/ai/chats/:chatId/citations/:citationId` (auth) — Stage 4 citation preview. Returns a bounded excerpt for the current answer and active approved source only. Missing, withdrawn, changed or inaccessible citations return 404. No private storage locations or full files are returned.
 - GET `/ai/recommendations` (auth) — Returns `{ recommendations: [{ title, body }] }` for the current learner. The [handler](./ai/recommendations/route.ts) reuses recent advice and can generate and save more using progress data. Do not use this endpoint as a read-only health check.
 - POST `/ai/recommendations` (auth) — Body: `subjectId?`, `topicId?`, `context?` (string). Checks each supplied ID for existence and saves a new recommendation. Returns `{ recommendation }`.
 - POST `/ai/questions/create` (auth) — Body: `questionText` (req), `subjectId?`, `topicId?`. Creates thread + first user message, generates/saves AI reply, returns `{ question, messages: [userMessage, aiMessage] }`.
@@ -107,7 +107,7 @@ status and use the saved request ID for an explicit retry.
 
 General-chat note: `/ai/chats/*` provides persistence, ownership checks, idempotency, retry-safe lifecycle tracking, and a provider-neutral chat adapter. With grounded chat disabled, answers are not based on approved Study Buddy resources and must not be described as verified or citation-backed.
 
-Grounded-chat note: the Stage 4 TEACH path and citation preview route exist but are **not approved for enablement**. Keep `AI_GROUNDED_CHAT_ENABLED=false`. Stage 4.1's capability pipeline is evaluation-only and is not wired into ordinary chat. HINT, SOLVE, MARK, public web search, and unrestricted fallback are not implemented.
+Grounded-chat note: the Stage 4 TEACH path and citation preview route exist but are **not approved for enablement**. Keep `AI_GROUNDED_CHAT_ENABLED=false`. The capability pipeline can be tested through the development chat service; it is not selectable by the client or available in production. HINT, SOLVE, MARK, public web search, and unrestricted fallback are not implemented.
 
 Past Questions
 --------------

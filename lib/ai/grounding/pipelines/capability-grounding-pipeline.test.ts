@@ -19,6 +19,7 @@ import type {
   VectorSearchInput,
 } from "@/lib/resources/retrieval/types";
 import { getSelectedGroundingPipeline } from "../config";
+import { FakeEmbeddingProvider } from "@/lib/ai/embeddings/fake-provider";
 import { CapabilityGroundingPipeline } from "./capability-grounding-pipeline";
 import { selectGroundingPipeline } from "./select-grounding-pipeline";
 import type {
@@ -351,7 +352,66 @@ async function runPipeline(input: {
   return { outcome, provider, repository };
 }
 
+describe("grounded query embedding identity", () => {
+  const active: ResourceEmbeddingConfiguration = {
+    id: "current", provider: "fake", model: "fixture", dimensions: 4, embeddingVersion: 1,
+    status: "ACTIVE", createdAt: new Date(), updatedAt: new Date(), activatedAt: new Date(),
+    retiredAt: null, eligibleChunkCount: 1, completedChunkCount: 1, failedChunkCount: 0,
+  };
+  it.each([{ model: "other" }, { provider: "other" }, { dimensions: 5 }, { embeddingVersion: 2 }])(
+    "rejects a mismatched index before egress: %o", async mismatch => {
+      const searchRepository = new FakeSearchRepository([]);
+      vi.spyOn(searchRepository, "getActiveEmbeddingConfiguration").mockResolvedValue({ ...active, ...mismatch });
+      const embeddingProvider = new FakeEmbeddingProvider(active);
+      const embed = vi.spyOn(embeddingProvider, "embedQuery");
+      const provider = new RecordingStructuredProvider();
+      const result = await new CapabilityGroundingPipeline({ searchRepository, embeddingProvider })
+        .generate({ context: context(), provider });
+      expect(result.kind).toBe("FAILED");
+      expect(embed).not.toHaveBeenCalled();
+      expect(searchRepository.hybridInputs).toHaveLength(0);
+      expect(provider.structuredInputs).toHaveLength(0);
+    }
+  );
+  it("pins a matching query to the checked configuration", async () => {
+    const searchRepository = new FakeSearchRepository([]);
+    vi.spyOn(searchRepository, "getActiveEmbeddingConfiguration").mockResolvedValue(active);
+    await new CapabilityGroundingPipeline({ searchRepository, embeddingProvider: new FakeEmbeddingProvider(active) })
+      .generate({ context: context(), provider: new RecordingStructuredProvider() });
+    expect(searchRepository.hybridInputs[0].configurationId).toBe(active.id);
+  });
+});
+
 describe("formula evidence integrity", () => {
+  const other = "Power: P = V x I, where P is power, V is voltage and I is current.";
+  const explain = "State the formula for pressure and explain its symbols.";
+
+  it.each([
+    "Pressure: P = F / A. " + other,
+    other + " Pressure: P = F / A.",
+    "Pressure: P = F / A, where P is pressure and F is force.",
+  ])("requires a matching definition for every requested symbol: %s", async (content) => {
+    const { outcome, provider } = await runPipeline({ message: explain, chunks: [retrievedChunk(content)] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it.each([". ", "; "])("binds only the selected expression's symbols across %j", async (separator) => {
+    const { outcome, provider } = await runPipeline({
+      message: explain,
+      chunks: [retrievedChunk("Pressure: P = F / A, where P is pressure, F is force and A is area" + separator + other)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    const contract = extractJsonBlock(provider.structuredInputs[0], "formula_contract");
+    expect(contract.allowedSymbols).toHaveLength(3);
+    expect(contract.requiredFacetIds).toHaveLength(3);
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("P means pressure.");
+    expect(outcome.content).toContain("F means force.");
+    expect(outcome.content).toContain("A means area.");
+    expect(outcome.content).not.toMatch(/power|voltage|current/i);
+  });
+
   it("never authorises a sibling equation's optional meaning for a shared letter", async () => {
     const { outcome, provider } = await runPipeline({
       message: "State the formula for pressure.",
@@ -375,6 +435,15 @@ describe("formula evidence integrity", () => {
     for (const line of ["V means voltage.", "I means current.", "R means resistance."]) {
       expect(outcome.content).toContain(line);
     }
+  });
+
+  it.each(["", " Distance means length travelled."])("requires all requested word meanings: %j", async (extra) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Give the formula for speed and define the variables.",
+      chunks: [retrievedChunk("Speed = distance / time." + extra)],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
   });
 
   it("renders and cites requested word meanings from a separate source", async () => {
@@ -404,6 +473,86 @@ describe("formula evidence integrity", () => {
 });
 
 describe("calculation integrity", () => {
+  it.each([89, 90])("does not split a decimal intermediate from the final result %i", async (value) => {
+    const { outcome } = await runPipeline({
+      message: "Calculate the simple interest.",
+      chunks: [retrievedChunk(
+        "Simple interest formula: I = P x R x T / 100. For the loan example, " +
+        "P is 900, R is 5 percent, and T is 2 years, so I = 900.0 x 5 x 2 / 100 = " + value + "."
+      )],
+    });
+    if (value === 90) expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("= 90.") });
+    else expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
+  it.each([89, 90])("checks a directly stated interest result of %i against the method", async (value) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Calculate the simple interest.",
+      chunks: [retrievedChunk(
+        "Simple interest formula: I = P x R x T / 100. For the loan example, " +
+        "P is 900, R is 5 percent, and T is 2 years, so I = " + value + "."
+      )],
+    });
+    expect(provider.structuredInputs).toHaveLength(0);
+    if (value === 90) expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("90") });
+    else expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
+  it.each([89, 90])("checks the worked reference %i locally before reporting readiness", async (value) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Calculate the simple interest.",
+      chunks: [retrievedChunk(
+        "Simple interest formula: I = P x R x T / 100. For the loan example, " +
+        "P is 900, R is 5 percent, and T is 2 years, so I = 900 x 5 x 2 / 100 = " + value + "."
+      )],
+    });
+    expect(provider.structuredInputs).toHaveLength(0);
+    if (value === 90) {
+      expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("90") });
+    } else {
+      expect(outcome).toMatchObject({ kind: "INSUFFICIENT_CONTEXT", citations: [] });
+      expect(outcome.diagnostics?.answerabilityDecision?.calculationReadiness?.reasons)
+        .toContain("REFERENCE_RESULT_MISMATCH");
+    }
+  });
+
+  it.each([
+    "A 20 percent discount on 500 is 99. The new price after the discount is 401.",
+    "A 20 percent discount on 500 is 100. The new price after the discount is 410.",
+    "A 10 percent discount on 80 is 12, so the sale price is 68.",
+    "A 20 percent discount on 500 is 100, and the sale price is 410.",
+    "A 20 percent discount on 500 is 100, and the sale price is $410.",
+    "A 20 percent discount on 500 is 100. The new price is NGN 410.",
+    "A 20 percent discount on 10,000 is 2,000; this makes the new price 8,500.",
+  ])("does not authorise a contradictory percentage example: %s", async (text) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Calculate the sale price after a 20 percent discount on 500.",
+      chunks: [retrievedChunk(text)],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("checks a worked increase using its own values, not the student's inputs", async () => {
+    const { outcome } = await runPipeline({
+      message: "Calculate the new value after a 10 percent increase on 80.",
+      chunks: [retrievedChunk("A 20 percent increase on 100 is 20, so the new value is 120.")],
+    });
+    expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("88") });
+  });
+
+  it.each([
+    "A 20 percent discount on 10000 is 2,000. The new price is 8,000.",
+    "A 20 percent discount on 10,000 is 2,000. The new price is 8,000.",
+    "A 20 percent discount on 500 is 100. A 10 percent increase on 100 is 42.",
+  ])("preserves independently valid discount methods: %s", async (text) => {
+    const { outcome } = await runPipeline({
+      message: "Calculate the sale price after a 20 percent discount on 500.",
+      chunks: [retrievedChunk(text)],
+    });
+    expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("400") });
+  });
+
   const discount = "A percentage discount subtracts the percentage amount from the original value.";
 
   it.each([
@@ -416,7 +565,7 @@ describe("calculation integrity", () => {
     if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("sale price = " + price + ".");
   });
 
-  it.each(["The discount rate is unknown.", "A percentage discount is not specified."])(
+  it.each(["The discount rate is unknown.", "A percentage discount is not specified.", "The discount rate reduces uncertainty."])(
     "rejects a mention without a discount method: %s", async (content) => {
       const { outcome } = await runPipeline({
         message: "Calculate the sale price after a 20 percent discount on 500.",
@@ -459,6 +608,123 @@ describe("calculation integrity", () => {
 });
 
 describe("capability evidence authority", () => {
+  it.each([
+    "For Question 8 from Paper 1 or Paper 2, state the formula for pressure.",
+    "For Question 8 from Paper I or Paper II, state the formula for pressure.",
+    "For Question 8 from 2021 or 2022, state the formula for pressure.",
+    "For Question 8 or Question 9, state the formula for pressure.",
+  ])("clarifies conflicting question references before retrieval: %s", async (message) => {
+    const { outcome, repository, provider } = await runPipeline({
+      message, chunks: [retrievedChunk("Pressure: P = force / area.")],
+    });
+    expect(outcome).toMatchObject({ kind: "INSUFFICIENT_CONTEXT", content: expect.stringMatching(/year.*paper/i) });
+    expect(repository.hybridInputs).toHaveLength(0);
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it.each(["Past Exam 2022 Paper 1", "Past questions", "Physics Paper 2"])(
+    "excludes an uploaded unnumbered exam solution labelled %s", async (resourceTitle) => {
+      const { outcome, provider } = await runPipeline({
+        message: "State the formula for pressure.",
+        chunks: [retrievedChunk("Worked solution. Pressure: P = force x area.", {
+          chunkType: "WORKED_SOLUTION", resourceTitle,
+        })],
+      });
+      expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+      expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+      expect(provider.structuredInputs).toHaveLength(0);
+    }
+  );
+
+  it("retains a non-exam worked example", async () => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for pressure.",
+      chunks: [retrievedChunk("Worked solution. Pressure: P = force / area.", {
+        chunkType: "WORKED_SOLUTION", resourceTitle: "Physics revision",
+      })],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it.each([
+    ["PAST_QUESTION", "UPLOAD"],
+    ["PAST_QUESTION", "LEGACY_PAST_QUESTION"],
+    ["CONTENT_SECTION", "LEGACY_PAST_QUESTION"],
+    ["MARK_SCHEME", "UPLOAD"],
+  ] as const)("keeps unnumbered %s from %s out of lessons even if returned by search", async (chunkType, sourceKind) => {
+    const { outcome, repository, provider } = await runPipeline({
+      message: "State the formula for speed.",
+      chunks: [retrievedChunk("Speed = distance / time.", { chunkType, sourceKind })],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+    expect(provider.structuredInputs).toHaveLength(0);
+    const filters = repository.hybridInputs[0].filters;
+    expect(filters?.sourceKinds).toEqual(["UPLOAD"]);
+    expect(filters?.chunkTypes).toContain("FORMULA_REFERENCE");
+    expect(filters?.chunkTypes).not.toContain("MARK_SCHEME");
+    expect(filters?.chunkTypes).not.toContain("PAST_QUESTION");
+  });
+
+  it("allows matching legacy evidence for the actual question, not a lesson", async () => {
+    const { outcome, repository } = await runPipeline({
+      message: "Explain Question 12 from 2024.",
+      chunks: [retrievedChunk("Question 12. Answer: 9.", {
+        chunkType: "PAST_QUESTION", sourceKind: "LEGACY_PAST_QUESTION", resourceTitle: "2024",
+      })],
+    });
+    expect(repository.hybridInputs[0].filters?.sourceKinds).toBeUndefined();
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(1);
+  });
+
+  it.each([
+    ["Explain Question 8.", "2021", "2022"],
+    ["Explain Question 8 from 2022.", "2022 Paper 1", "2022 Paper 2"],
+    ["Explain Question 8 from 2022.", "2022 Paper I", "2022 Paper II"],
+    ["Explain Question 8.", "2022", ""],
+  ])("asks for the paper before selecting ambiguous keys: %s / %s / %s", async (message, first, second) => {
+    const { outcome, provider } = await runPipeline({
+      message,
+      chunks: [first, second].map((paper, index) => retrievedChunk("Question 8. Answer: 15.", {
+        id: String(index), resourceTitle: "Science " + paper, chunkType: "MARK_SCHEME",
+      })),
+    });
+    expect(outcome).toMatchObject({ kind: "INSUFFICIENT_CONTEXT", content: expect.stringMatching(/year.*paper/i) });
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it.each([
+    ["2022 Paper II", "2022 Paper 2", "Question 8. Answer: 15."],
+    ["2022 Paper 2", "2022 Paper II", "Question 8. Answer: 15."],
+    ["2022 Paper 2", "2022 Paper 2", "Question 8. A prize is 2000 naira. Answer: 15."],
+    ["2022 Paper 2, mentioning a prize of 2000 naira", "2022 Paper 2", "Question 8. Answer: 15."],
+  ])("matches paper identifiers separately from operands: %s / %s", async (requested, paper, content) => {
+    const { outcome } = await runPipeline({
+      message: "Explain Question 8 from " + requested + ".",
+      chunks: [retrievedChunk(content, { chunkType: "MARK_SCHEME", resourceTitle: "Science " + paper })],
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(1);
+  });
+
+  it("does not mistake a numeric answer for the exam year", async () => {
+    const { outcome } = await runPipeline({
+      message: "Explain Question 8 from 2000.",
+      chunks: [retrievedChunk("Question 8. Answer: 2000.", { chunkType: "MARK_SCHEME" })],
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+  });
+
+  it("selects the requested paper even when the other answer is identical", async () => {
+    const { outcome } = await runPipeline({
+      message: "Explain Question 8(b) from 2022 Paper 2.",
+      chunks: ["1", "2"].map(id => retrievedChunk("Question 8b. Answer: 15.", {
+        id, resourceTitle: "Science 2022 Paper " + id, chunkType: "MARK_SCHEME",
+      })),
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities?.map(c => c.resourceChunkId)).toEqual(["2"]);
+  });
+
   const message = "State the formula for pressure.";
   const lesson = retrievedChunk("Pressure: P = force / area.", { id: "lesson" });
   const key = retrievedChunk("Question 37. Answer: C. Pressure: P = force x area.", {
@@ -623,6 +889,36 @@ describe("capability evidence authority", () => {
       ],
     });
     expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it.each(["count", "tokens", "resource"])("checks conflicts before the %s limit", async (boundary) => {
+    const padding = Array.from({ length: boundary === "count" ? 5 : 2 }, (_, i) =>
+      retrievedChunk("Introduction " + i + ".", {
+        id: "intro-" + i, resourceId: boundary === "resource" ? lesson.resourceId : "book-" + i,
+      })
+    );
+    const contrary = retrievedChunk(
+      "Pressure: P = force x area." + (boundary === "tokens" ? " Introduction.".repeat(900) : ""),
+      { id: "contrary", resourceId: boundary === "resource" ? lesson.resourceId : "another-book" }
+    );
+    const { outcome, provider } = await runPipeline({ message, chunks: [lesson, ...padding, contrary] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(outcome.diagnostics?.answerabilityDecision?.refusalReason).toBe("UNRESOLVED_CONFLICT");
+    expect(outcome.diagnostics?.validatedEvidenceUnits).toEqual([]);
+    expect(outcome.diagnostics?.evidenceCapabilities?.map(c => c.resourceChunkId)).not.toContain("contrary");
+  });
+
+  it("does not promote unselected evidence to support or use a different topic to veto", async () => {
+    const padding = Array.from({ length: 6 }, (_, i) =>
+      retrievedChunk("Introduction " + i + ".", { id: "intro-" + i, resourceId: "book-" + i })
+    );
+    const missing = await runPipeline({ message, chunks: [...padding, lesson] });
+    expect(missing.outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    const unrelated = retrievedChunk("Pressure: P = force x area.", { id: "other", topicId: "another-topic" });
+    const { outcome } = await runPipeline({ message, chunks: [lesson, ...padding, unrelated] });
+    expect(outcome.kind).toBe("COMPLETED");
+    expect(outcome.diagnostics?.validatedEvidenceUnits?.map(u => u.resourceChunkId)).toEqual(["lesson"]);
   });
 
   it("never interprets an explicitly empty resource scope as all resources", async () => {

@@ -620,6 +620,7 @@ function buildFormulaVariableRequirement(
         requestedFact: `${concept || context.contextConcept || "formula"} variables`,
         requestedFacet: "DEFINITION",
         requestedAction: "DEFINE_VARIABLES",
+        formulaContext: context.currentFormula ?? context.contextFormula,
       },
     ],
   };
@@ -813,12 +814,34 @@ export function questionReferences(text: string) {
     }));
 }
 
+export function paperNumbers(text: string) {
+  const roman = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+  const pattern = /\bpaper\s*#?\s*(\d{1,2}|VIII|VII|VI|IV|IX|V|X|I{1,3})\b/gi;
+  return new Set(Array.from(text.matchAll(pattern), match => {
+    const index = roman.indexOf(match[1].toUpperCase());
+    return String(index >= 0 ? index + 1 : Number(match[1]));
+  }));
+}
+
+// A number in the body is not exam metadata just because it looks like a year.
+export function referencedExamYears(text: string) {
+  return Array.from(text.matchAll(/\b(?:19|20)\d{2}\b/g)).flatMap(match => {
+    const index = match.index ?? 0;
+    const before = text.slice(0, index);
+    const after = text.slice(index + match[0].length);
+    const examContext = /\b(?:waec|wassce|neco|exam|paper|year)\s+$/i.test(before) ||
+      /\b(?:question|q)\s*#?\s*\d{1,3}(?:[a-z]|\([a-z]\))?\s*(?:,|from|in|of|\()?\s*(?:the\s+)?$/i.test(before) ||
+      /^\s+(?:paper|exam|question|q\d)/i.test(after);
+    return examContext ? [match[0]] : [];
+  });
+}
+
 function extractQuestionReference(question: string): RequestRequirements["questionReference"] {
   // Only an active question reference can grant access to answer material.
   // Never use the retrieval query, which may contain unrelated context.
   const task = question.replace(/"[^"]*"/g, " ");
   const references = questionReferences(task);
-  if (references.length !== 1) return undefined;
+  if (!references.length) return undefined;
   const [reference] = references;
   const before = task.slice(0, reference.index).trim();
   if (before && !/^(?:for|in|from|answer|solve|explain|review)\b[^.!?;]*$/i.test(before) &&
@@ -826,9 +849,18 @@ function extractQuestionReference(question: string): RequestRequirements["questi
     return undefined;
   }
   if (/\b(?:not|ignore|except|exclude|disregard|without)\b/i.test(before)) return undefined;
-  const years = [...new Set(task.match(/\b(?:19|20)\d{2}\b/g))];
-  if (years.length > 1) return undefined;
-  return { number: reference.number, ...(years.length ? { year: years[0] } : {}) };
+  // Keep uncertain dates conservative but exclude clearly monetary operands.
+  const dateContext = task.replace(/(?:\p{Sc}|\bNGN)\s*\d+|\b\d+\s*(?:naira|dollars|pounds)\b/giu, " ");
+  const years = [...new Set(dateContext.match(/\b(?:19|20)\d{2}\b/g))];
+  const papers = [...paperNumbers(task)];
+  if (references.length > 1 || years.length > 1 || papers.length > 1) {
+    return { number: reference.number, ambiguous: true };
+  }
+  return {
+    number: reference.number,
+    ...(years.length ? { year: years[0] } : {}),
+    ...(papers.length ? { paper: papers[0] } : {}),
+  };
 }
 
 function buildReferencedAnswerRequirement(question: string): RequirementDraft | undefined {

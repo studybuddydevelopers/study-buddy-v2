@@ -21,9 +21,18 @@ Buddy resources or as carrying verified citations.
   files and storage locations are not returned.
 - Stage 4.1 adds a capability-based pipeline for development evaluation. It
   extracts request requirements and evidence capabilities, decides whether the
-  whole request can be answered, and uses a narrower output validator. This
-  path is **not wired into normal chat requests**. Production pipeline
-  selection remains legacy, and grounded chat itself remains disabled.
+  whole request can be answered, and uses a narrower output validator. Opted-in
+  development chat can now test it through the same message, retry, and
+  citation storage path. Production selection stays legacy. Grounded chat
+  remains disabled; neither request bodies nor clients select a pipeline.
+
+For an isolated development check use the [chat service tests](../lib/ai/chats/chat-service.test.ts)
+with fake providers. In capability mode, unclassified questions cannot search
+the corpus and titles are local. Only validated source mappings cross into
+the existing persistence contract; evaluator diagnostics are not chat records.
+Keep the pipeline fingerprint separate from the application revision and
+record both when checking the integration. The evaluator never inherits the
+chat service's development selection.
 
 No HINT, SOLVE, or MARK tutor mode, unrestricted web search, or unrestricted
 model-memory fallback is part of this release.
@@ -152,6 +161,32 @@ real keyword and vector queries but synthetic documents, fake embeddings
 and fake chat. Two insertion orders changed selected order in only two of
 24 pairs. This is not evidence of general order independence or live model
 quality. Keep grounding disabled pending further review and acceptance.
+
+## Identity review
+
+On 26 December 2026, the follow-up evaluation candidate `5479bc7` passed
+1,807 offline tests in 140 files, TypeScript and the production build.
+Lint retained the two existing unused-helper warnings. The original review
+examples were checked with synthetic inputs. A separate AI reviewer verified
+the follow-up corrections, not the quality of real model answers.
+
+- An explicit formula identity limits which definitions can be selected.
+  Requested meanings need their own evidence. Calculations check displayed
+  values against executed steps before returning an answer.
+- Lesson searches restrict source types. Question searches preserve distinct
+  sources until paper and subpart checks. Multiple plausible papers require
+  clarification. These checks operate on the retrieved candidates; they
+  cannot establish uniqueness across the entire corpus.
+- Eligible conflicts can veto an answer even outside the generation budget.
+  Only budgeted evidence can support an answer. This is not proof that all
+  contradictory material will be retrieved or recognized.
+
+The previous isolated run used a different migration set. Do not apply its
+result to this candidate or weaken the schema check. Use a separately
+approved disposable environment matching the candidate and verify both
+search paths, authorization, conflict handling and cleanup. Keep the
+legacy default and grounded chat disabled. See the
+[continuation checkpoint](AI_CONTINUATION.md#latest-offline-candidate).
 
 ## Boundaries And Operations
 

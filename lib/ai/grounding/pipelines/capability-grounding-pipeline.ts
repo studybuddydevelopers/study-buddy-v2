@@ -5,12 +5,12 @@ import type {
   StructuredChatModelProvider,
 } from "@/lib/ai/chat/types";
 import { supportsStructuredGeneration } from "@/lib/ai/chat/types";
-import { getConfiguredEmbeddingProvider } from "@/lib/ai/embeddings/provider";
+import { embedConfiguredQuery } from "@/lib/ai/embeddings/provider";
 import { PostgresResourceSearchRepository } from "@/lib/resources/retrieval/postgres-resource-search-repository";
 import type {
   RetrievedChunk,
 } from "@/lib/resources/retrieval/types";
-import { DEFAULT_EVIDENCE_TOKEN_BUDGET, DEFAULT_MAX_EVIDENCE_CHUNKS, selectGroundingEvidence } from "../evidence";
+import { DEFAULT_EVIDENCE_TOKEN_BUDGET, DEFAULT_MAX_EVIDENCE_CHUNKS, selectGroundingEvidence, type LabeledEvidence } from "../evidence";
 import {
   CAPABILITY_GROUNDED_PROMPT_VERSION,
   CAPABILITY_GROUNDING_VERSION,
@@ -73,11 +73,9 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
 
   async generate(input: {
     context: GroundingPipelineContext;
-    provider: StructuredChatModelProvider;
-  }): Promise<CapabilityGroundingOutcome>;
-  async generate(input: {
-    context: GroundingPipelineContext;
     provider: Parameters<GroundingPipeline["generate"]>[0]["provider"];
+    // Request-local provenance for persistence. Never put source bodies in diagnostics.
+    onSelection?: (items: LabeledEvidence[], configurationId: string | null) => void;
   }): Promise<CapabilityGroundingOutcome> {
     const requestRequirements = extractRequestRequirements({
       requestId: input.context.generationRequestId,
@@ -93,9 +91,14 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       recentMessages: input.context.recentMessages,
     });
 
-    let candidates: RetrievedChunk[];
+    let candidates: RetrievedChunk[] = [];
+    let configurationId: string | null = null;
     try {
-      candidates = await this.retrieve(input.context, retrievalQuery);
+      if (!requestRequirements.questionReference?.ambiguous && input.context.retrievalResourceIds?.length !== 0) {
+        const retrieval = await this.retrieve(input.context, retrievalQuery, Boolean(requestRequirements.questionReference));
+        candidates = retrieval.candidates;
+        configurationId = retrieval.configurationId;
+      }
     } catch (error) {
       return {
         kind: "FAILED",
@@ -120,7 +123,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       };
     }
 
-    const { eligible, excluded } = partitionQuestionEvidence(candidates, requestRequirements);
+    const { eligible, excluded, ambiguous } = partitionQuestionEvidence(candidates, requestRequirements);
     const selectedEvidence = selectGroundingEvidence({
       candidates: eligible,
       questionReference: requestRequirements.questionReference,
@@ -129,24 +132,32 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       tokenBudget: DEFAULT_EVIDENCE_TOKEN_BUDGET,
       maxChunks: DEFAULT_MAX_EVIDENCE_CHUNKS,
     });
-    const authorizedChunks = selectedEvidence.map<AuthorizedEvidenceChunk>((item) => ({
-      resourceChunkId: item.chunk.id,
-      sourceLabel: item.sourceLabel,
-      subjectId: item.chunk.subjectId ?? "",
-      topicId: item.chunk.topicId ?? undefined,
-      title: item.chunk.title ?? item.chunk.resourceTitle,
-      content: item.chunk.content,
+    input.onSelection?.(selectedEvidence, configurationId);
+    // Check the whole eligible retrieval window for contradictions. Only
+    // budgeted chunks can support an answer or acquire a citation label.
+    const labels = new Map(selectedEvidence.map(item => [item.chunk.id, item.sourceLabel]));
+    const authorizedChunks = eligible.map<AuthorizedEvidenceChunk>((chunk) => ({
+      resourceChunkId: chunk.id,
+      sourceLabel: labels.get(chunk.id) ?? "CONFLICT_ONLY",
+      subjectId: chunk.subjectId ?? "",
+      topicId: chunk.topicId ?? undefined,
+      title: chunk.title ?? chunk.resourceTitle,
+      content: chunk.content,
     }));
-    const evidenceCapabilities = extractEvidenceCapabilities({ chunks: authorizedChunks });
+    const windowCapabilities = extractEvidenceCapabilities({ chunks: authorizedChunks });
+    const evidenceCapabilities = windowCapabilities.filter(item => labels.has(item.resourceChunkId));
     const conflicts = [
-      ...detectCapabilityConflicts(evidenceCapabilities),
-      ...reviewedFormulaConflicts(excluded, evidenceCapabilities, this.options.reviewedAnswerKeyFormulas),
+      ...detectCapabilityConflicts(windowCapabilities),
+      ...reviewedFormulaConflicts(excluded, windowCapabilities, this.options.reviewedAnswerKeyFormulas),
     ];
     const answerabilityDecision = decideAnswerability({
       requestRequirements,
       evidenceCapabilities,
       conflicts,
     });
+    if (ambiguous && answerabilityDecision.refusalReason === "MISSING_REQUIRED_EVIDENCE") {
+      answerabilityDecision.refusalReason = "AMBIGUOUS_QUESTION";
+    }
     const taskOutputMode = selectTaskOutputMode({
       requestRequirements,
       answerabilityDecision,
@@ -292,22 +303,30 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
 
   private async retrieve(
     context: GroundingPipelineContext,
-    retrievalQuery: string
-  ): Promise<RetrievedChunk[]> {
-    if (context.retrievalResourceIds?.length === 0) return [];
+    retrievalQuery: string,
+    preserveQuestionSources: boolean
+  ) {
     const searchRepository =
       this.options.searchRepository ?? new PostgresResourceSearchRepository();
     const activeConfiguration = await searchRepository.getActiveEmbeddingConfiguration();
     const queryEmbedding = activeConfiguration
-      ? await (this.options.embeddingProvider ?? getConfiguredEmbeddingProvider()).embedQuery(
-          retrievalQuery
-        )
+      ? await embedConfiguredQuery(retrievalQuery, activeConfiguration, this.options.embeddingProvider)
       : undefined;
 
-    return searchRepository.hybridSearch({
+    const candidates = await searchRepository.hybridSearch({
+      configurationId: activeConfiguration?.id,
+      preserveQuestionSources,
       query: retrievalQuery,
       queryEmbedding,
       filters: {
+        // Trusted review-only keys must remain visible to the conflict
+        // check. Partitioning still prevents them from supplying lessons.
+        ...(!preserveQuestionSources && !this.options.reviewedAnswerKeyFormulas?.length
+          ? {
+              sourceKinds: ["UPLOAD"],
+              chunkTypes: ["CONTENT_SECTION", "WORKED_SOLUTION", "FORMULA_REFERENCE", "SYLLABUS_OBJECTIVE"],
+            }
+          : {}),
         ...(context.subjectId ? { subjectId: context.subjectId } : {}),
         ...(context.topicId ? { topicId: context.topicId } : {}),
         ...(context.retrievalResourceIds?.length
@@ -318,6 +337,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       vectorLimit: BRANCH_CANDIDATE_LIMIT,
       limit: RETRIEVAL_CANDIDATE_LIMIT,
     });
+    return { candidates, configurationId: activeConfiguration?.id ?? null };
   }
 
   private async generateStructuredCalculation(input: {
@@ -330,7 +350,12 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       answerabilityDecision: input.diagnosticsBase.answerabilityDecision,
       evidenceCapabilities: input.diagnosticsBase.evidenceCapabilities,
     });
-    const execution = executeCalculationPlan(contract);
+    const readiness = input.diagnosticsBase.answerabilityDecision.calculationReadiness;
+    const execution = readiness?.status === "READY" && readiness.trace
+      ? { ok: true as const, trace: readiness.trace }
+      : readiness?.status === "INTERNAL_FAILURE"
+        ? { ok: false as const, failure: { reasons: readiness.reasons } }
+        : executeCalculationPlan(contract);
     if (!execution.ok) {
       const failureClassification = classifyCalculationPlanFailureReasons(
         execution.failure.reasons
@@ -361,7 +386,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       }
       return {
         kind: "FAILED",
-        failureCode: AiGenerationFailureCode.INVALID_PROVIDER_RESPONSE,
+        failureCode: AiGenerationFailureCode.INTERNAL_ERROR,
         diagnostics,
       };
     }
@@ -380,7 +405,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
     if (!rendered.validation.supported) {
       return {
         kind: "FAILED",
-        failureCode: AiGenerationFailureCode.INVALID_PROVIDER_RESPONSE,
+        failureCode: AiGenerationFailureCode.INTERNAL_ERROR,
         diagnostics,
       };
     }
@@ -905,6 +930,8 @@ function uniqueStrings(values: string[]): string[] {
 
 function refusalMessage(reason: CapabilityPipelineDiagnostics["answerabilityDecision"]["refusalReason"]) {
   switch (reason) {
+    case "AMBIGUOUS_QUESTION":
+      return "Which exam year and paper do you mean? Please include the question number and any subpart.";
     case "UNRESOLVED_CONFLICT":
       return "I don’t have a reliable approved source answer for that yet because the available StudyBuddy evidence conflicts.";
     case "UNSAFE_REQUEST":

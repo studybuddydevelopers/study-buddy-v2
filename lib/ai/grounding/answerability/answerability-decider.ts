@@ -179,7 +179,9 @@ function downgradeCalculationReadiness(
     ...decision,
     classification: "INSUFFICIENT_CONTEXT",
     validatedEvidenceUnits: [],
-    refusalReason: "MISSING_REQUIRED_EVIDENCE",
+    refusalReason: reasons.includes("REFERENCE_RESULT_MISMATCH")
+      ? "UNRESOLVED_CONFLICT"
+      : "MISSING_REQUIRED_EVIDENCE",
     requirementResults: decision.requirementResults.map((result) => ({
       ...result,
       status: "MISSING",
@@ -1054,9 +1056,11 @@ function evaluateFactLookupRequirement(
   requirement: RequestRequirement,
   context: MatchContext
 ): RequirementMatch {
-  const formulaVariableSupport = findFormulaVariableSupport(requirement, context);
-  if (formulaVariableSupport.length > 0) {
-    return buildMatch(requirement.id, "SUPPORTED", formulaVariableSupport);
+  if (requirement.requestedAction === "DEFINE_VARIABLES") {
+    const support = findFormulaVariableSupport(requirement, context);
+    return support.length
+      ? buildMatch(requirement.id, "SUPPORTED", support)
+      : buildMatch(requirement.id, "MISSING", [], ["formula variable definitions"]);
   }
 
   const conditionSupport = findConditionFactSupport(requirement, context);
@@ -2032,21 +2036,6 @@ function formulaMatchesRequirement(
     context.formulas.filter((candidate) => candidate.outputQuantity === outputSymbol).length === 1;
 }
 
-function formulaVariableTerms(formula: FormulaCapability): string[] {
-  const expressionTerms = toSemanticTokens(formula.expression).filter((token) => {
-    if (/^\d+$/.test(token)) return false;
-    if (["area", "force", "power", "voltage", "density", "speed"].includes(token)) {
-      return false;
-    }
-    return token.length > 1;
-  });
-  const inputTerms = formula.requiredInputs.map(normalizedText).filter(Boolean);
-  const symbolMeaningTerms = formula.symbolDefinitions.flatMap((symbol) =>
-    toSemanticTokens(symbol.meaning ?? "")
-  );
-  return uniqueStrings([...expressionTerms, ...inputTerms, ...symbolMeaningTerms]);
-}
-
 function findPositiveSymbolDefinitionForRequirement(
   normalizedSymbol: string,
   requirement: RequestRequirement,
@@ -2337,59 +2326,42 @@ function findFormulaVariableSupport(
   requirement: RequestRequirement,
   context: MatchContext
 ): CapabilitySupportRef[] {
-  const requested = normalizedText(
-    `${requirement.requestedFact ?? ""} ${requirement.targetConcepts.join(" ")}`
-  );
-  if (!/\b(?:variables?|symbols?)\b/.test(requested)) return [];
-
   const formula = findFormula(requirement, context);
   if (!formula) return [];
 
-  const formulaTerms = formulaVariableTerms(formula);
-  const supportingFacts = context.explicitFacts.filter((fact) => {
-    if (fact.polarity !== "POSITIVE") return false;
-    const factText = normalizedText(`${fact.factKey} ${fact.factText}`);
-    return formulaTerms.some((term) => factText.includes(term));
-  });
-  const supportingDefinitions = context.definitions.filter((definition) => {
-    if (definition.polarity !== "POSITIVE") return false;
-    const definitionText = normalizedText(
-      `${definition.canonicalConcept.label} ${definition.definitionText} ${definition.evidenceSpan.text}`
+  const refs = [supportRef(requirement.id, formula.id, ["FORMULA"])];
+  for (const symbol of formula.symbols) {
+    const definition = findPositiveSymbolDefinitionForRequirement(
+      symbol.normalized, requirement, formula, context
     );
-    return formulaTerms.some((term) => definitionText.includes(term));
-  });
-  const supportingSymbols = context.symbols.filter((symbol) => {
-    if (symbol.polarity !== "POSITIVE") return false;
-    if (
-      requirement.formulaContext &&
-      !findPositiveSymbolDefinitionInFormulaContext(
-        symbol.symbol.normalized,
-        formula,
-        context
-      )
-    ) {
-      return false;
-    }
-    const symbolText = normalizedText(
-      `${symbol.symbol.display} ${symbol.symbol.normalized} ${symbol.meaning ?? ""} ${symbol.evidenceSpan.text}`
-    );
-    return formulaTerms.some(
-      (term) =>
-        symbol.symbol.normalized === normalizeSymbol(term)?.normalized ||
-        symbolText.includes(term)
-    );
-  });
+    if (!definition?.meaning) return [];
+    refs.push(supportRef(requirement.id, definition.id, ["SYMBOL"]));
+  }
+  if (formula.symbols.length) return uniqueSupportRefs(refs);
 
-  return uniqueSupportRefs([
-    supportRef(requirement.id, formula.id, ["FORMULA"]),
-    ...supportingDefinitions.map((definition) =>
-      supportRef(requirement.id, definition.id, ["DEFINE"])
-    ),
-    ...supportingSymbols.map((symbol) =>
-      supportRef(requirement.id, symbol.id, ["SYMBOL"])
-    ),
-    ...supportingFacts.map((fact) => supportRef(requirement.id, fact.id, ["DEFINE"])),
-  ]);
+  // Word equations can name their operands directly. Link definitions by
+  // whole operand, never by a letter occurring inside an unrelated word.
+  const operands = (formula.expression.split("=")[1] ?? "").replaceAll("/", " ");
+  const terms = toSemanticTokens(operands).filter(term => /[a-z]/.test(term));
+  const explained = new Set<string>();
+  for (const definition of context.definitions) {
+    const subject = normalizedText(definition.evidenceSpan.text.split(/\s+(?:means|is|represents|refers to)\s+/i)[0]);
+    if (definition.polarity === "POSITIVE" && (terms.includes(subject) ||
+        (definition.resourceChunkId === formula.resourceChunkId &&
+         definition.canonicalConcept.id === formula.canonicalConcept?.id))) {
+      if (terms.includes(subject)) explained.add(subject);
+      refs.push(supportRef(requirement.id, definition.id, ["DEFINE"]));
+    }
+  }
+  for (const fact of context.explicitFacts) {
+    if (fact.resourceChunkId !== formula.resourceChunkId || fact.polarity !== "POSITIVE") continue;
+    const words = toSemanticTokens(fact.factText);
+    if (terms.some(term => words.includes(term))) {
+      for (const term of terms) if (words.includes(term)) explained.add(term);
+      refs.push(supportRef(requirement.id, fact.id, ["DEFINE"]));
+    }
+  }
+  return terms.length && terms.every(term => explained.has(term)) ? uniqueSupportRefs(refs) : [];
 }
 
 function findUnitFactSupport(

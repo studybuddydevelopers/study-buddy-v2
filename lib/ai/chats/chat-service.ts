@@ -21,7 +21,7 @@ import type {
 import { getLegacyNigerianContextPromptRules } from "@/lib/ai/prompts/nigerian-context";
 import { getPaginationMeta } from "@/lib/pagination";
 import { prisma } from "@/lib/prisma";
-import { isGroundedChatEnabled } from "@/lib/ai/grounding/config";
+import { getSelectedGroundingPipeline, isGroundedChatEnabled } from "@/lib/ai/grounding/config";
 import {
   GroundedGenerationService,
   type GroundedGenerationOutcome,
@@ -551,7 +551,7 @@ export class ChatService {
       throw new ChatServiceError("CHAT_NOT_FOUND", 404, "Citation not found.");
     }
 
-    await this.findOwnedActiveChat(this.db, userId, chatId);
+    const chat = await this.findOwnedActiveChat(this.db, userId, chatId);
 
     const citation = await this.db.aiMessageCitation.findFirst({
       where: {
@@ -578,6 +578,8 @@ export class ChatService {
           select: {
             id: true,
             resourceId: true,
+            subjectId: true,
+            topicId: true,
             version: true,
             chunkType: true,
             title: true,
@@ -594,15 +596,17 @@ export class ChatService {
     if (
       !citation ||
       citation.groundingAttempt.assistantMessageId !== citation.messageId ||
-      citation.resourceChunk.resourceId !== citation.resourceId
+      citation.resourceChunk.resourceId !== citation.resourceId ||
+      citation.message.currentGroundingAttemptId !== citation.groundingAttemptId ||
+      citation.contentHash !== citation.resourceChunk.contentHash ||
+      (chat.subjectId && citation.resourceChunk.subjectId !== chat.subjectId) ||
+      (chat.topicId && citation.resourceChunk.topicId !== chat.topicId) ||
+      citation.resource.processingStatus !== ResourceProcessingStatus.PROCESSED ||
+      citation.resource.approvalStatus !== ResourceApprovalStatus.APPROVED ||
+      citation.resource.activeChunkVersion !== citation.resourceChunk.version
     ) {
       throw new ChatServiceError("CHAT_NOT_FOUND", 404, "Citation not found.");
     }
-
-    const isActiveResourceVersion =
-      citation.resource.processingStatus === ResourceProcessingStatus.PROCESSED &&
-      citation.resource.approvalStatus === ResourceApprovalStatus.APPROVED &&
-      citation.resource.activeChunkVersion === citation.resourceChunk.version;
 
     return {
       citation: {
@@ -611,10 +615,9 @@ export class ChatService {
         messageId: citation.messageId,
         groundingAttemptId: citation.groundingAttemptId,
         contentHash: citation.contentHash,
-        contentHashMatches: citation.contentHash === citation.resourceChunk.contentHash,
-        isCurrentForMessage:
-          citation.message.currentGroundingAttemptId === citation.groundingAttemptId,
-        isActiveResourceVersion,
+        contentHashMatches: true,
+        isCurrentForMessage: true,
+        isActiveResourceVersion: true,
       },
       resource: {
         id: citation.resource.id,
@@ -643,11 +646,13 @@ export class ChatService {
     const titleMessages = initialized.titleMessages;
     if (!titleMessages) return this.generateAndPersist(initialized, "send");
 
-    // Start naming alongside the answer, outside the database transaction.
-    // The short auxiliary call uses the existing provider token-budget guard.
-    const titlePromise = Promise.resolve()
-      .then(() => generateChatTitle(this.getProvider(), titleMessages))
-      .catch(() => null);
+    // Capability chat must not send a title prompt or copy private question
+    // text into the searchable sidebar, including on a refusal.
+    const titlePromise = this.isGroundedEnabled() && this.getGroundingService().usesCapability
+      ? Promise.resolve(truncateTitle(initialized.chat.subject?.name || "Study session"))
+      : Promise.resolve()
+          .then(() => generateChatTitle(this.getProvider(), titleMessages))
+          .catch(() => null);
     const [result, title] = await Promise.all([
       this.generateAndPersist(initialized, "send"),
       titlePromise,
@@ -692,7 +697,7 @@ export class ChatService {
               clientRequestId: input.clientRequestId,
             },
           },
-          include: requestInclude,
+          include: this.isGroundedEnabled() ? requestIncludeWithGrounding : requestInclude,
         });
 
         if (existing) {
@@ -781,7 +786,7 @@ export class ChatService {
     const chat = await this.findOwnedActiveChat(this.db, userId, chatId);
     const request = await this.db.aiGenerationRequest.findUnique({
       where: { chatId_clientRequestId: { chatId, clientRequestId } },
-      include: requestInclude,
+      include: this.isGroundedEnabled() ? requestIncludeWithGrounding : requestInclude,
     });
 
     if (!request) {
@@ -835,7 +840,7 @@ export class ChatService {
       if (acquired.count !== 1) {
         const latest = await tx.aiGenerationRequest.findUnique({
           where: { id: requestId },
-          include: requestInclude,
+          include: this.isGroundedEnabled() ? requestIncludeWithGrounding : requestInclude,
         });
 
         if (!latest) {
@@ -1014,16 +1019,24 @@ export class ChatService {
     initialized: InitializedGeneration | RetryAcquireResult,
     source: "send" | "retry"
   ) {
-    const outcome = await this.getGroundingService().generate({
-      context: await this.buildGroundedContext(initialized),
-      provider: this.getProvider(),
-    });
+    let outcome: GroundedGenerationOutcome;
+    try {
+      outcome = await this.getGroundingService().generate({
+        context: await this.buildGroundedContext(initialized),
+        provider: this.getProvider(),
+      });
+    } catch (error) {
+      outcome = { kind: "FAILED", failureCode: mapServiceFailureCode(error) };
+    }
 
     if (outcome.kind === "FAILED") {
       const request = await this.markGroundedGenerationFailed(
         initialized,
         outcome
       );
+      if (request.status !== AiGenerationRequestStatus.FAILED) {
+        return this.serializeGenerationResult({ ...initialized, request }, false);
+      }
       const serviceCode = mapServiceErrorCode(outcome.failureCode);
       const status =
         outcome.failureCode === AiGenerationFailureCode.RATE_LIMITED
@@ -1060,6 +1073,9 @@ export class ChatService {
             ? outcome.attempt
             : undefined,
       });
+      if (request.status !== AiGenerationRequestStatus.FAILED) {
+        return this.serializeGenerationResult({ ...initialized, request }, false);
+      }
       return {
         ...this.serializeGenerationResult(
           { kind: source === "send" ? "created" : "acquired", chat: initialized.chat, request },
@@ -1158,10 +1174,23 @@ export class ChatService {
     initialized: InitializedGeneration | RetryAcquireResult,
     outcome: Extract<GroundedGenerationOutcome, { kind: "FAILED" }>
   ) {
-    return this.db.$transaction(async (tx) => {
-      if (outcome.attempt) {
-        await this.createGroundingAttempt(tx, initialized, outcome.attempt);
-      }
+    const persist = (attempt?: GroundingAttemptDraft) => this.db.$transaction(async (tx) => {
+      // A retry of this write must never downgrade a committed answer or
+      // interfere with a newer generation after an ambiguous commit.
+      const changed = await tx.aiGenerationRequest.updateMany({
+        where: {
+          id: initialized.request.id,
+          status: AiGenerationRequestStatus.PENDING,
+          attemptCount: initialized.request.attemptCount,
+        },
+        data: {
+          status: AiGenerationRequestStatus.FAILED,
+          failureCode: outcome.failureCode,
+          completedAt: new Date(),
+        },
+      });
+      if (!changed.count) return this.loadGenerationRequest(tx, initialized.request.id);
+      if (attempt) await this.createGroundingAttempt(tx, initialized, attempt);
 
       await tx.aiChatMessage.updateMany({
         where: {
@@ -1176,17 +1205,15 @@ export class ChatService {
         },
       });
 
-      await tx.aiGenerationRequest.update({
-        where: { id: initialized.request.id },
-        data: {
-          status: AiGenerationRequestStatus.FAILED,
-          failureCode: outcome.failureCode,
-          completedAt: new Date(),
-        },
-      });
-
       return this.loadGenerationRequest(tx, initialized.request.id);
     });
+    if (!outcome.attempt) return persist();
+    try {
+      return await persist(outcome.attempt);
+    } catch {
+      // Optional attempt metadata must not prevent a terminal failure.
+      return persist();
+    }
   }
 
   private async createGroundingAttempt(
@@ -1225,8 +1252,9 @@ export class ChatService {
       where: {
         chatId: initialized.chat.id,
         status: AiChatMessageStatus.COMPLETED,
-        id: { not: initialized.request.userMessageId },
       },
+      cursor: { id: initialized.request.userMessageId },
+      skip: 1,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 10,
     });
@@ -1467,7 +1495,9 @@ export class ChatService {
   private getGroundingService() {
     if (this.options.groundingService) return this.options.groundingService;
     if (!this.resolvedGroundingService) {
-      this.resolvedGroundingService = new GroundedGenerationService();
+      this.resolvedGroundingService = new GroundedGenerationService({
+        pipeline: getSelectedGroundingPipeline(),
+      });
     }
     return this.resolvedGroundingService;
   }

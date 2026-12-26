@@ -1,6 +1,22 @@
 import { FakeEmbeddingProvider } from "./fake-provider";
 import { OpenAIEmbeddingProvider } from "./openai-provider";
-import type { EmbeddingProvider } from "./types";
+import { EmbeddingProviderError } from "./errors";
+import type { EmbeddingProvider, EmbeddingProviderConfig } from "./types";
+
+// Equal-length vectors from different models do not share a coordinate space.
+export async function embedConfiguredQuery(
+  query: string,
+  active: EmbeddingProviderConfig,
+  provider: EmbeddingProvider = getConfiguredEmbeddingProvider()
+) {
+  if (active.provider !== provider.getProviderName() ||
+      active.model !== provider.getModelName() ||
+      active.dimensions !== provider.getDimensions() ||
+      active.embeddingVersion !== getConfiguredEmbeddingVersion()) {
+    throw new EmbeddingProviderError("INTERNAL_ERROR", "Embedding configuration mismatch.");
+  }
+  return provider.embedQuery(query);
+}
 
 export function getConfiguredEmbeddingProvider(): EmbeddingProvider {
   const provider = (process.env.AI_EMBEDDING_PROVIDER ?? "openai").toLowerCase();
