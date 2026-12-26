@@ -116,6 +116,7 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-049 | A printed result could contradict its calculation but reach generation readiness or be attributed to a provider. | Check arithmetic during readiness, reuse the trace, reject inconsistent worked percentages and classify local failures separately. | Offline regression tests; no activation. |
 | AI-050 | A contradiction could disappear when evidence was trimmed for generation. | Check eligible retrieved chunks for conflicts before applying the answer budget. Only selected chunks can support an answer. | Offline regression tests; no activation. |
 | AI-051 | Printed results could disagree with executed steps, and example operands could replace a requested calculation. | Check numeric and fraction displays, keep request-bound plans separate and validate grouped amounts by operation. | Offline regression tests; no activation. |
+| AI-052 | An adjacent equation could add optional variables, or a word formula could pass without requested explanations. | Prefer explicit formula identities and require support for each named operand, excluding numeric constants. | Offline regression tests; no activation. |
 
 ## AI-assisted written marking
 
