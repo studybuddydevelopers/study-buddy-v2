@@ -343,7 +343,12 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       answerabilityDecision: input.diagnosticsBase.answerabilityDecision,
       evidenceCapabilities: input.diagnosticsBase.evidenceCapabilities,
     });
-    const execution = executeCalculationPlan(contract);
+    const readiness = input.diagnosticsBase.answerabilityDecision.calculationReadiness;
+    const execution = readiness?.status === "READY" && readiness.trace
+      ? { ok: true as const, trace: readiness.trace }
+      : readiness?.status === "INTERNAL_FAILURE"
+        ? { ok: false as const, failure: { reasons: readiness.reasons } }
+        : executeCalculationPlan(contract);
     if (!execution.ok) {
       const failureClassification = classifyCalculationPlanFailureReasons(
         execution.failure.reasons
@@ -374,7 +379,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       }
       return {
         kind: "FAILED",
-        failureCode: AiGenerationFailureCode.INVALID_PROVIDER_RESPONSE,
+        failureCode: AiGenerationFailureCode.INTERNAL_ERROR,
         diagnostics,
       };
     }
@@ -393,7 +398,7 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
     if (!rendered.validation.supported) {
       return {
         kind: "FAILED",
-        failureCode: AiGenerationFailureCode.INVALID_PROVIDER_RESPONSE,
+        failureCode: AiGenerationFailureCode.INTERNAL_ERROR,
         diagnostics,
       };
     }
