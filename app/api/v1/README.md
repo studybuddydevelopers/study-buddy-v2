@@ -1,8 +1,9 @@
 API v1 Reference
 ================
 
-Route inventory checked against staging `499b7c3` on 26 December 2026.
-Guardian withdrawal and read-aloud were not in `main` at `3e74c81`.
+The 26 December 2026 inventory covers 62 paths and 76 explicit methods on
+`staging` at `e11807a`. Both that revision and `main` at `d6f6560` include
+read-aloud. Only staging includes guardian withdrawal and follow-up.
 Check the release record for the revision deployed to each environment. See the
 [website guide](../../../docs/WEBSITE_GUIDE.md) for page behaviour and the
 [security policy](../../../SECURITY.md) for safe reporting. Examples must use
@@ -93,7 +94,7 @@ status and use the saved request ID for an explicit retry.
   ready or even queued. Playback can use `reuseOpening: true` for a ready phrase.
   Preparation has its own account limit and uses the same ownership and AI
   access checks as playback.
-- GET `/ai/chats/:chatId/messages/:messageId/speech?voice=…` (same access requirements) — Checks an existing job without queueing work. Returns audio when ready, `202` while preparing, `410` for a missing or expired job and `503` for a failed job. With `opening=true`, checks only the prepared opening and returns `204` if it exceeds the prefetch size limit. [Staging rollout](../../../scripts/speech/README.md#staging-rollout)
+- GET `/ai/chats/:chatId/messages/:messageId/speech?voice=…` (same access requirements) — Checks an existing job without queueing work. Returns audio when ready, `202` while preparing, `410` for a missing or expired job and `503` for a failed job. With `opening=true`, checks only the prepared opening and returns `204` if it exceeds the prefetch size limit. [Release verification](../../../scripts/speech/README.md#release-verification)
 - POST `/ai/chats/:chatId/messages` (auth) — Body: `message` (1–4000 chars), `clientRequestId` (req). Creates/persists one user message, one empty pending assistant message, and one generation request. Duplicate completed/pending requests return existing state. Duplicate failed requests return failed state with `retryRequired`; use retry endpoint.
 - POST `/ai/chats/:chatId/requests/:requestId/retry` (auth) — Atomically retries a failed generation request without duplicating the user or assistant message.
 - GET `/ai/chats/:chatId/citations/:citationId` (auth) — Stage 4 citation preview. Verifies chat ownership and citation/message/attempt relationships, then returns bounded historical excerpt metadata. Does not expose private storage bucket/path or full original files.
