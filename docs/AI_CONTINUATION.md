@@ -25,8 +25,10 @@ resource-grounded or citation-backed.
 
 ## Read-aloud handoff
 
-Staging `499b7c3` includes the private speech queue, progressive playback and
-opening preparation. Main `3e74c81` does not. The [speech guide](../scripts/speech/README.md)
+Both `staging` at `e11807a` and `main` at `d6f6560` include the private speech
+queue, progressive playback and opening preparation. PR #151 brought read-aloud
+to `main`. To check a running environment, use the [release verification steps](../scripts/speech/README.md#release-verification).
+The [speech guide](../scripts/speech/README.md)
 covers Kokoro assets, British and American English voices, legacy preference
 mapping and the paired web and worker rollout.
 
@@ -37,11 +39,11 @@ mapping and the paired web and worker rollout.
    For listening checks, [provision the actual voices](../scripts/speech/README.md#local-verification)
    and compare both with synthetic replies including Nigerian place names, prices and maths.
 3. Follow the speech guide and [migration runbook](DEPLOYMENT.md#database-changes)
-   for the staging cutover. Verify the new database default and job constraint
-   before activating the paired web and worker release.
+   when changing the queue. Verify the database default and job constraint
+   before changing the web and worker deployments.
 4. On protected staging, check both voices, cancellation, stored preferences
    and cached playback. Verify that preparation alone never plays audio.
-   Record timing and listening evidence privately before production promotion.
+   Record the tested revisions, timing and listening results privately.
 
 ## Current Stage 4.1 checkpoint
 
