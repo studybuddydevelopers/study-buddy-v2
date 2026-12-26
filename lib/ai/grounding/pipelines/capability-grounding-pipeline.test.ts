@@ -180,6 +180,8 @@ function extractJsonBlock(input: StructuredGenerateInput, tagName: string) {
         unit?: string;
         sourceLabels?: string[];
       }>;
+      formulaIdentity?: { id?: string };
+      requiredFacetIds?: string[];
     };
   } catch {
     return {};
@@ -215,24 +217,9 @@ function buildStructuredCalculationValue(input: StructuredGenerateInput) {
 
 function buildStructuredFormulaValue(input: StructuredGenerateInput) {
   const contract = extractJsonBlock(input, "formula_contract");
-  const labels = contract.sourceLabels ?? ["SOURCE_1"];
   return {
-    expression: contract.expressions?.[0] ?? "Area = 1/2 * base * height",
-    variables: (contract.requiredVariables ?? []).map((variable) => ({
-      symbol: variable.symbol ?? "base",
-      meaning: variable.meaning ?? "base",
-      sourceLabels: variable.sourceLabels ?? labels,
-    })),
-    units: (contract.requiredUnits ?? []).map((unit) => ({
-      quantity: unit.quantity ?? "quantity",
-      unit: unit.unit ?? "unit",
-      sourceLabels: unit.sourceLabels ?? labels,
-    })),
-    conditions: (contract.requiredConditions ?? []).map((condition) => ({
-      text: condition.text ?? "height meets the base at a right angle",
-      sourceLabels: condition.sourceLabels ?? labels,
-    })),
-    sourceLabels: labels,
+    formulaId: contract.formulaIdentity?.id ?? "FORMULA_1",
+    facetIds: contract.requiredFacetIds ?? [],
     suggestedQuestions: [],
   };
 }
@@ -286,16 +273,8 @@ function speedStructuredValue(overrides: Record<string, unknown> = {}) {
 
 function triangleFormulaValue(overrides: Record<string, unknown> = {}) {
   return {
-    expression: "Area = 1/2 * base * height",
-    variables: [
-      { symbol: "base", meaning: "base", sourceLabels: ["SOURCE_1"] },
-      { symbol: "height", meaning: "perpendicular height", sourceLabels: ["SOURCE_1"] },
-    ],
-    units: [],
-    conditions: [
-      { text: "height meets the base at a right angle", sourceLabels: ["SOURCE_1"] },
-    ],
-    sourceLabels: ["SOURCE_1"],
+    formulaId: "FORMULA_1",
+    facetIds: ["SYMBOL_1", "SYMBOL_2", "CONDITION_1", "CONDITION_2"],
     suggestedQuestions: [],
     ...overrides,
   };
@@ -1524,7 +1503,7 @@ describe("Stage 4.1 capability grounding pipeline", () => {
 
   it("fails a triangle formula answer that omits requested variable meanings", async () => {
     const provider = new RecordingStructuredProvider("unused", triangleFormulaValue({
-      variables: [{ symbol: "base", meaning: "base", sourceLabels: ["SOURCE_1"] }],
+      facetIds: ["SYMBOL_1", "CONDITION_1", "CONDITION_2"],
     }));
     const { outcome } = await runPipeline({
       message: "Teach the triangle area formula and define the variables.",
@@ -1555,6 +1534,56 @@ describe("Stage 4.1 capability grounding pipeline", () => {
     });
 
     expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it("repairs an invalid formula ID using the same authoritative contract", async () => {
+    const provider = new RecordingStructuredProvider("unused", [
+      triangleFormulaValue({ formulaId: "FORMULA_99" }),
+      triangleFormulaValue(),
+    ]);
+    const { outcome } = await runPipeline({
+      message: "Teach the triangle area formula and define the variables.",
+      chunks: [
+        retrievedChunk(
+          "The area of a triangle is one half times base times perpendicular height: Area = 1/2 x base x height. The height must meet the base at a right angle."
+        ),
+      ],
+      provider,
+    });
+
+    expect(outcome.kind).toBe("COMPLETED");
+    expect(provider.structuredInputs).toHaveLength(2);
+    expect(outcome.diagnostics?.repairResult).toEqual({
+      attempted: true,
+      successful: true,
+    });
+    expect(provider.structuredInputs[1]?.messages[0]?.content).toBe(
+      provider.structuredInputs[0]?.messages[0]?.content
+    );
+  });
+
+  it("fails closed after one invalid formula repair", async () => {
+    const provider = new RecordingStructuredProvider("unused", [
+      triangleFormulaValue({ facetIds: ["SYMBOL_99"] }),
+      triangleFormulaValue({ facetIds: ["SYMBOL_99"] }),
+      triangleFormulaValue(),
+    ]);
+    const { outcome } = await runPipeline({
+      message: "Teach the triangle area formula and define the variables.",
+      chunks: [
+        retrievedChunk(
+          "The area of a triangle is one half times base times perpendicular height: Area = 1/2 x base x height. The height must meet the base at a right angle."
+        ),
+      ],
+      provider,
+    });
+
+    expect(outcome.kind).toBe("FAILED");
+    expect(provider.structuredInputs).toHaveLength(2);
+    expect(outcome.diagnostics?.repairResult).toEqual({
+      attempted: true,
+      successful: false,
+    });
   });
 });
 
