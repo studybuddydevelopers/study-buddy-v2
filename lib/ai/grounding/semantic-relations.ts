@@ -149,7 +149,7 @@ export function formulaContextKey(value: string | undefined): string | undefined
     .replace(/π/g, "pi")
     .replace(/[×·]/g, " * ")
     .replace(/[÷]/g, " / ")
-    .replace(/[^a-z0-9\u0370-\u03ff=/*+\-²³\s]/g, " ")
+    .replace(/[^a-z0-9\u0370-\u03ff=/*+\-²³()^.\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/\brho\b/g, "ρ")
