@@ -228,6 +228,7 @@ export class PostgresResourceSearchRepository
     ]);
 
     return mergeHybridResults({
+      preserveQuestionSources: input.preserveQuestionSources,
       keywordResults,
       vectorResults,
       limit: outputLimit,
