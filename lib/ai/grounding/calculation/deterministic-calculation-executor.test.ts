@@ -12,11 +12,23 @@ import {
   binaryExpression,
   constantExpression,
   executeCalculationPlan,
+  renderCalculationExpression,
   valueExpression,
 } from "./deterministic-calculation-executor";
 
 const subjectId = "eval-subject-mathematics";
 const topicId = "eval-topic-calculation";
+
+it.each([
+  ["DIVIDE", "ADD", "8 / (3 + 1)"],
+  ["DIVIDE", "MULTIPLY", "8 / (3 * 1)"],
+  ["SUBTRACT", "SUBTRACT", "8 - (3 - 1)"],
+  ["MULTIPLY", "SUBTRACT", "8 * (3 - 1)"],
+] as const)("preserves %s of a nested %s", (operation, nested, expected) => {
+  const expression = binaryExpression(operation, constantExpression(8),
+    binaryExpression(nested, constantExpression(3), constantExpression(1)));
+  expect(renderCalculationExpression(expression, new Map())).toBe(expected);
+});
 
 function chunk(content: string, overrides: Partial<AuthorizedEvidenceChunk> = {}) {
   return {
