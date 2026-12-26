@@ -365,10 +365,10 @@ describe("formula evidence integrity", () => {
     expect(provider.structuredInputs).toHaveLength(0);
   });
 
-  it("binds all and only the selected expression's symbols before generation", async () => {
+  it.each([". ", "; "])("binds only the selected expression's symbols across %j", async (separator) => {
     const { outcome, provider } = await runPipeline({
       message: explain,
-      chunks: [retrievedChunk("Pressure: P = F / A, where P is pressure, F is force and A is area. " + other)],
+      chunks: [retrievedChunk("Pressure: P = F / A, where P is pressure, F is force and A is area" + separator + other)],
     });
     expect(outcome.kind).toBe("COMPLETED");
     const contract = extractJsonBlock(provider.structuredInputs[0], "formula_contract");
@@ -404,6 +404,15 @@ describe("formula evidence integrity", () => {
     for (const line of ["V means voltage.", "I means current.", "R means resistance."]) {
       expect(outcome.content).toContain(line);
     }
+  });
+
+  it.each(["", " Distance means length travelled."])("requires all requested word meanings: %j", async (extra) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Give the formula for speed and define the variables.",
+      chunks: [retrievedChunk("Speed = distance / time." + extra)],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
   });
 
   it("renders and cites requested word meanings from a separate source", async () => {
