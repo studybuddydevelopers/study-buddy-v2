@@ -122,6 +122,7 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-055 | Roman and Arabic paper labels could be confused, and monetary amounts could be treated as exam years. | Normalize numbered papers and distinguish contextual year references from numeric answers and labelled money. | Offline regression tests; no activation. |
 | AI-056 | The capability evaluator did not exercise chat persistence. A refusal could still send text for naming, and replay could lose citation data. | Connect development chat through the server selector, use local titles there, store mapped citations and reload them on replay. Unexpected errors finish as retryable failures. | Offline regression tests; no activation. |
 | AI-057 | Older retries could see later turns, and unavailable grounding metadata could prevent saving failure. | Bound context to earlier messages and condition failure writes on the pending attempt. Roll back and save the terminal state without optional metadata when necessary. | Offline regression tests; no activation. |
+| AI-058 | Citation previews needed current access checks on each read. | Check the selected answer, evidence scope, version, approval and content identity before returning any excerpt. | Offline regression tests; no activation. |
 
 ### Identity review, 26 December 2026
 
