@@ -95,7 +95,7 @@ export type RequestSafetyIntent = {
 export type RequestRequirements = {
   requestId: string;
   normalizedQuestion: string;
-  questionReference?: { number: string; year?: string; paper?: string };
+  questionReference?: { number: string; year?: string; paper?: string; ambiguous?: true };
   subjectId: string;
   topicId?: string;
   requirements: RequestRequirement[];
