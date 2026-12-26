@@ -1,6 +1,7 @@
 # AI Change Process
 
-Last reviewed: 1 November 2026.
+Process last reviewed: 1 November 2026. Continuation links and release boundary
+updated: 11 December 2026.
 
 This process applies to every change that can affect an AI result, AI data,
 AI cost, or what the product claims about AI. It is an AI-specific companion to
@@ -17,12 +18,14 @@ instructions for bypassing controls. Keep those in the restricted change record.
   content-management or student search surface.
 - Grounded TEACH and Stage 4.1 capability evaluation code exist, but grounded
   chat remains **DO_NOT_ENABLE**. `AI_GROUNDED_CHAT_ENABLED=false`; the normal
-  deployed pipeline remains legacy. Passing disclosed tests does not change
-  this decision.
+  deployed pipeline remains legacy. Historical database-backed and holdout
+  failures have not been superseded by an accepted passing gate. Passing
+  disclosed tests does not change this decision.
 - Written-exam AI marking, recommendations, and optional WhatsApp tutoring
   have their own data, eligibility, cost, and review obligations.
 
-Before editing, confirm the actual code path and current deployment state.
+Before editing, read the [AI continuation checkpoint](AI_CONTINUATION.md) and
+confirm the actual code path, candidate identity, and current deployment state.
 Do not infer a released feature from a Prisma model, route, fixture, or
 historical report alone. See the [AI guide](../AI_FEATURES_GUIDE.md),
 [Stage 4 status](GROUNDED_CHAT_STAGE_4.md), and
@@ -51,7 +54,9 @@ under the parent process even when the code diff is small.
    purpose, affected paths and environments, data and cost impact, expected
    behavior, stop conditions, rollback, and verification plan. Record the
    candidate revision and any behavior/fixture identity needed for evaluation.
-   Keep real values, case-level findings, and approvals outside this repo.
+   Keep real values, case-level findings, and approvals outside this repo. If
+   work depends on an isolated validation branch or artifact that is absent
+   from this checkout, stop until its identity and approval are available.
 2. **Inspect dependencies.** Trace the request from UI or job through API,
    service, provider, storage, and database. Check whether the change also
    affects legacy AI-question routes, written marking, recommendations,

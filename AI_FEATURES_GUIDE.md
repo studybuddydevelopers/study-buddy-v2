@@ -11,6 +11,9 @@ For past defects and their current status, see the
 [AI bug and fix history](docs/AI_BUG_AND_FIX_HISTORY.md).
 Follow the [AI change process](docs/AI_CHANGE_PROCESS.md) for any change to
 models, prompts, chat behavior, learning resources, evaluation, or AI claims.
+For the current public-safe Stage 4.1 handoff and stop conditions, read the
+[AI continuation checkpoint](docs/AI_CONTINUATION.md). This learner-experience
+guide is not an evaluation or enablement approval.
 
 ## Saved study chat
 

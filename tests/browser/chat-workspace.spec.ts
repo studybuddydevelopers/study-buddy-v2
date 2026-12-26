@@ -1,4 +1,4 @@
-import { test, expect, audit, noPageOverflow } from "./support";
+import { test, expect, audit, noPageOverflow, isReadAloudPreparation } from "./support";
 import { chat } from "./fixture/data";
 
 function message(id: string, role: "USER" | "ASSISTANT", content: string) {
@@ -86,7 +86,9 @@ for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const writes: string[] = [];
     page.on("request", (request) => {
-      if (request.url().includes("/api/v1/ai/chats") && request.method() !== "GET") writes.push(request.method());
+      if (request.url().includes("/api/v1/ai/chats") && request.method() !== "GET" && !isReadAloudPreparation(request)) {
+        writes.push(request.method());
+      }
     });
     await page.goto("/chat");
     const settings = page.getByRole("button", { name: "Chat settings", exact: true });

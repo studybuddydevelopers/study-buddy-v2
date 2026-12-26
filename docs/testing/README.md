@@ -35,11 +35,11 @@ creating a workstream that depends on it. Independent workstreams may proceed
 in parallel, but must be refreshed from the latest testing baseline before
 approval.
 
-The current CI workflow runs automatically only for pull requests into `main`
-or `staging`. Therefore the first implementation workstream is the CI bootstrap
-described in the roadmap. Until that change is merged into the testing baseline,
-run the complete workflow manually on the exact branch revision and record the
-run privately; a green check from an unrelated revision is not evidence.
+The CI workflow runs automatically for pull requests into `main`, `staging`,
+and `docs/testing-baseline-and-roadmap`. Confirm the baseline contains the code
+under test before starting a test branch. Verify CI on the exact revision under
+review and record the result in the restricted test register.
+[CI workflow](../../.github/workflows/ci.yml)
 
 When a coherent testing batch is complete:
 
@@ -100,6 +100,22 @@ test environment. Test fixtures must be synthetic, licensed for this purpose,
 and free of live secrets. Malware/CDR tests must use controlled inert fixtures
 inside an isolated scanner environment; public upload routes remain disabled
 until their separate launch gate passes.
+
+### Test-only configuration
+
+Synthetic AI providers have controls for responses, delays and failure cases.
+Use these settings only in disposable runners.
+
+- `AI_FAKE_CHAT_MODE`, `AI_FAKE_STRUCTURED_CHAT_MODE`, `AI_FAKE_CHAT_DELAY_MS`,
+  `AI_FAKE_CHAT_FAILURE_CODE` and `AI_FAKE_CHAT_CONTROL_FILE` configure the
+  [chat fake](../../lib/ai/chat/fake-provider.ts).
+- `AI_FAKE_EMBEDDING_MODE` configures the
+  [embedding fake](../../lib/ai/embeddings/provider.ts).
+- `SECURITY_EVENT_LOGGING` can enable console event output in tests. See
+  [audit logging](../../lib/security/audit-log.ts) for the persistence rules.
+
+Use the configuration supplied by the affected test or its harness. Keep test
+provider configuration separate from live provider credentials.
 
 ## Current local commands
 
@@ -185,6 +201,7 @@ need an owner, reason and expiry; they cannot silently satisfy a release gate.
 - [API authorization and input validation matrix](./API_AUTHORIZATION_MATRIX.md)
 - [Deployment and security change process](../DEPLOYMENT_SECURITY_CHANGE_PROCESS.md)
 - [Frontend change process](../FRONTEND_CHANGE_PROCESS.md)
+- [AI continuation checkpoint](../AI_CONTINUATION.md)
 - [AI change process](../AI_CHANGE_PROCESS.md)
 - [Beta readiness](../BETA_READINESS.md)
 - [Independent security review](../INDEPENDENT_SECURITY_REVIEW.md)

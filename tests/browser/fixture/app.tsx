@@ -76,7 +76,7 @@ const pages: Record<string, React.ReactNode> = {
   "/account-deletion/confirm": <Deletion />, "/account-security/password-reset-alert": <ResetAlert />,
   "/account-security/password-reset-recovery": <ResetRecovery />,
   "/settings/study-preferences": <Preferences backHref="/profile" backLabel="Back to profile" />,
-  "/chat": <Chat />,
+  "/chat": <Chat speechEnabled />,
   "/support/chat-reports": <div className="mx-auto max-w-3xl space-y-4 py-6"><h1 className="text-2xl font-semibold">Chat response reports</h1><ChatReportReviewCard initialReport={{ id: "report-1", status: "OPEN", createdAt: "2026-11-22T12:00:00Z", reviewedAt: null, resolutionNote: null, reason: "INCORRECT", details: "Please check this example.", title: "Sets revision", question: "What is a union?", response: "An incorrect example." }} /></div>,
   "/progress": <Progress progress={progressReport(new URLSearchParams(window.location.search).get("range"))} />,
 };

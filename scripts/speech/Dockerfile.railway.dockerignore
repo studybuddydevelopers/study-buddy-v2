@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.json
+!prisma/
+!prisma/**
+!lib/
+!lib/**
+!scripts/
+!scripts/speech/
+!scripts/speech/**
+**/.env
+**/.env.*
+**/__pycache__

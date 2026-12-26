@@ -1,6 +1,13 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page, type Request } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { chat } from "./fixture/data";
+
+export function isReadAloudPreparation(request: Request) {
+  const url = new URL(request.url());
+  if (!/^\/api\/v1\/ai\/chats\/[^/]+\/messages\/[^/]+\/speech$/.test(url.pathname)) return false;
+  return (request.method() === "POST" && request.postDataJSON()?.prepareOpening === true) ||
+    (request.method() === "GET" && url.searchParams.get("opening") === "true");
+}
 
 // Test-scoped interception prevents real accounts, emails or AI-credit use.
 export const test = base.extend<{ isolatedNetwork: void; tabKey: string }>({
@@ -22,6 +29,10 @@ export const test = base.extend<{ isolatedNetwork: void; tabKey: string }>({
         return route.abort();
       }
       if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (isReadAloudPreparation(request)) {
+        // The fixture has no speech worker to render background openings.
+        return route.fulfill({ status: request.method() === "POST" ? 204 : 410 });
+      }
       let body: unknown;
       if (url.pathname === "/api/v1/me") body = { profile: null };
       else if (url.pathname === "/api/v1/materials/overview") body = { subjects: [] };

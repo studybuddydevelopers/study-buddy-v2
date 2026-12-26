@@ -46,6 +46,10 @@ const routes: Record<string, Partial<Record<HttpMethod, Contract>>> = {
     GET: rule("ai", "Owned chat and assistant message IDs"),
     POST: rule("ai", "Owned chat and assistant message, valid reason and bounded details"),
   },
+  "/api/v1/ai/chats/[chatId]/messages/[messageId]/speech": {
+    POST: rule("ai", "Queue read-aloud for an owned completed assistant message and supported voice"),
+    GET: rule("ai", "Poll or retrieve read-aloud for an owned completed assistant message and supported voice"),
+  },
   "/api/v1/ai/chats/[chatId]/requests/[requestId]/retry": { POST: rule("ai", "Owned chat and retryable request IDs") },
   "/api/v1/ai/messages": { POST: rule("ai", "Validated legacy question and bounded message") },
   "/api/v1/ai/questions/[id]/reply": { POST: rule("ai", "Owned legacy question and bounded reply") },
@@ -102,7 +106,7 @@ const routes: Record<string, Partial<Record<HttpMethod, Contract>>> = {
   "/api/v1/reset-password": { POST: rule("public", "Bounded email and CAPTCHA when required") },
   "/api/v1/settings": {
     GET: rule("learner", "Current learner's settings"),
-    PATCH: rule("learner", "Editable boolean settings for the current learner"),
+    PATCH: rule("learner", "Editable boolean settings and a supported read-aloud voice for the current learner"),
   },
   "/api/v1/signup": { POST: rule("public", "Bounded credentials, age, terms and conditional guardian details") },
   "/api/v1/subscriptions/[id]/status": { GET: rule("learner", "Owned subscription ID") },

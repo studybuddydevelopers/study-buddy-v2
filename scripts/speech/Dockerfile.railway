@@ -1,0 +1,70 @@
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS worker-build
+
+WORKDIR /app
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json .npmrc ./
+COPY prisma ./prisma
+RUN npm ci --include=dev
+
+COPY tsconfig.json ./
+COPY lib ./lib
+COPY scripts/speech ./scripts/speech
+RUN npx --no-install esbuild scripts/speech/worker.ts --bundle --platform=node --format=esm --packages=external --outfile=speech-worker.mjs
+
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS speech-build
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY scripts/speech/requirements.txt /requirements.txt
+RUN python -m venv /opt/study-buddy-speech \
+    && /opt/study-buddy-speech/bin/pip install --no-cache-dir pip==26.3.1 setuptools==84.2.1 \
+    && /opt/study-buddy-speech/bin/pip install --no-cache-dir --only-binary=:all: -r /requirements.txt \
+    && /opt/study-buddy-speech/bin/pip check
+
+COPY scripts/speech/provision.py /provision.py
+RUN python /provision.py /voice
+
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS python-runtime
+
+# The runtime already includes libssl, libgomp, libstdc++, zlib and zstd.
+# Preserve Debian package records and licences for the additional libraries.
+RUN set -eu; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends; \
+    python -m pip uninstall --yes setuptools wheel pip; \
+    mkdir -p /runtime/var/lib/dpkg/status.d; \
+    for package in libbz2-1.0 liblzma5 libffi8; do \
+        dpkg-query -L "$package" | grep -E '^/usr/lib/[^/]+/[^/]+\.so\.' | xargs cp -a --parents -t /runtime; \
+        cp -L --parents "/usr/share/doc/$package/copyright" /runtime; \
+        dpkg-query -s "$package" > "/runtime/var/lib/dpkg/status.d/$package"; \
+    done
+
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
+WORKDIR /app
+COPY --from=python-runtime /runtime/ /
+COPY --from=python-runtime /usr/local/ /usr/local/
+COPY --from=worker-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=worker-build /app/node_modules/@prisma/client ./node_modules/@prisma/client
+COPY --from=worker-build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=worker-build /app/speech-worker.mjs ./speech-worker.mjs
+
+COPY --from=speech-build /opt/study-buddy-speech /opt/study-buddy-speech
+COPY --from=speech-build /voice /voice
+
+COPY --chmod=0555 scripts/speech/generate.py scripts/speech/check_voices.py ./scripts/speech/
+
+ENV NODE_ENV=production \
+    LD_LIBRARY_PATH=/usr/local/lib \
+    STUDY_BUDDY_VOICE_DIR=/voice \
+    STUDY_BUDDY_VOICE_PYTHON=/opt/study-buddy-speech/bin/python
+USER nonroot
+RUN ["/usr/local/bin/node", "--check", "speech-worker.mjs"]
+RUN ["/opt/study-buddy-speech/bin/python", "-B", "scripts/speech/check_voices.py"]
+CMD ["/usr/local/bin/node", "speech-worker.mjs"]

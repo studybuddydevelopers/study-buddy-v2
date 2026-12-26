@@ -52,7 +52,7 @@ const types = { ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpe
 const server = http.createServer(async (req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1:3105").pathname;
   res.setHeader("Cache-Control", "no-store");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-src 'none'");
   if (req.method !== "GET" || pathname.startsWith("/api/")) {
     res.writeHead(501); res.end("API requests must be mocked by the test"); return;
   }

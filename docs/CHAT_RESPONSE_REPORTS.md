@@ -26,7 +26,8 @@ clears its identity link without discarding another learner's report.
 The migration `20261122190000_add_ai_chat_message_reports` was applied to staging
 and then production on 22 November 2026 using Prisma Migrate. Both environments
 passed checks for the migration record, expected schema, access restrictions and
-application database permissions. Neither environment has pending migrations.
+application database permissions at that verification. Check the chosen
+environment's current pending set before any later release.
 
 Regenerate the Prisma client as part of the application build. This database
 operation did not deploy application code or run authenticated live report and

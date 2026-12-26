@@ -1,7 +1,10 @@
 // app/chat/ChatClient.tsx
 "use client";
 
+import { DEFAULT_SPEECH_VOICE, isSpeechVoice, parseSpeechVoice, SPEECH_VOICES, type SpeechVoice } from "@/lib/ai/speech/voices";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchPreparedSpeechOpening } from "./speech-audio";
+import { playSpeechFromServer } from "./speech-playback";
 import { openedToday, readOpenedChats, saveOpenedChats, type OpenedChat } from "./opened-chats";
 import { ArrowDown, ArrowUp, LoaderCircle, LockKeyhole, Pencil, Search, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
 import Image from "@/components/Image";
@@ -194,7 +197,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export default function ChatClient() {
+export default function ChatClient({ speechEnabled = false }: { speechEnabled?: boolean }) {
   const [chats, setChats] = useState<ApiChat[]>([]);
   const [openedChats, setOpenedChats] = useState<OpenedChat[]>([]);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
@@ -218,6 +221,17 @@ export default function ChatClient() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chatVoice, setChatVoice] = useState<SpeechVoice>(DEFAULT_SPEECH_VOICE);
+  const [prepareReadAloud, setPrepareReadAloud] = useState(true);
+  const [voiceSaving, setVoiceSaving] = useState(false);
+  const [voiceLoading, setVoiceLoading] = useState(true);
+  const [speechMessageId, setSpeechMessageId] = useState<string | number | null>(null);
+  const [speechState, setSpeechState] = useState<"idle" | "loading" | "playing">("idle");
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const speechAbortRef = useRef<AbortController | null>(null);
+  const speechCacheRef = useRef(new Map<string, string>());
+  const preparedOpeningRef = useRef<{ key: string; audio: Uint8Array; receivedAt: number } | null>(null);
   const [reportedMessage, setReportedMessage] = useState<ChatMessageData | null>(null);
   const [searchMode, setSearchMode] = useState<"inline" | "dialog" | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -241,6 +255,149 @@ export default function ChatClient() {
   const citationPreviewRef = useRef<HTMLDivElement | null>(null);
   const newChatIdRef = useRef<string | null>(null);
   const followLatestRef = useRef(true);
+
+  useEffect(() => {
+    if (!speechEnabled) return;
+    const abort = new AbortController();
+    void fetch("/api/v1/settings", { cache: "no-store", signal: abort.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => setChatVoice(parseSpeechVoice(data?.settings?.chatVoice) ?? DEFAULT_SPEECH_VOICE))
+      .catch(() => {})
+      .finally(() => { if (!abort.signal.aborted) setVoiceLoading(false); });
+    const cache = speechCacheRef.current;
+    return () => {
+      abort.abort();
+      speechAbortRef.current?.abort();
+      audioRef.current?.pause();
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
+    };
+  }, [speechEnabled]);
+
+  const latestMessage = messages.at(-1);
+  const openingMessageId = latestMessage?.sender === "ai" && latestMessage.status === "COMPLETED"
+    && typeof latestMessage.id === "string" ? latestMessage.id : null;
+
+  const openingText = openingMessageId ? latestMessage?.text : undefined;
+  useEffect(() => {
+    preparedOpeningRef.current = null;
+    if (!speechEnabled || !prepareReadAloud || voiceLoading || voiceSaving || loadingMessages ||
+        !selectedChatId || !openingMessageId || !openingText) return;
+    const controller = new AbortController();
+    const key = JSON.stringify([selectedChatId, openingMessageId, chatVoice, openingText]);
+    const endpoint = `/api/v1/ai/chats/${encodeURIComponent(selectedChatId)}/messages/${encodeURIComponent(openingMessageId)}/speech`;
+    void fetchPreparedSpeechOpening(endpoint, chatVoice, controller.signal).then((audio) => {
+      if (audio && !controller.signal.aborted) {
+        preparedOpeningRef.current = { key, audio, receivedAt: Date.now() };
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [speechEnabled, prepareReadAloud, voiceLoading, voiceSaving, loadingMessages, selectedChatId, openingMessageId, openingText, chatVoice]);
+
+  function stopSpeech() {
+    speechAbortRef.current?.abort();
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setSpeechMessageId(null);
+    setSpeechState("idle");
+  }
+
+  async function changeVoice(voice: SpeechVoice) {
+    stopSpeech();
+    const previous = chatVoice;
+    setChatVoice(voice);
+    setVoiceSaving(true);
+    setSpeechError(null);
+    try {
+      const response = await fetch("/api/v1/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatVoice: voice }) });
+      if (!response.ok) throw new Error();
+    } catch {
+      setChatVoice(previous);
+      setSpeechError("Could not save your voice preference. Please try again.");
+    } finally { setVoiceSaving(false); }
+  }
+
+  async function speakMessage(message: ChatMessageData) {
+    if (!selectedChatId || typeof message.id !== "string") return;
+    speechAbortRef.current?.abort();
+    audioRef.current?.pause();
+    audioRef.current = null;
+    if (speechMessageId === message.id && speechState !== "idle") {
+      setSpeechMessageId(null);
+      setSpeechState("idle");
+      return;
+    }
+    const controller = new AbortController();
+    speechAbortRef.current = controller;
+    setSpeechMessageId(message.id);
+    setSpeechState("loading");
+    setSpeechError(null);
+    try {
+      const key = JSON.stringify([selectedChatId, message.id, chatVoice, message.text]);
+      let url = speechCacheRef.current.get(key);
+      if (!url) {
+        const ready = preparedOpeningRef.current;
+        const opening = prepareReadAloud && ready?.key === key && Date.now() - ready.receivedAt <= 60_000
+          ? ready.audio
+          : undefined;
+        if (opening) preparedOpeningRef.current = null;
+        const endpoint = `/api/v1/ai/chats/${encodeURIComponent(selectedChatId)}/messages/${encodeURIComponent(message.id)}/speech`;
+        const streamed = await playSpeechFromServer(
+          endpoint,
+          chatVoice,
+          controller.signal,
+          () => setSpeechState("playing"),
+          (blob) => {
+            const cachedUrl = URL.createObjectURL(blob);
+            speechCacheRef.current.set(key, cachedUrl);
+            if (speechCacheRef.current.size > 12) {
+              const oldest = speechCacheRef.current.entries().next().value;
+              if (oldest) {
+                URL.revokeObjectURL(oldest[1]);
+                speechCacheRef.current.delete(oldest[0]);
+              }
+            }
+            return cachedUrl;
+          },
+          prepareReadAloud,
+          opening,
+        );
+        if (controller.signal.aborted) return;
+        if (!streamed) {
+          setSpeechMessageId(null);
+          setSpeechState("idle");
+          return;
+        }
+        url = streamed;
+      }
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => {
+        if (audioRef.current !== audio) return;
+        setSpeechState("idle");
+        setSpeechMessageId(null);
+        audioRef.current = null;
+      };
+      audio.onerror = () => {
+        if (audioRef.current !== audio) return;
+        setSpeechState("idle");
+        setSpeechMessageId(null);
+        audioRef.current = null;
+        setSpeechError("Could not play this response. Please try again.");
+      };
+      await audio.play();
+      if (!controller.signal.aborted) setSpeechState("playing");
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        audioRef.current = null;
+        setSpeechState("idle");
+        setSpeechMessageId(null);
+        setSpeechError(error instanceof Error && error.name === "NotAllowedError"
+          ? "Audio is ready. Tap Read aloud again to play it."
+          : error instanceof Error ? error.message : "Could not read this response aloud. Please try again.");
+      }
+    }
+  }
 
   const selectedChat = useMemo(
     () => chats.find((chat) => chat.id === selectedChatId) ?? null,
@@ -549,6 +706,7 @@ export default function ChatClient() {
     setInput("");
     setChatDraft(EMPTY_CHAT_DRAFT);
     setCitationPreview(null);
+    stopSpeech();
     setSelectedChatId(chatId);
   };
 
@@ -559,6 +717,7 @@ export default function ChatClient() {
 
   const startNewChat = () => {
     if (busy || loadingChats) return;
+    stopSpeech();
     setSearchMode(null);
     resetSearch();
     setSelectedChatId(null);
@@ -653,6 +812,7 @@ export default function ChatClient() {
       await fetchJson<{ success: boolean }>(`/api/v1/ai/chats/${chatId}`, {
         method: "DELETE",
       });
+      stopSpeech();
       setOpenedChats((previous) => previous.filter((entry) => entry.id !== chatId));
       setChats((prev) => {
         const remaining = prev.filter((chat) => chat.id !== chatId);
@@ -1055,10 +1215,33 @@ export default function ChatClient() {
                 </select>
               </label>
             </div>
+            {speechEnabled && <label className="flex max-w-sm flex-col gap-1 text-sm font-medium text-gray-900">
+              Read-aloud voice
+              <select value={chatVoice} disabled={voiceLoading || voiceSaving} onChange={(event) => {
+                const voice = event.target.value;
+                if (isSpeechVoice(voice)) void changeVoice(voice);
+              }} className="min-h-11 rounded-xl border border-accent-800 bg-white px-3 py-2 font-normal disabled:opacity-60">
+                {SPEECH_VOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>}
+            {speechEnabled && (
+              <label className="flex items-center gap-2 text-sm text-gray-900">
+                <input
+                  type="checkbox"
+                  checked={prepareReadAloud}
+                  onChange={(event) => setPrepareReadAloud(event.target.checked)}
+                  className="size-4 accent-accent-800"
+                />
+                Prepare the latest reply for faster read-aloud while chat is open
+              </label>
+            )}
             {selectedChatStarted && <p className="text-xs text-gray-600">Subject and topic are fixed after your first message. Start a new chat to change them.</p>}
             {!selectedChat && <p className="text-xs text-gray-600">This chat is saved when you send your first message.</p>}
           </div>
         </section>
+
+        {speechError && <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">{speechError}</p>}
+        {speechState === "loading" && <p role="status" className="px-4 py-2 text-sm text-gray-600">Preparing audio…</p>}
 
         <div className={"flex min-h-0 flex-1 flex-col " + (emptyConversation ? "justify-center" : "")}>
           <div
@@ -1086,7 +1269,7 @@ export default function ChatClient() {
                   <p className="mt-3 text-sm leading-relaxed text-gray-600">A tricky topic, a practice question, or a little revision. Let’s work through it.</p>
                 </div>
               ) : (
-                <ChatMessageContainer messages={messages} onRetry={handleRetry} onCitationClick={handleCitationClick} onReport={setReportedMessage} />
+                <ChatMessageContainer messages={messages} onRetry={handleRetry} onCitationClick={handleCitationClick} onReport={setReportedMessage} onSpeak={speechEnabled ? (message) => void speakMessage(message) : undefined} speechMessageId={speechMessageId} speechState={speechState} />
               )}
           {(citationPreview || loadingCitationId) && (
             <div ref={citationPreviewRef} role="region" aria-label="Source preview" className="mt-6 rounded-2xl border border-accent-700 bg-primary-50 p-4">
