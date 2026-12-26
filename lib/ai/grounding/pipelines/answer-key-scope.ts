@@ -5,6 +5,7 @@ import {
 } from "../capabilities/evidence-capability-extractor";
 import type { ConflictCapability, EvidenceCapability } from "../capabilities/types";
 import type { RequestRequirements } from "../requirements/types";
+import { questionReferences } from "../requirements/request-requirement-extractor";
 import type { ReviewedAnswerKeyFormula } from "./types";
 
 export function partitionQuestionEvidence(
@@ -18,20 +19,19 @@ export function partitionQuestionEvidence(
     if (chunk.subjectId !== request.subjectId || (request.topicId && chunk.topicId !== request.topicId)) {
       continue;
     }
-    const numbers = new Set(Array.from(
-      chunk.content.matchAll(/\b(?:question|q)\s*#?\s*(\d+[a-z]?)\b/gi),
-      (match) => match[1].toLowerCase()
-    ));
-    if (chunk.questionNumber) numbers.add(chunk.questionNumber.trim().toLowerCase());
+    const document = [chunk.resourceTitle, chunk.title, chunk.content].join("\n");
+    const numbers = new Set(questionReferences(document).map(ref => ref.number));
+    if (chunk.questionNumber) {
+      numbers.add(chunk.questionNumber.trim().toLowerCase().replace(/\s*\(([a-z])\)$/, "$1"));
+    }
     const isKey = chunk.chunkType === "MARK_SCHEME" ||
       (chunk.chunkType === "PAST_QUESTION" && numbers.size > 0) ||
       (chunk.chunkType === "WORKED_SOLUTION" && numbers.size > 0) ||
-      /\banswer\s*key\b|\banswer\s*:/i.test(chunk.content);
-    const paperHeading = chunk.content.split(/\b(?:question|q)\s*#?\s*\d/i, 1)[0];
-    const identifier = [chunk.resourceTitle, chunk.title, paperHeading].join(" ");
-    const years = new Set(identifier.match(/\b(?:19|20)\d{2}\b/g));
+      /\b(?:answer[\s-]*key|mark(?:ing)?[\s-]*scheme)\b|\banswer\s*:/i.test(document) ||
+      (numbers.size > 0 && /\b(?:answer is|worked solution)\b/i.test(document));
+    const years = new Set(document.match(/\b(?:19|20)\d{2}\b/g));
     const matches = requested && numbers.size === 1 && numbers.has(requested.number) &&
-      (!requested.year || (years.size === 1 && years.has(requested.year)));
+      years.size <= 1 && (!requested.year || years.has(requested.year));
     if (isKey && !matches) {
       excluded.push(chunk);
     } else {
