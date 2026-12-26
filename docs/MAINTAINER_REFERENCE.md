@@ -14,7 +14,7 @@ environment.
 | Headers, origin checks and path protection | [`next.config.js`](../next.config.js), [`proxy.ts`](../proxy.ts) and the [edge change process](DEPLOYMENT_SECURITY_CHANGE_PROCESS.md#edge-proxy-csp-headers-captcha-or-rate-limits). |
 | Public metadata and indexing | [`app/sitemap.ts`](../app/sitemap.ts), [`app/robots.ts`](../app/robots.ts) and the page metadata. [Metadata checks](WEBSITE_GUIDE.md#metadata-accessibility-and-verification) |
 | Shared design and styles | [`app/globals.css`](../app/globals.css), [`tailwind.config.js`](../tailwind.config.js), [`components/`](../components) and the [colour guide](UI_COLOUR_GUIDE.md). |
-| Runtime and deployment | [`package.json`](../package.json), [`package-lock.json`](../package-lock.json), [`.nvmrc`](../.nvmrc), [`.npmrc`](../.npmrc), [`railpack.json`](../railpack.json) and [CI workflows](../.github/workflows). |
+| Runtime and deployment | [`package.json`](../package.json), [`package-lock.json`](../package-lock.json), [`.nvmrc`](../.nvmrc), [`.npmrc`](../.npmrc), [Railway service recipes](DEPLOYMENT.md#railway-container-builds) and [CI workflows](../.github/workflows). |
 | Data schema, migrations and seed | [`prisma/schema.prisma`](../prisma/schema.prisma), [`prisma/migrations/`](../prisma/migrations) and [`prisma/seed/`](../prisma/seed). |
 
 ## Development, test, and release commands
