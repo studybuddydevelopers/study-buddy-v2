@@ -131,17 +131,17 @@ provider controls and opt-in test log output belong to disposable test setup.
 
 ## Release checkpoints
 
-Repository comparison on 26 December 2026: `origin/main` at `3e74c81` and
-`origin/staging` at `499b7c3`. Refresh the references and compare the files
+The 26 December 2026 comparison used `origin/main` at `d6f6560` and
+`origin/staging` at `e11807a`. Refresh the references and compare the files
 before promotion. A shared environment check needs the deployed revision and
 the relevant private evidence.
 
 | Work | Verified source state | Next evidence |
 | --- | --- | --- |
-| Chat read-aloud | Staging only: private queue, progressive playback and opening preparation for British and American English. | Match the web and worker revisions and verify real playback before production. [Voice handoff](AI_CONTINUATION.md#read-aloud-handoff) |
+| Chat read-aloud | Both branches include English voice playback and opening preparation following PR #151. | Verify both voices with matching web and worker revisions after speech changes. [Voice handoff](AI_CONTINUATION.md#read-aloud-handoff) |
 | Mobile auth | The sign-in and sign-out changes from PR #88 are in both branches. | Verify physical-phone evidence on the candidate. Do not repeat the merge. [Deferred staging checks](../README.md#deferred-staging-checks) |
 | Guardian withdrawal | Staging only: PRs #82 and #83 introduced withdrawal and follow-up decisions. | Verified restoration, intended migrations, operator access and protected smoke evidence before production release. [Guardian workflow](compliance/PARENTAL_AUTHORIZATION_RECORD.md#decisions-after-withdrawal) |
-| Testing baseline | `docs/testing-baseline-and-roadmap` at `d4528ed` lacked the newer CI jobs, triggers and E2E work on staging at `499b7c3`. | [Check and refresh the baseline](testing/README.md#refresh-a-stale-testing-baseline) with the testing maintainer before starting a dependent test branch. |
+| Testing baseline | `docs/testing-baseline-and-roadmap` at `d4528ed` lacked the newer CI jobs, triggers and E2E work on staging at `e11807a`. | [Check and refresh the baseline](testing/README.md#refresh-a-stale-testing-baseline) with the testing maintainer before starting a dependent test branch. |
 | Beta | Readiness gates are tracked in the beta and private launch records. | Live email and alert checks, backup restoration, privacy readiness, accessibility and co-founder approval. [Beta readiness checklist](BETA_READINESS.md#required-before-inviting-beta-users) |
 
 ## Keep the docs in sync
