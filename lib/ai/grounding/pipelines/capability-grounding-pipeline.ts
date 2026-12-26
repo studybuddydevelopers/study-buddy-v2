@@ -5,7 +5,7 @@ import type {
   StructuredChatModelProvider,
 } from "@/lib/ai/chat/types";
 import { supportsStructuredGeneration } from "@/lib/ai/chat/types";
-import { getConfiguredEmbeddingProvider } from "@/lib/ai/embeddings/provider";
+import { embedConfiguredQuery } from "@/lib/ai/embeddings/provider";
 import { PostgresResourceSearchRepository } from "@/lib/resources/retrieval/postgres-resource-search-repository";
 import type {
   RetrievedChunk,
@@ -310,12 +310,11 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       this.options.searchRepository ?? new PostgresResourceSearchRepository();
     const activeConfiguration = await searchRepository.getActiveEmbeddingConfiguration();
     const queryEmbedding = activeConfiguration
-      ? await (this.options.embeddingProvider ?? getConfiguredEmbeddingProvider()).embedQuery(
-          retrievalQuery
-        )
+      ? await embedConfiguredQuery(retrievalQuery, activeConfiguration, this.options.embeddingProvider)
       : undefined;
 
     const candidates = await searchRepository.hybridSearch({
+      configurationId: activeConfiguration?.id,
       preserveQuestionSources,
       query: retrievalQuery,
       queryEmbedding,
