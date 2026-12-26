@@ -121,8 +121,8 @@ changes database structure. None of these words means a feature is live.
 
 ## Where to pick up
 
-GitHub branch states were checked on **26 December 2026**. `main` was
-`3e74c81` and `staging` was `499b7c3`. The two branches differ. Check
+The **26 December 2026** comparison used `main` at `d6f6560` and `staging`
+at `e11807a` before the documentation merges. Check
 the [release checkpoints](./docs/MAINTAINER_REFERENCE.md#release-checkpoints)
 before selecting changes for a release.
 This is a dated handoff, not a live task board or a fresh deployment check.
@@ -933,8 +933,9 @@ exactly what ran; an isolated test pass does not close live acceptance.
   critical/high advisory affecting the production runtime.
 - Use the exact Node.js version declared by `package.json` and `.nvmrc`; CI and
   Railway builds must use that same runtime contract. The current baseline is
-  Node.js 24.24.0. CI reads `.nvmrc`. When updating Node, refresh the engine in
-  both npm manifests and the pinned Node image digest in the speech Dockerfile.
+  Node.js 24.24.0. CI reads `.nvmrc`. When updating Node, refresh `.nvmrc`,
+  the engine in both npm manifests and every Node image pin in the
+  [web, job and speech builds](docs/DEPLOYMENT.md#railway-container-builds).
   Run `npm run verify:node-runtime` and the script tests before opening a PR.
 - The production dependency release at commit `69bb2bbc` passed locked install,
   provenance checks, the fail-closed dependency audit, application and script
