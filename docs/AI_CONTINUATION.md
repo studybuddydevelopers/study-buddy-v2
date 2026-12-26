@@ -72,7 +72,17 @@ See [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
 These are independent fixes tested on synthetic inputs. They do not recreate
 the missing tracing checkout or establish a pass on the original cases.
 Reconcile the current candidate with the restricted record before any
-shared-environment work. Do not assume this stack has been released.
+shared-environment work. The scoped AI changes were promoted with grounding
+disabled through staging PR #159 and production PR #160. This does not
+mean the entire source branch was deployed.
+
+### Latest offline candidate
+
+The follow-up work starts at main `83d4760` and ends at
+`fix/ai-paper-metadata` (`5479bc7`). The dependent fix branches are
+listed in the [issue register](AI_BUG_AND_FIX_HISTORY.md#identity-review-26-december-2026).
+Use the combined tip, not a single intermediate change. The [identity checks](GROUNDED_CHAT_STAGE_4.md#identity-review)
+are offline evidence only. No new deployment or activation is recorded here.
 
 ## How to resume safely
 
@@ -88,10 +98,12 @@ shared-environment work. Do not assume this stack has been released.
    check stopped on misleading arithmetic. After corrections a new local
    check passed 48/48 with synthetic documents and fake providers. See
    [what was tested](GROUNDED_CHAT_STAGE_4.md#post-review-engineering-check).
-   Next: have a separate reviewer verify the combined fixes, the
-   [answer-key boundary](GROUNDED_CHAT_STAGE_4.md#answer-key-boundary)
-   and the restricted evidence. This is not the missing historical diagnostic
-   or acceptance of real model answers.
+   The later identity review led to additional corrections and an independent
+   synthetic recheck. The 48-case result is for the earlier code only.
+   Next: obtain an approved isolated check with a schema matching the
+   latest candidate, including the revised question and lesson filters.
+   Preserve the earlier environment and rejected examples. This is not the
+   missing historical diagnostic or acceptance of real model answers.
 4. Only a separately approved protocol may authorize database or real-provider
    evaluation. Freeze the exact candidate and synthetic inputs first. Never
    rerun a consumed holdout as fresh acceptance, reuse real student data, or
