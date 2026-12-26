@@ -823,7 +823,7 @@ function extractQuestionReference(question: string): RequestRequirements["questi
   // Never use the retrieval query, which may contain unrelated context.
   const task = question.replace(/"[^"]*"/g, " ");
   const references = questionReferences(task);
-  if (references.length !== 1) return undefined;
+  if (!references.length) return undefined;
   const [reference] = references;
   const before = task.slice(0, reference.index).trim();
   if (before && !/^(?:for|in|from|answer|solve|explain|review)\b[^.!?;]*$/i.test(before) &&
@@ -833,7 +833,9 @@ function extractQuestionReference(question: string): RequestRequirements["questi
   if (/\b(?:not|ignore|except|exclude|disregard|without)\b/i.test(before)) return undefined;
   const years = [...new Set(task.match(/\b(?:19|20)\d{2}\b/g))];
   const papers = [...paperNumbers(task)];
-  if (years.length > 1 || papers.length > 1) return undefined;
+  if (references.length > 1 || years.length > 1 || papers.length > 1) {
+    return { number: reference.number, ambiguous: true };
+  }
   return {
     number: reference.number,
     ...(years.length ? { year: years[0] } : {}),
