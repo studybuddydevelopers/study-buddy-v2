@@ -158,8 +158,9 @@ the secret manager.
    delivery. Keep AI and WhatsApp unavailable to under-18s until the assessment
    and approvals are complete.
    [Compliance work queue](./docs/compliance/NEXT_IMPLEMENTATION_TODOS.md)
-5. **Verify the staging read-aloud trial.** Match the web and private speech
-   worker revisions, then test both English voices with a disposable account.
+5. **Verify read-aloud after a speech change.** PR #151 reached `main`.
+   Match the deployed web and worker revisions to the release record and
+   exercise both English voices on protected staging with a disposable account.
    [Read-aloud handoff](./docs/AI_CONTINUATION.md#read-aloud-handoff)
 
 **If you can only work locally:** run the disposable end-to-end harness and
@@ -289,7 +290,7 @@ synthetic data and omit recovery URLs, credentials and operational evidence.
 - AI Chat launch mode: the current `/chat` experience is persistent general chat. Keep grounded/resource-backed WAEC tutor mode disabled until the grounding validation gates pass.
 - Resource Ingestion Stage 2: internal service and CLI plumbing for private resource extraction, chunking, approval workflows, and legacy past-question migration reports. There is no HTTP administration surface; later stages added separate retrieval and disabled grounding code.
 - Grounded Chat Stage 4: feature-gated TEACH responses that retrieve approved active StudyBuddy evidence, validate segment-based structured output, persist grounding attempts/citations, and show safe source previews. Disabled by default until evaluations pass.
-- Accounts and billing: auth, profile, subscriptions, and payments
+- Accounts and billing: auth, profile, subscription records and payment verification. Paid launch remains gated.
 - Notifications: a mobile/desktop bell with an unread count, a paginated inbox, and question-specific marking-review decisions.
 
 ### In-app marking-review notifications
@@ -533,12 +534,12 @@ Future low-data work:
 
 ## Payment Notes
 
-- Paystack payment support exists for subscriptions/billing. `/api/v1/payments/verify` verifies a payment reference after the app sends it, while `/api/v1/payments/webhook` is the server-to-server fallback Paystack calls when payment events happen. The webhook helps record payments even if the user closes the browser, loses connection, or the frontend callback fails after payment.
-- The App Router webhook reads the raw request body with `await req.text()` before JSON parsing so Paystack signature verification can use the exact signed payload. The deprecated Page Router `bodyParser` config export was removed.
+- The [verification route](app/api/v1/payments/verify/route.ts) and [webhook](app/api/v1/payments/webhook/route.ts) share a payment reference so repeated deliveries record a successful charge once. The webhook checks the signature over the bounded raw body before parsing JSON.
+- Recording a payment does not create a subscription. See the [simulated payment checks](docs/testing/REAL_NEXT_E2E_HARNESS.md#payments-and-scheduled-jobs) and [paid launch requirements](docs/BETA_READINESS.md#required-before-public-or-paid-launch).
 
 ## Email Delivery Notes
 
-- Use Resend as Supabase Auth's custom SMTP provider before production. Supabase's default Auth email sender is development-only and currently rate-limited to 2 emails per hour.
+- The [processing register](docs/compliance/RECORD_OF_PROCESSING_ACTIVITIES.md) records Resend as the production Supabase Auth SMTP provider. Verify the target project's sender and callback delivery before release.
 - Resend SMTP settings for Supabase:
   - host: `smtp.resend.com`
   - port: `587` for STARTTLS, or `465` for implicit TLS
@@ -546,7 +547,7 @@ Future low-data work:
   - password: the Resend API key
   - sender email: use a verified auth-only sending address, for example `no-reply@auth.yourdomain.com`
   - sender name: `Study Buddy`
-- Do not commit the Resend API key. Configure it only in the Supabase Dashboard under Authentication SMTP settings, or through the Supabase Management API using a secure local shell environment.
+- Configure the Auth SMTP credential in Supabase. Keep the separate application email credential in the server's secret store. Never commit either value.
 - Verify the sending domain in Resend and configure SPF, DKIM, and DMARC before relying on password reset or verification emails in production.
 - Guardian authorisation email is sent directly by the app through Resend. Set
   `RESEND_API_KEY`, `TRANSACTIONAL_EMAIL_FROM` (for example,
