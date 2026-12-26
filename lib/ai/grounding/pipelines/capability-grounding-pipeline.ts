@@ -129,18 +129,22 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
       tokenBudget: DEFAULT_EVIDENCE_TOKEN_BUDGET,
       maxChunks: DEFAULT_MAX_EVIDENCE_CHUNKS,
     });
-    const authorizedChunks = selectedEvidence.map<AuthorizedEvidenceChunk>((item) => ({
-      resourceChunkId: item.chunk.id,
-      sourceLabel: item.sourceLabel,
-      subjectId: item.chunk.subjectId ?? "",
-      topicId: item.chunk.topicId ?? undefined,
-      title: item.chunk.title ?? item.chunk.resourceTitle,
-      content: item.chunk.content,
+    // Check the whole eligible retrieval window for contradictions. Only
+    // budgeted chunks can support an answer or acquire a citation label.
+    const labels = new Map(selectedEvidence.map(item => [item.chunk.id, item.sourceLabel]));
+    const authorizedChunks = eligible.map<AuthorizedEvidenceChunk>((chunk) => ({
+      resourceChunkId: chunk.id,
+      sourceLabel: labels.get(chunk.id) ?? "CONFLICT_ONLY",
+      subjectId: chunk.subjectId ?? "",
+      topicId: chunk.topicId ?? undefined,
+      title: chunk.title ?? chunk.resourceTitle,
+      content: chunk.content,
     }));
-    const evidenceCapabilities = extractEvidenceCapabilities({ chunks: authorizedChunks });
+    const windowCapabilities = extractEvidenceCapabilities({ chunks: authorizedChunks });
+    const evidenceCapabilities = windowCapabilities.filter(item => labels.has(item.resourceChunkId));
     const conflicts = [
-      ...detectCapabilityConflicts(evidenceCapabilities),
-      ...reviewedFormulaConflicts(excluded, evidenceCapabilities, this.options.reviewedAnswerKeyFormulas),
+      ...detectCapabilityConflicts(windowCapabilities),
+      ...reviewedFormulaConflicts(excluded, windowCapabilities, this.options.reviewedAnswerKeyFormulas),
     ];
     const answerabilityDecision = decideAnswerability({
       requestRequirements,
