@@ -58,6 +58,7 @@ export type FormulaCapability = CapabilityBase & {
   expression: string;
   normalizedExpression: string;
   outputQuantity?: string;
+  definedOutput?: CanonicalConcept;
   symbols: SymbolReference[];
   symbolDefinitions: SymbolCapability[];
   requiredInputs: string[];
