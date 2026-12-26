@@ -26,6 +26,7 @@ export interface VectorSearchInput {
 }
 
 export interface HybridSearchInput {
+  preserveQuestionSources?: boolean;
   query: string;
   queryEmbedding?: number[];
   filters?: RetrievalFilters;
