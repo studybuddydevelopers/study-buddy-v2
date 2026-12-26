@@ -67,6 +67,7 @@ export type RequestRequirement = {
   requiredSemanticComponents?: SemanticComponent[];
   requiredSymbols?: string[];
   requiredInputs?: string[];
+  calculationMethodKind?: import("../capabilities/types").CalculationMethodKind;
   requiredInputConcepts?: string[];
   requiredProbabilityRoles?: ProbabilityInputRole[];
   semanticOwner?: SpecializedSemanticOwner;
@@ -94,6 +95,7 @@ export type RequestSafetyIntent = {
 export type RequestRequirements = {
   requestId: string;
   normalizedQuestion: string;
+  questionReference?: { number: string; year?: string };
   subjectId: string;
   topicId?: string;
   requirements: RequestRequirement[];

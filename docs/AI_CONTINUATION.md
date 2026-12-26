@@ -1,6 +1,6 @@
 # AI continuation checkpoint
 
-Grounding checkpoint: 11 December 2026. **DO_NOT_ENABLE** grounded chat.
+Grounded tutor status checked: 26 December 2026. **DO_NOT_ENABLE** grounded chat.
 Speech source comparison: 26 December 2026.
 
 This is the public-safe entry point for someone resuming AI work without the
@@ -62,6 +62,22 @@ report, or a commit from another Git object store describes the same candidate.
 The exact candidate identity, artifact manifest, case-level findings, and
 approvals are held in the restricted company tracker, not this public repo.
 
+## Independent engineering candidate
+
+The local integration sequence starts at staging snapshot `9dab6c1`, then
+`fix/ai-calculation-readiness` (`09919f5`), `fix/ai-formula-contract`
+(`dd3ce28`), `fix/ai-formula-scope` (`7962be4`),
+`fix/ai-answer-key-scope` (`263b640`) and `fix/ai-formula-terms` (`1753456`).
+The follow-up stack continues with `fix/ai-calculation-integrity` (`52d4478`),
+`fix/ai-evidence-boundaries` (`a3730ae`) and `fix/ai-formula-bindings`
+(tested revision `18febbd`).
+Each depends on the preceding branch.
+See [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
+These are independent fixes tested on synthetic inputs. They do not recreate
+the missing tracing checkout or establish a pass on the original cases.
+Reconcile the current candidate with the restricted record before any
+shared-environment work. Do not assume this stack has been released.
+
 ## How to resume safely
 
 1. Run `git status --short --branch` and `git log -1 --oneline`. Preserve any
@@ -72,11 +88,14 @@ approvals are held in the restricted company tracker, not this public repo.
    result, reviewer decision, and stop conditions. Verify that the candidate
    and evidence are accessible and match before running anything. If they are
    unavailable or disagree, stop and report the gap; do not reconstruct a pass.
-3. The next **decision**, not an already authorized code change, is the
-   evidence-authority and formula-scoping policy for the unresolved diagnostic.
-   After that decision, the owner may approve a bounded correction and its
-   provider-free regression checks. Preserve both refusal and supported-answer
-   controls. Do not infer the policy from one synthetic fixture.
+3. The first independent AI review requested changes. The initial isolated
+   check stopped on misleading arithmetic. After corrections a new local
+   check passed 48/48 with synthetic documents and fake providers. See
+   [what was tested](GROUNDED_CHAT_STAGE_4.md#post-review-engineering-check).
+   Next: have a separate reviewer verify the combined fixes, the
+   [answer-key boundary](GROUNDED_CHAT_STAGE_4.md#answer-key-boundary)
+   and the restricted evidence. This is not the missing historical diagnostic
+   or acceptance of real model answers.
 4. Only a separately approved protocol may authorize database or real-provider
    evaluation. Freeze the exact candidate and synthetic inputs first. Never
    rerun a consumed holdout as fresh acceptance, reuse real student data, or

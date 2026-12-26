@@ -12,11 +12,23 @@ import {
   binaryExpression,
   constantExpression,
   executeCalculationPlan,
+  renderCalculationExpression,
   valueExpression,
 } from "./deterministic-calculation-executor";
 
 const subjectId = "eval-subject-mathematics";
 const topicId = "eval-topic-calculation";
+
+it.each([
+  ["DIVIDE", "ADD", "8 / (3 + 1)"],
+  ["DIVIDE", "MULTIPLY", "8 / (3 * 1)"],
+  ["SUBTRACT", "SUBTRACT", "8 - (3 - 1)"],
+  ["MULTIPLY", "SUBTRACT", "8 * (3 - 1)"],
+] as const)("preserves %s of a nested %s", (operation, nested, expected) => {
+  const expression = binaryExpression(operation, constantExpression(8),
+    binaryExpression(nested, constantExpression(3), constantExpression(1)));
+  expect(renderCalculationExpression(expression, new Map())).toBe(expected);
+});
 
 function chunk(content: string, overrides: Partial<AuthorizedEvidenceChunk> = {}) {
   return {
@@ -382,6 +394,76 @@ describe("deterministic calculation executor", () => {
     );
     expect(zeroDivision.ok).toBe(false);
     if (!zeroDivision.ok) expect(zeroDivision.failure.reasons).toContain("DIVISION_BY_ZERO");
+  });
+
+  it("uses a produced intermediate without requiring an external binding", () => {
+    const base = simpleContract();
+    const intermediate = {
+      ...base.authorisedMethods[0]!,
+      targetQuantity: "intermediate",
+      outputQuantity: "intermediate",
+      outputQuantityKey: "intermediate",
+      inputQuantities: ["a", "b"],
+      inputQuantityKeys: ["a", "b"],
+      operation: "+",
+      expressionAst: binaryExpression("ADD", valueExpression("a"), valueExpression("b")),
+      expression: "10 + 2",
+      result: "12",
+    };
+    const final = {
+      ...base.authorisedMethods[0]!,
+      inputQuantities: ["intermediate", "b"],
+      inputQuantityKeys: ["intermediate", "b"],
+      operation: "*",
+      expressionAst: binaryExpression(
+        "MULTIPLY",
+        valueExpression("intermediate"),
+        valueExpression("b")
+      ),
+      expression: "12 * 2",
+      result: "24",
+    };
+    const result = executeCalculationPlan({
+      ...base,
+      authorisedMethods: [intermediate, final],
+      calculationPlan: {
+        ...base.calculationPlan,
+        steps: [intermediate, final],
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.trace.steps.map((step) => step.outputQuantityKey)).toEqual([
+        "intermediate",
+        "result",
+      ]);
+      expect(result.trace.finalResult).toBe(24);
+    }
+  });
+
+  it("rejects multiple producers for a derived node", () => {
+    const base = simpleContract();
+    const duplicate = {
+      ...base.authorisedMethods[0]!,
+      operation: "+",
+      expressionAst: binaryExpression("ADD", valueExpression("a"), valueExpression("b")),
+      expression: "10 + 2",
+      result: "12",
+    };
+    const result = executeCalculationPlan({
+      ...base,
+      authorisedMethods: [base.authorisedMethods[0]!, duplicate],
+      calculationPlan: {
+        ...base.calculationPlan,
+        steps: [base.authorisedMethods[0]!, duplicate],
+      },
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.failure.reasons).toContain("AMBIGUOUS_QUANTITY_BINDING");
+    }
   });
 
   it("does not allow reference-result nodes as upstream operands", () => {
