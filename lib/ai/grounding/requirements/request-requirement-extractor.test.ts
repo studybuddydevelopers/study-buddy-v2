@@ -299,6 +299,37 @@ describe("Stage 4.1 request requirement extraction", () => {
     expect(requirement.requiredInputs?.length).toBeGreaterThan(0);
   });
 
+  it("preserves a scoped mixed decimal mean operand list", () => {
+    const requirement = firstRequirement("Find the mean of 1.5, 2.5 and 5.");
+
+    expectKind(requirement, "CALCULATION");
+    expect(requirement.requiredInputs).toEqual(["1.5", "2.5", "5"]);
+  });
+
+  it.each([
+    ["Find the mean of 2, 2 and 8.", ["2", "2", "8"]],
+    ["Find the mean of 1.5, 1.5 and 4.5.", ["1.5", "1.5", "4.5"]],
+    ["Find the mean of 5 and 5.", ["5", "5"]],
+    ["Find the mean of 8, 2 and 2.", ["8", "2", "2"]],
+  ])("preserves numeric operand occurrences and source order for %s", (question, expected) => {
+    const requirement = firstRequirement(question);
+
+    expectKind(requirement, "CALCULATION");
+    expect(requirement.requiredInputs).toEqual(expected);
+    expect(requirement.requiredSemanticComponents
+      ?.filter((component) => component.kind === "QUANTITY")
+      .map((component) => component.text)).toEqual(expected);
+  });
+
+  it("does not treat unrelated nearby numbers as mean operands", () => {
+    const requirement = firstRequirement(
+      "In exercise 12, find the mean of 0.25, 1.25 and 2. The page is 9."
+    );
+
+    expectKind(requirement, "CALCULATION");
+    expect(requirement.requiredInputs).toEqual(["0.25", "1.25", "2"]);
+  });
+
   it("extracts explicit comparisons structurally", () => {
     const requirement = firstRequirement("Compare evaporation and boiling.");
 
