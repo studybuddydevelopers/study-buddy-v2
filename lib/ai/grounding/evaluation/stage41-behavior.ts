@@ -18,6 +18,7 @@ export const STAGE41_CAPABILITY_BEHAVIOR_FILE_PATHS = [
   "lib/ai/grounding/config.ts",
   "lib/ai/grounding/evidence-units/validated-evidence-unit.ts",
   "lib/ai/grounding/evidence.ts",
+  "lib/ai/grounding/formula-symbols.ts",
   "lib/ai/grounding/pipelines/answer-key-scope.ts",
   "lib/ai/grounding/pipelines/capability-grounding-pipeline.ts",
   "lib/ai/grounding/pipelines/select-grounding-pipeline.ts",
