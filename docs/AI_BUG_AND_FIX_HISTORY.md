@@ -121,6 +121,29 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-054 | Formatting could split decimal working or hide an inconsistent price. A mention of a rate could look like a method. | Preserve decimal spans, normalize currency prefixes for arithmetic checks and require a percentage method with an identified base or worked example. | Offline regression tests; no activation. |
 | AI-055 | Roman and Arabic paper labels could be confused, and monetary amounts could be treated as exam years. | Normalize numbered papers and distinguish contextual year references from numeric answers and labelled money. | Offline regression tests; no activation. |
 
+### Identity review, 26 December 2026
+
+First observed during the independent review and follow-up checks.
+These are dependent branch tips, in order, all included in `5479bc7`.
+The first five address the original review and open questions; the rest
+cover variations found on recheck. See the [pipeline regressions](../lib/ai/grounding/pipelines/capability-grounding-pipeline.test.ts),
+[ranking checks](../lib/resources/retrieval/ranking.test.ts) and
+[calculation contract tests](../lib/ai/grounding/task-output.test.ts).
+No runtime or activation approval is implied.
+
+| Issue | Branch under `fix/ai-` | Tip |
+| --- | --- | --- |
+| AI-046 | formula-identity | `b083e4d` |
+| AI-047 | question-identity | `98b3fb0` |
+| AI-048 | resource-eligibility | `989cc41` |
+| AI-049 | calculation-consistency | `44b90ff` |
+| AI-050 | conflict-precedence | `9376ba8` |
+| AI-051 | calculation-results | `0352a0e` |
+| AI-052 | formula-facets | `7b16013` |
+| AI-053 | exam-reference-scope | `4d7c89c` |
+| AI-054 | numeric-evidence | `86d11a0` |
+| AI-055 | paper-metadata | `5479bc7` |
+
 ## AI-assisted written marking
 
 | ID | Observed problem | Correction and evidence | Status |
