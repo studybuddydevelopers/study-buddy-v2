@@ -33,6 +33,7 @@ import type {
 } from "../requirements/types";
 import {
   conditionTextMatches,
+  unitExpressionsEqual,
   semanticComponentMatches,
   semanticConceptMatches,
   canonicalizeSemanticConcept,
@@ -768,7 +769,8 @@ function findCalculationMethodAuthority(
         (component) => component.concept?.baseConcept
       ),
     ].filter((value): value is string => Boolean(value)));
-    return [...targetIds].some((target) => methodConceptIds.has(target));
+    return [...targetIds].some((target) => methodConceptIds.has(target)) &&
+      methodHasRequiredOperationSet(method, requirement, context);
   });
 }
 
@@ -1703,10 +1705,27 @@ function buildCalculationPaths(
     const requiredInputs = requiredInputConcepts.map((concept) =>
       makeCalculationInputComponent(concept, requirement)
     );
+    const supplied = (requirement.requiredInputs ?? []).flatMap(text => {
+      const parsed = parseInputValue(text);
+      return parsed?.unit ? [{ ...parsed, text }] : [];
+    });
+    const requested = requiredInputs.map(input => supplied.filter(value =>
+      unitImpliesConcept(value.unit, input.concept?.baseConcept ?? "", "")
+    ));
+    // A worked example is not a source of missing operands for a different problem.
+    const explicit = requested.some(matches => matches.length > 0);
     const availableInputs = requiredInputs
-      .map((input) => {
+      .map((input, index): SemanticComponent | undefined => {
         const numeric = findNumericForInputComponent(input, context);
-        return numeric ? availableInputFromNumeric(input, numeric) : undefined;
+        if (!numeric) return undefined;
+        if (explicit) {
+          const matches = requested[index];
+          if (matches.length !== 1) return undefined;
+          if (matches[0].value !== numeric.value || !unitExpressionsEqual(matches[0].unit, numeric.unit)) {
+            return { ...input, ...matches[0] };
+          }
+        }
+        return availableInputFromNumeric(input, numeric);
       })
       .filter((input): input is SemanticComponent => Boolean(input));
     const inputsComplete = requiredInputs.every((input) =>
@@ -3316,7 +3335,7 @@ function hasCurrentExternalSupport(
 }
 
 function parseInputValue(input: string): { value: number; unit?: string } | undefined {
-  const match = input.match(/([-+]?\d+(?:\.\d+)?)\s*([A-Za-z%/²³]+)?/);
+  const match = input.match(/([-+]?\d+(?:\.\d+)?)\s*([A-Za-z%/²³]+[23]?)?/);
   if (!match) return undefined;
   return {
     value: Number(match[1]),
