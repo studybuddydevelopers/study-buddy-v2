@@ -57,17 +57,27 @@ Low-quality extraction is not automatically approved.
 
 ## Legacy Past Questions
 
-Run a report first:
+Use the [environment mapping](DEPLOYMENT.md#database-changes) to confirm
+which database the CLI will use. This operation copies content into resource
+records. It is separate from applying Prisma schema migrations. Verify the
+source rights and report destination before using
+the [migration CLI](../scripts/migrate-past-questions-to-resources.ts). For
+an isolated check, use synthetic records and start with a bounded preview.
+The report is printed to the terminal even if you also save it.
 
 ```bash
-npm run resources:migrate-past-questions -- --dry-run --report=docs/reports/past-question-migration-report.json
+npm run resources:migrate-past-questions -- --dry-run --limit=10
 ```
 
-Apply only after reviewing the report:
-
-```bash
-npm run resources:migrate-past-questions -- --apply --report=docs/reports/past-question-migration-report.json
-```
+The preview skips resource creation. Check the reported scope. Pass one mode
+flag only. The CLI takes the last of `--apply` and `--dry-run`, and an invalid
+or non-positive limit can leave the run unbounded. A sample covers only the
+selected questions.
+For an approved migration, preview the entire intended scope and review the
+report first. Only use `--apply` with separate write approval for that target
+and scope. The optional `--report=` argument takes a file path and replaces
+any existing file there. Use separate, fresh paths outside the checkout for
+preview and apply. Keep reports and terminal output in restricted storage.
 
 Auto-approval requires explicit checks for provenance, completeness, subject mapping, usable extracted content, duplication, and access/usage rights. Existing `PastQuestion` rows do not store provenance or usage-rights fields, so they normally migrate as `PENDING_REVIEW`.
 
