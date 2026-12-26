@@ -26,7 +26,7 @@ export function partitionQuestionEvidence(
       numbers.add(chunk.questionNumber.trim().toLowerCase().replace(/\s*\(([a-z])\)$/, "$1"));
     }
     const isKey = chunk.chunkType === "MARK_SCHEME" ||
-      (chunk.chunkType === "PAST_QUESTION" && numbers.size > 0) ||
+      chunk.chunkType === "PAST_QUESTION" || chunk.sourceKind === "LEGACY_PAST_QUESTION" ||
       (chunk.chunkType === "WORKED_SOLUTION" && numbers.size > 0) ||
       /\b(?:answer[\s-]*key|mark(?:ing)?[\s-]*scheme)\b|\banswer\s*:/i.test(document) ||
       (numbers.size > 0 && /\b(?:answer is|worked solution)\b/i.test(document));
