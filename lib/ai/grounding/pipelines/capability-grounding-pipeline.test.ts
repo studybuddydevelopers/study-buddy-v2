@@ -19,6 +19,7 @@ import type {
   VectorSearchInput,
 } from "@/lib/resources/retrieval/types";
 import { getSelectedGroundingPipeline } from "../config";
+import { FakeEmbeddingProvider } from "@/lib/ai/embeddings/fake-provider";
 import { CapabilityGroundingPipeline } from "./capability-grounding-pipeline";
 import { selectGroundingPipeline } from "./select-grounding-pipeline";
 import type {
@@ -350,6 +351,36 @@ async function runPipeline(input: {
   });
   return { outcome, provider, repository };
 }
+
+describe("grounded query embedding identity", () => {
+  const active: ResourceEmbeddingConfiguration = {
+    id: "current", provider: "fake", model: "fixture", dimensions: 4, embeddingVersion: 1,
+    status: "ACTIVE", createdAt: new Date(), updatedAt: new Date(), activatedAt: new Date(),
+    retiredAt: null, eligibleChunkCount: 1, completedChunkCount: 1, failedChunkCount: 0,
+  };
+  it.each([{ model: "other" }, { provider: "other" }, { dimensions: 5 }, { embeddingVersion: 2 }])(
+    "rejects a mismatched index before egress: %o", async mismatch => {
+      const searchRepository = new FakeSearchRepository([]);
+      vi.spyOn(searchRepository, "getActiveEmbeddingConfiguration").mockResolvedValue({ ...active, ...mismatch });
+      const embeddingProvider = new FakeEmbeddingProvider(active);
+      const embed = vi.spyOn(embeddingProvider, "embedQuery");
+      const provider = new RecordingStructuredProvider();
+      const result = await new CapabilityGroundingPipeline({ searchRepository, embeddingProvider })
+        .generate({ context: context(), provider });
+      expect(result.kind).toBe("FAILED");
+      expect(embed).not.toHaveBeenCalled();
+      expect(searchRepository.hybridInputs).toHaveLength(0);
+      expect(provider.structuredInputs).toHaveLength(0);
+    }
+  );
+  it("pins a matching query to the checked configuration", async () => {
+    const searchRepository = new FakeSearchRepository([]);
+    vi.spyOn(searchRepository, "getActiveEmbeddingConfiguration").mockResolvedValue(active);
+    await new CapabilityGroundingPipeline({ searchRepository, embeddingProvider: new FakeEmbeddingProvider(active) })
+      .generate({ context: context(), provider: new RecordingStructuredProvider() });
+    expect(searchRepository.hybridInputs[0].configurationId).toBe(active.id);
+  });
+});
 
 describe("formula evidence integrity", () => {
   const other = "Power: P = V x I, where P is power, V is voltage and I is current.";
