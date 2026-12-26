@@ -125,6 +125,9 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-058 | Citation previews needed current access checks on each read. | Check the selected answer, evidence scope, version, approval and content identity before returning any excerpt. | Offline regression tests; no activation. |
 | AI-059 | Grounded queries could mix incompatible embedding models of the same size. | Compare provider, model, dimensions and version before embedding. Require the same configuration ID during vector lookup; do not silently change indexes. | Offline regression tests; no activation. |
 | AI-060 | Retirement between configuration selection and vector search could return stale matches. | Check active configuration and select hits in one database snapshot; distinguish no eligible rows from a retired configuration. | Offline regression tests; no activation. |
+| AI-061 | A combined law and units request could be treated as units only. | Keep the law in the formula contract and require all requested units; retain units-only lookups. | Offline coverage; live recheck outstanding. |
+| AI-062 | A second sentence asking for variable meanings could drop the quantity from a shape-specific request. | Resolve the qualified formula from its own clause; reject another shape. | Offline coverage; live recheck outstanding. |
+| AI-063 | Equivalent verbal and symbolic definitions could appear contradictory. | Normalize a per-unit denominator while preserving genuine denominator and operand conflicts. | Offline coverage; live recheck outstanding. |
 
 ### Identity review, 26 December 2026
 
