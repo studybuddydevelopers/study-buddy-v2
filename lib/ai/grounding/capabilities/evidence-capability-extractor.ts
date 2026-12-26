@@ -3073,7 +3073,8 @@ function normalizeNaturalFormulaRight(value: string): string {
     .replace(/\bplus\b/gi, " + ")
     .replace(/\bminus\b/gi, " - ")
     .replace(/\bover\b/gi, " / ")
-    .replace(/\bper\b/gi, " / ")
+    // "Mass per unit volume" and "mass / volume" describe the same quotient.
+    .replace(/\bper\b(?:\s+unit(?=\s+[a-z]))?/gi, " / ")
     .replace(/\badded\s+to\b/gi, " + ")
     .replace(/\bsubtracted\s+from\b/gi, " - ")
     .replace(/\s+/g, " ")
