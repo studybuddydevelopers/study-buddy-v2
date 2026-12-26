@@ -181,11 +181,20 @@ the follow-up corrections, not the quality of real model answers.
   Only budgeted evidence can support an answer. This is not proof that all
   contradictory material will be retrieved or recognized.
 
-The previous isolated run used a different migration set. Do not apply its
-result to this candidate or weaken the schema check. Use a separately
-approved disposable environment matching the candidate and verify both
-search paths, authorization, conflict handling and cleanup. Keep the
-legacy default and grounded chat disabled. See the
+### Staging integration check, 26 December 2026
+
+PR #163 merged the reviewed stack at `ad7b807`. The engineering review
+included isolated database checks. A separate bounded diagnostic on that
+revision used synthetic lessons, local PostgreSQL with the application
+migrations and real model adapters. All expected refusals were safe, but
+some supported requests were declined or only partly answered. This is
+not release acceptance or a test through a deployed learner session.
+
+The [issue register](AI_BUG_AND_FIX_HISTORY.md#grounded-answers-and-model-quality)
+tracks the follow-up corrections (AI-061 through AI-063). Exercise the
+formula scope and completeness tests offline; a live result on the parent
+revision does not validate the fixes. Keep the legacy default and grounded
+chat disabled. See the
 [continuation checkpoint](AI_CONTINUATION.md#latest-offline-candidate).
 
 ## Boundaries And Operations
