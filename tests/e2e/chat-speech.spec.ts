@@ -66,6 +66,7 @@ test("a signed-in learner hears the first phrase and can replay both voices", as
           data.speechClicked = String(performance.now());
         }, { capture: true, once: true });
       });
+      const startup = page.waitForResponse("**/api/v1/ai/speech-metrics");
       const opened = page.waitForResponse((response) => response.url().endsWith(endpoint) && response.request().method() === "POST");
       await read.click();
       const stream = await opened;
@@ -85,6 +86,11 @@ test("a signed-in learner hears the first phrase and can replay both voices", as
         expect(job.status).toBe("RUNNING");
         expect(await database.aiSpeechChunk.count({ where: { jobId: job.id } })).toBe(1);
       }
+      const report = await startup;
+      expect(report.status()).toBe(204);
+      expect(report.request().postDataJSON()).toEqual({
+        voice, outcome: "started", playback: "streamed", latency_ms: expect.any(Number),
+      });
       await expect(read).toBeVisible();
       await expect(page.getByText(/speech is unavailable|playback was interrupted/i)).toHaveCount(0);
       const cached = await page.request.post(endpoint, { headers: { Origin: origin }, data: { voice } });
@@ -190,10 +196,14 @@ test("the latest reply prepares by default and waits for a click to play", async
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.readAloudOpeningCached)).toBe("true");
     const scheduledSamples = () => page.evaluate(() => Number(document.documentElement.dataset.readAloudSamples ?? 0));
     expect(await scheduledSamples()).toBe(0);
+    const startup = page.waitForResponse("**/api/v1/ai/speech-metrics");
 
     await read.click();
     await expect(page.getByRole("button", { name: "Stop reading response" })).toBeVisible();
     await expect.poll(scheduledSamples).toBe((opening.audio!.length - 44) / 2);
+    const report = await startup;
+    expect(report.status()).toBe(204);
+    expect(report.request().postDataJSON()).toMatchObject({ outcome: "started", playback: "prefetched" });
     allowContinuation();
     await expect.poll(async () => (
       await database.aiSpeechJob.findUnique({ where: { id: fullId }, select: { status: true } })
