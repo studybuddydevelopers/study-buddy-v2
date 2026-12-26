@@ -98,11 +98,11 @@ recheck it after organisation ownership or data-control changes.
 
 ## 5. Purposes and selected lawful bases
 
-Guardian approval currently enables ordinary study, not AI. The
+Guardian approval currently enables ordinary study. AI remains paused for under-18s. The
 [age check](../../lib/ai-access.ts) applies to web chat and to on-demand and
 scheduled AI recommendations. References to AI use by ages 13–17 below are
-conditional on a future decision, not permission to enable it. Include
-scheduled generation in the review: it does not require a new learner request.
+conditional on a future decision. Include scheduled generation in the
+review because it can run without a new learner request.
 
 | Purpose | Selected basis | Conditions before approval |
 | --- | --- | --- |
