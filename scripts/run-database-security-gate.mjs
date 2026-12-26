@@ -12,6 +12,7 @@ const RUNTIME_ROLE = "studybuddy_runtime";
 const RUNTIME_PASSWORD = "database-security-e2e-runtime-password-123456";
 const EXPECTED_INDEXES = Object.freeze([
   "AiChatMessageReport_status_createdAt_id_idx",
+  "AiSpeechJob_status_createdAt_id_idx",
   "RateLimitBucket_expiresAt_idx",
   "ResourceChunk_searchVector_idx",
   "User_createdAt_idx",
