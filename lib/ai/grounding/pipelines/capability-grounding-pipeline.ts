@@ -95,7 +95,9 @@ export class CapabilityGroundingPipeline implements GroundingPipeline {
 
     let candidates: RetrievedChunk[];
     try {
-      candidates = await this.retrieve(input.context, retrievalQuery, Boolean(requestRequirements.questionReference));
+      candidates = requestRequirements.questionReference?.ambiguous
+        ? []
+        : await this.retrieve(input.context, retrievalQuery, Boolean(requestRequirements.questionReference));
     } catch (error) {
       return {
         kind: "FAILED",
