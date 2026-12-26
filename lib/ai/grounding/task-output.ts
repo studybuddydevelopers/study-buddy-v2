@@ -296,8 +296,23 @@ export type CalculationValueOrigin =
   | "FINAL_RESULT"
   | "REFERENCE_RESULT";
 
+export type CalculationOperandAuthority =
+  | "REQUEST_EXPLICIT_OPERAND"
+  | "MATCHED_REQUIRED_EVIDENCE_OPERAND"
+  | "SPECIALIZED_TYPED_OPERAND";
+
 export type CalculationContract = {
   quantities: Array<{
+    quantity: string;
+    calculationKey: string;
+    value: string;
+    role: string;
+    origin: CalculationValueOrigin;
+    authority?: CalculationOperandAuthority;
+    unit?: string;
+    sourceLabels: string[];
+  }>;
+  referenceMaterial?: Array<{
     quantity: string;
     calculationKey: string;
     value: string;
@@ -465,6 +480,9 @@ export function buildCalculationContract(
     requestedFinalQuantity?: string;
   } = {}
 ): CalculationContract {
+  const readiness = options.answerabilityDecision?.calculationReadiness;
+  if (readiness?.status === "READY") return readiness.contract;
+
   const sourceLabels = uniqueStrings(units.map((unit) => unit.sourceLabel));
   const hasMultiOptionComparison = Boolean(
     options.requestRequirements &&
@@ -491,7 +509,14 @@ export function buildCalculationContract(
     options.requestedFinalQuantity ??
     inferRequestedFinalQuantity(options.requestRequirements);
   const origins = inferCalculationValueOrigins(bindings, requestedFinalQuantity);
-  const quantities = uniqueBy([
+  const legacyFamily = deriveLegacyFamilyCalculationAdapter({
+    requestRequirements: options.requestRequirements,
+    units,
+  });
+  const requestQuantities = legacyFamily.quantities.length > 0
+    ? legacyFamily.quantities
+    : requestInputQuantities(options.requestRequirements);
+  const evidenceQuantities = uniqueBy([
     ...pathInputQuantities(options.answerabilityDecision, options.evidenceCapabilities),
     ...unitRateInputQuantitiesFromEvidenceCapabilities(
       options.evidenceCapabilities ?? [],
@@ -509,7 +534,20 @@ export function buildCalculationContract(
       sourceLabels: binding.sourceLabels,
     })),
   ], (quantity) => normalizeCalculationKey(quantity.calculationKey));
+  const projectedQuantities = projectCalculationQuantities({
+    requestRequirements: options.requestRequirements,
+    requestQuantities,
+    evidenceQuantities,
+    strictRequestProjection: legacyFamily.quantities.length > 0,
+  });
+  const quantities = projectedQuantities.active;
   const authorisedMethods = [
+    ...legacyFamily.methods,
+    ...deriveMeanCalculationMethods({
+      requestRequirements: options.requestRequirements,
+      evidenceCapabilities: options.evidenceCapabilities ?? [],
+      quantities,
+    }),
     ...deriveCalculationMethodsFromAnswerabilityPaths({
       answerabilityDecision: options.answerabilityDecision,
       evidenceCapabilities: options.evidenceCapabilities,
@@ -538,15 +576,21 @@ export function buildCalculationContract(
           normalizeCalculationKey(finalTarget)
       )?.outputQuantityKey
     : undefined;
+  const selectedMethods = selectMethodsForCalculationTarget(
+    dedupedMethods,
+    finalTargetKey,
+    comparison,
+    legacyFamily.methods.map((method) => method.outputQuantityKey)
+  );
   const presentationRequirements = deriveCalculationPresentationRequirements({
     requestRequirements: options.requestRequirements,
     answerabilityDecision: options.answerabilityDecision,
     evidenceCapabilities: options.evidenceCapabilities ?? [],
-    authorisedMethods: dedupedMethods,
+    authorisedMethods: selectedMethods,
   });
   return {
     quantities,
-    authorisedMethods: dedupedMethods,
+    authorisedMethods: selectedMethods,
     calculationPlan: {
       nodes: quantities.map(({ quantity, calculationKey, value, role, origin, unit }) => ({
         quantity,
@@ -556,7 +600,7 @@ export function buildCalculationContract(
         origin,
         unit,
       })),
-      steps: dedupedMethods.map(
+      steps: selectedMethods.map(
         ({ outputQuantity, outputQuantityKey, inputQuantities, inputQuantityKeys, operation, expressionAst, expression, result, resultUnit }) => ({
           outputQuantity,
           outputQuantityKey,
@@ -574,8 +618,257 @@ export function buildCalculationContract(
       comparison,
     },
     presentationRequirements,
+    referenceMaterial: projectedQuantities.reference,
     sourceLabels,
   };
+}
+
+function selectMethodsForCalculationTarget(
+  methods: CalculationContract["authorisedMethods"],
+  finalTargetKey?: string,
+  comparison?: CalculationContract["calculationPlan"]["comparison"],
+  requestedOutputKeys: string[] = []
+): CalculationContract["authorisedMethods"] {
+  const rootKeys = uniqueStrings([
+    finalTargetKey ?? "",
+    ...(comparison?.candidateOutputKeys ?? []),
+    ...requestedOutputKeys,
+  ]).map(normalizeCalculationKey);
+  if (rootKeys.length === 0) return methods;
+
+  const methodsByOutput = new Map<string, CalculationContract["authorisedMethods"]>();
+  for (const method of methods) {
+    const key = normalizeCalculationKey(method.outputQuantityKey);
+    const producers = methodsByOutput.get(key) ?? [];
+    producers.push(method);
+    methodsByOutput.set(key, producers);
+  }
+
+  const selected = new Set<CalculationContract["authorisedMethods"][number]>();
+  const visited = new Set<string>();
+  const visit = (key: string) => {
+    const normalized = normalizeCalculationKey(key);
+    if (!normalized || visited.has(normalized)) return;
+    visited.add(normalized);
+    for (const producer of methodsByOutput.get(normalized) ?? []) {
+      selected.add(producer);
+      for (const inputKey of producer.inputQuantityKeys) visit(inputKey);
+    }
+  };
+  for (const key of rootKeys) visit(key);
+
+  return methods.filter((method) => selected.has(method));
+}
+
+function deriveLegacyFamilyCalculationAdapter(input: {
+  requestRequirements?: RequestRequirements;
+  units: ValidatedEvidenceUnit[];
+}): {
+  quantities: CalculationContract["quantities"];
+  methods: CalculationContract["authorisedMethods"];
+} {
+  if (!input.requestRequirements) return { quantities: [], methods: [] };
+  const calculation = flattenRequirements(input.requestRequirements.requirements).find(
+    (requirement) => requirement.kind === "CALCULATION"
+  );
+  if (!calculation) return { quantities: [], methods: [] };
+
+  const authorisedUnits = input.units.filter(
+    (unit) =>
+      unit.allowedUses.includes("CALCULATE") &&
+      authorisedEvidenceText(unit) !== undefined
+  );
+  const sourceLabels = uniqueStrings(
+    authorisedUnits
+      .map((unit) => unit.sourceLabel)
+  );
+  const methodAuthorities = authorisedUnits.flatMap((unit) => unit.methodAuthorities ?? []);
+  if (methodAuthorities.length === 0 || sourceLabels.length === 0) {
+    return { quantities: [], methods: [] };
+  }
+
+  const ratio = deriveRatioAllocationAdapter({
+    question: input.requestRequirements.normalizedQuestion,
+    requestedFact: calculation.requestedFact ?? "",
+    constraints: calculation.constraints ?? [],
+    methodAuthorities,
+    sourceLabels,
+  });
+  if (ratio) return ratio;
+
+  const percentage = derivePercentageAdapter({
+    question: input.requestRequirements.normalizedQuestion,
+    requiredInputs: calculation.requiredInputs ?? [],
+    requestedMethodKind: calculation.calculationMethodKind,
+    methodAuthorities,
+    sourceLabels,
+  });
+  return percentage ?? { quantities: [], methods: [] };
+}
+
+function authorisedEvidenceText(unit: ValidatedEvidenceUnit): string | undefined {
+  if (typeof unit.quotedEvidence !== "string") return undefined;
+  const text = unit.quotedEvidence.trim();
+  return text || undefined;
+}
+
+function deriveRatioAllocationAdapter(input: {
+  question: string;
+  requestedFact: string;
+  constraints: string[];
+  methodAuthorities: NonNullable<ValidatedEvidenceUnit["methodAuthorities"]>;
+  sourceLabels: string[];
+}): {
+  quantities: CalculationContract["quantities"];
+  methods: CalculationContract["authorisedMethods"];
+} | undefined {
+  const requestText = `${input.requestedFact} ${input.constraints.join(" ")}`;
+  if (!/\bratio\s+share\b/i.test(requestText)) return undefined;
+  const ratio = requestText.match(/\b(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\b/);
+  const total = requestText.match(/\btotal\s+(\d+(?:\.\d+)?)\b/i);
+  if (!ratio || !total) return undefined;
+  const left = Number(ratio[1]);
+  const right = Number(ratio[2]);
+  const allocationTotal = Number(total[1]);
+  if (![left, right, allocationTotal].every(Number.isFinite) || left <= 0 || right <= 0) {
+    return undefined;
+  }
+  const evidenceHasMethod = input.methodAuthorities.some(
+    (authority) => authority.kind === "RATIO_ALLOCATION"
+  );
+  if (!evidenceHasMethod) return undefined;
+
+  const labels = ratioAllocationLabels(input.question);
+  const quantities: CalculationContract["quantities"] = [
+    requestOperand("ratio:left", labels.left, left, "ratioPartValue"),
+    requestOperand("ratio:right", labels.right, right, "ratioPartValue"),
+    requestOperand("ratio:total", "allocation total", allocationTotal, "quantityValue"),
+  ];
+  const denominator = binaryExpression(
+    "ADD",
+    valueExpression("ratio:left"),
+    valueExpression("ratio:right")
+  );
+  const methodFor = (side: "left" | "right", label: string, part: number) =>
+    createCalculationMethod({
+      targetQuantity: label,
+      outputQuantityKey: `ratio:${side}:allocation`,
+      inputQuantities: [label, "allocation total"],
+      inputQuantityKeys: [`ratio:${side}`, "ratio:total"],
+      operation: "RATIO_ALLOCATE",
+      expressionAst: binaryExpression(
+        "MULTIPLY",
+        binaryExpression("DIVIDE", valueExpression(`ratio:${side}`), denominator),
+        valueExpression("ratio:total")
+      ),
+      expression: `${part} / (${left} + ${right}) * ${allocationTotal}`,
+      result: numberToText((part / (left + right)) * allocationTotal),
+      sourceLabels: input.sourceLabels,
+    });
+  return {
+    quantities,
+    methods: [
+      methodFor("left", labels.left, left),
+      methodFor("right", labels.right, right),
+    ],
+  };
+}
+
+function derivePercentageAdapter(input: {
+  question: string;
+  requiredInputs: string[];
+  requestedMethodKind?: import("./capabilities/types").CalculationMethodKind;
+  methodAuthorities: NonNullable<ValidatedEvidenceUnit["methodAuthorities"]>;
+  sourceLabels: string[];
+}): {
+  quantities: CalculationContract["quantities"];
+  methods: CalculationContract["authorisedMethods"];
+} | undefined {
+  const requirement = input.methodAuthorities.find(
+    (authority) => authority.kind === input.requestedMethodKind
+  );
+  const operation = requirement?.kind;
+  if (!operation) return undefined;
+  const rateText = input.requiredInputs.find((value) => /%|percent/i.test(value));
+  const rate = Number(rateText?.match(/[-+]?\d+(?:\.\d+)?/)?.[0]);
+  const bareValues = input.requiredInputs
+    .filter((value) => !/%|percent/i.test(value))
+    .map((value) => Number(value.trim()))
+    .filter(Number.isFinite)
+    .filter((value) => value !== rate);
+  const base = bareValues[0];
+  if (!Number.isFinite(rate) || !Number.isFinite(base)) return undefined;
+  const quantities: CalculationContract["quantities"] = [
+    requestOperand("percentage:rate", "percentage rate", rate, "rateValue", "percent"),
+    requestOperand("percentage:base", "base value", base, "originalValue"),
+  ];
+  const amount = (rate / 100) * base;
+  const amountMethod = createCalculationMethod({
+    targetQuantity: "percentage amount",
+    outputQuantityKey: "percentage:amount",
+    inputQuantities: ["percentage rate", "base value"],
+    inputQuantityKeys: ["percentage:rate", "percentage:base"],
+    operation: "PERCENTAGE_OF",
+    expressionAst: binaryExpression(
+      "MULTIPLY",
+      binaryExpression("DIVIDE", valueExpression("percentage:rate"), constantExpression(100)),
+      valueExpression("percentage:base")
+    ),
+    expression: `${rate} / 100 * ${base}`,
+    result: numberToText(amount),
+    sourceLabels: input.sourceLabels,
+  });
+  if (operation === "PERCENTAGE_OF") {
+    return { quantities, methods: [amountMethod] };
+  }
+  const isDiscount = operation === "PERCENTAGE_DISCOUNT";
+  const finalValue = isDiscount ? base - amount : base + amount;
+  const finalMethod = createCalculationMethod({
+    targetQuantity: isDiscount ? "sale price" : "new value",
+    outputQuantityKey: isDiscount ? "percentage:sale-price" : "percentage:new-value",
+    inputQuantities: ["base value", "percentage amount"],
+    inputQuantityKeys: ["percentage:base", "percentage:amount"],
+    operation: isDiscount ? "-" : "+",
+    expressionAst: binaryExpression(
+      isDiscount ? "SUBTRACT" : "ADD",
+      valueExpression("percentage:base"),
+      valueExpression("percentage:amount")
+    ),
+    expression: `${base} ${isDiscount ? "-" : "+"} ${amount}`,
+    result: numberToText(finalValue),
+    sourceLabels: input.sourceLabels,
+  });
+  return { quantities, methods: [amountMethod, finalMethod] };
+}
+
+function requestOperand(
+  calculationKey: string,
+  quantity: string,
+  value: number,
+  role: string,
+  unit?: string
+): CalculationContract["quantities"][number] {
+  return {
+    quantity,
+    calculationKey,
+    value: numberToText(value),
+    role,
+    origin: "GIVEN_INPUT",
+    authority: "REQUEST_EXPLICIT_OPERAND",
+    unit,
+    sourceLabels: [],
+  };
+}
+
+function ratioAllocationLabels(question: string): { left: string; right: string } {
+  const colonLabels = question.match(/\b([A-Za-z]+)\s*:\s*([A-Za-z]+)\s*=\s*\d/i);
+  if (colonLabels) return { left: colonLabels[1]!, right: colonLabels[2]! };
+  const toLabels = question.match(/\b([A-Za-z]+)\s+to\s+([A-Za-z]+)\s+in\s+(?:the\s+)?ratio\b/i);
+  if (toLabels) return { left: toLabels[1]!, right: toLabels[2]! };
+  const groups = question.match(/\b(?:work\s+out|find)\s+([A-Za-z]+)\s+and\s+([A-Za-z]+)\b/i);
+  return groups
+    ? { left: groups[1]!, right: groups[2]! }
+    : { left: "first share", right: "second share" };
 }
 
 export function buildFormulaContract(
@@ -2056,6 +2349,148 @@ function deriveCalculationMethods(
   );
 }
 
+function requestInputQuantities(
+  requestRequirements: RequestRequirements | undefined
+): CalculationContract["quantities"] {
+  if (!requestRequirements) return [];
+  return flattenRequirements(requestRequirements.requirements).flatMap((requirement) =>
+    (requirement.requiredInputs ?? []).flatMap((input, index) => {
+      const numeric = Number(input.trim());
+      if (!Number.isFinite(numeric)) return [];
+      return [{
+        quantity: `input ${index + 1}`,
+        calculationKey: `${requirement.id}:input:${index + 1}`,
+        value: numberToText(numeric),
+        role: "requestInputValue",
+        origin: "GIVEN_INPUT" as const,
+        authority: "REQUEST_EXPLICIT_OPERAND" as const,
+        sourceLabels: [],
+      }];
+    })
+  );
+}
+
+function projectCalculationQuantities(input: {
+  requestRequirements?: RequestRequirements;
+  requestQuantities: CalculationContract["quantities"];
+  evidenceQuantities: CalculationContract["quantities"];
+  strictRequestProjection?: boolean;
+}): {
+  active: CalculationContract["quantities"];
+  reference: NonNullable<CalculationContract["referenceMaterial"]>;
+} {
+  const hasExplicitRequestOperands = input.requestQuantities.length > 0;
+  const activeEvidence: CalculationContract["quantities"] = [];
+  const reference: NonNullable<CalculationContract["referenceMaterial"]> = [];
+
+  for (const quantity of input.evidenceQuantities) {
+    const specialized =
+      quantity.authority === "SPECIALIZED_TYPED_OPERAND" ||
+      quantity.authority === "MATCHED_REQUIRED_EVIDENCE_OPERAND" ||
+      isSpecializedEvidenceOperandRole(quantity.role);
+    const nonOperative =
+      input.strictRequestProjection ||
+      quantity.origin === "REFERENCE_RESULT" ||
+      quantity.origin === "FINAL_RESULT" ||
+      (hasExplicitRequestOperands && !specialized);
+    if (nonOperative) {
+      reference.push(quantity);
+      continue;
+    }
+    activeEvidence.push({
+      ...quantity,
+      authority:
+        quantity.authority ??
+        (specialized
+          ? "SPECIALIZED_TYPED_OPERAND"
+          : "MATCHED_REQUIRED_EVIDENCE_OPERAND"),
+    });
+  }
+
+  return {
+    active: uniqueBy(
+      [...input.requestQuantities, ...activeEvidence],
+      (quantity) => normalizeCalculationKey(quantity.calculationKey)
+    ),
+    reference: uniqueBy(
+      reference,
+      (quantity) => normalizeCalculationKey(quantity.calculationKey)
+    ),
+  };
+}
+
+function isSpecializedEvidenceOperandRole(role: string) {
+  return [
+    "ratioPartValue",
+    "rateValue",
+    "originalValue",
+    "principalValue",
+    "timeValue",
+    "distanceValue",
+    "massValue",
+    "volumeValue",
+    "accelerationValue",
+    "forceValue",
+    "currentValue",
+    "voltageValue",
+    "resistanceValue",
+    "priceValue",
+    "quantityCount",
+    "favourableOutcomeCount",
+    "totalOutcomeCount",
+  ].includes(role);
+}
+
+function deriveMeanCalculationMethods(input: {
+  requestRequirements?: RequestRequirements;
+  evidenceCapabilities: EvidenceCapability[];
+  quantities: CalculationContract["quantities"];
+}): CalculationContract["authorisedMethods"] {
+  if (!input.requestRequirements) return [];
+  const requirement = flattenRequirements(input.requestRequirements.requirements).find(
+    (candidate) =>
+      candidate.kind === "CALCULATION" &&
+      [
+        ...candidate.targetConcepts,
+        candidate.baseConcept?.baseConcept ?? "",
+        ...(candidate.baseConcept?.aliases ?? []),
+      ].some((term) => /(?:^|\b)(?:arithmetic\s+)?mean(?:\b|$)/i.test(term))
+  );
+  if (!requirement) return [];
+
+  const method = input.evidenceCapabilities
+    .flatMap((capability) => capability.methods)
+    .find((candidate) =>
+      candidate.canonicalConcept?.id === "mean" &&
+      /add(?:ing)?\s+(?:all\s+)?(?:the\s+)?values?.*divid(?:e|ing).*number\s+of\s+values/i.test(
+        candidate.stepsText
+      )
+    );
+  if (!method) return [];
+
+  const values = input.quantities.filter((quantity) =>
+    quantity.calculationKey.startsWith(`${requirement.id}:input:`)
+  );
+  if (values.length === 0) return [];
+  const sum = values
+    .map((quantity) => valueExpression(quantity.calculationKey))
+    .reduce((left, right) => binaryExpression("ADD", left, right));
+  const result = values.reduce((total, quantity) => total + Number(quantity.value), 0) /
+    values.length;
+
+  return [createCalculationMethod({
+    targetQuantity: "arithmetic mean",
+    outputQuantityKey: "mean",
+    inputQuantities: values.map((quantity) => quantity.quantity),
+    inputQuantityKeys: values.map((quantity) => quantity.calculationKey),
+    operation: "MEAN",
+    expressionAst: binaryExpression("DIVIDE", sum, constantExpression(values.length)),
+    expression: `${values.map((quantity) => quantity.value).join(" + ")} / ${values.length}`,
+    result: numberToText(result),
+    sourceLabels: [method.sourceLabel],
+  })];
+}
+
 function deriveProbabilityCalculationMethods(
   bindings: Array<SemanticQuantityBinding & { sourceLabels: string[] }>
 ): CalculationContract["authorisedMethods"] {
@@ -2180,6 +2615,7 @@ function pathInputQuantities(
             value: numberToText(input.value ?? NaN),
             role: `${conceptKey}Value`,
             origin: "GIVEN_INPUT" as const,
+            authority: "MATCHED_REQUIRED_EVIDENCE_OPERAND" as const,
             unit: input.unit,
             sourceLabels: uniqueStrings([
               input.sourceLabel,
@@ -2459,6 +2895,7 @@ function unitRateInputQuantitiesFromEvidenceCapabilities(
           value: numberToText(numeric.value),
           role: isPrice ? "priceValue" : "quantityCount",
           origin: "GIVEN_INPUT" as const,
+          authority: "SPECIALIZED_TYPED_OPERAND" as const,
           unit: numeric.unit,
           sourceLabels: [numeric.sourceLabel],
         },
