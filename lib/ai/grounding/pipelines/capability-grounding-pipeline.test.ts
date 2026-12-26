@@ -352,6 +352,35 @@ async function runPipeline(input: {
 }
 
 describe("formula evidence integrity", () => {
+  const other = "Power: P = V x I, where P is power, V is voltage and I is current.";
+  const explain = "State the formula for pressure and explain its symbols.";
+
+  it.each([
+    "Pressure: P = F / A. " + other,
+    other + " Pressure: P = F / A.",
+    "Pressure: P = F / A, where P is pressure and F is force.",
+  ])("requires a matching definition for every requested symbol: %s", async (content) => {
+    const { outcome, provider } = await runPipeline({ message: explain, chunks: [retrievedChunk(content)] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("binds all and only the selected expression's symbols before generation", async () => {
+    const { outcome, provider } = await runPipeline({
+      message: explain,
+      chunks: [retrievedChunk("Pressure: P = F / A, where P is pressure, F is force and A is area. " + other)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    const contract = extractJsonBlock(provider.structuredInputs[0], "formula_contract");
+    expect(contract.allowedSymbols).toHaveLength(3);
+    expect(contract.requiredFacetIds).toHaveLength(3);
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("P means pressure.");
+    expect(outcome.content).toContain("F means force.");
+    expect(outcome.content).toContain("A means area.");
+    expect(outcome.content).not.toMatch(/power|voltage|current/i);
+  });
+
   it("never authorises a sibling equation's optional meaning for a shared letter", async () => {
     const { outcome, provider } = await runPipeline({
       message: "State the formula for pressure.",
