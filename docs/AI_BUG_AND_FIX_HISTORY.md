@@ -128,6 +128,8 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-061 | A combined law and units request could be treated as units only. | Keep the law in the formula contract and require all requested units; retain units-only lookups. | Offline coverage; live recheck outstanding. |
 | AI-062 | A second sentence asking for variable meanings could drop the quantity from a shape-specific request. | Resolve the qualified formula from its own clause; reject another shape. | Offline coverage; live recheck outstanding. |
 | AI-063 | Equivalent verbal and symbolic definitions could appear contradictory. | Normalize a per-unit denominator while preserving genuine denominator and operand conflicts. | Offline coverage; live recheck outstanding. |
+| AI-064 | A law and units answer could omit a requested unit or require one the learner never asked for. | Check each named quantity against its own unit evidence, regardless of sentence boundaries. Render just the requested units. | Isolated database replay passed; independent re-review pending. |
+| AI-065 | A cited formula could be saved as a complete reply while a second question went unanswered. | Keep variable follow-ups with the formula. Decline independent tasks together until the answer format can cover both. | Isolated database replay passed; independent re-review pending. |
 
 ### Identity review, 26 December 2026
 
