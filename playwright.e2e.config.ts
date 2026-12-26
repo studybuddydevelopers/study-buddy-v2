@@ -1,3 +1,4 @@
+import path from "node:path";
 import { defineConfig } from "@playwright/test";
 import { validateE2eDatabaseUrl } from "./scripts/e2e-database-url.cjs";
 
@@ -40,6 +41,20 @@ export default defineConfig({
       gracefulShutdown: { signal: "SIGTERM", timeout: 3_000 },
     },
     {
+      command: "npx --no-install tsx scripts/speech/worker.ts",
+      wait: { stdout: /Speech worker ready/ },
+      env: {
+        DATABASE_URL: databaseUrl,
+        DIRECT_URL: databaseUrl,
+        STUDY_BUDDY_E2E_TEST_MODE: "true",
+        STUDY_BUDDY_VOICE_PYTHON: process.env.STUDY_BUDDY_VOICE_PYTHON
+          || path.resolve("tests/e2e/support/fixture-speech-generator.mjs"),
+      },
+      reuseExistingServer: false,
+      timeout: 30_000,
+      gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
+    },
+    {
       command: "npm start -- --hostname 127.0.0.1 --port 3200",
       url: `${appUrl}/api/health`,
       env: {
@@ -61,6 +76,7 @@ export default defineConfig({
         OPENAI_API_KEY: "e2e-fake-openai",
         OPENAI_BASE_URL: "http://127.0.0.1:55431/openai/v1",
         AI_GROUNDED_CHAT_ENABLED: "false",
+        STUDY_BUDDY_CHAT_SPEECH_ENABLED: "true",
       },
       reuseExistingServer: false,
       timeout: 120_000,
