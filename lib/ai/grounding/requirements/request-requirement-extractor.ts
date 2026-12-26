@@ -620,6 +620,7 @@ function buildFormulaVariableRequirement(
         requestedFact: `${concept || context.contextConcept || "formula"} variables`,
         requestedFacet: "DEFINITION",
         requestedAction: "DEFINE_VARIABLES",
+        formulaContext: context.currentFormula ?? context.contextFormula,
       },
     ],
   };
