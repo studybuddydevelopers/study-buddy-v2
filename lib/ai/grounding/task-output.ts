@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canonicalizeConcept, unitMappingsForComponent } from "./semantic-concepts";
 import type { GenerateMessage, StructuredOutputSchema } from "@/lib/ai/chat/types";
 import type { AnswerabilityDecision } from "./answerability/types";
 import { formulaSymbolQuantityConcepts } from "./answerability/answerability-decider";
@@ -825,13 +826,17 @@ export function buildFormulaContract(
       ...authorisedFormulaCapabilities.map((formula) => formula.expression),
     ]
   ).filter(isFormulaExpressionForContract);
-  const requiredUnits = deriveRequiredFormulaUnits(units);
   const requestedSymbolDisplayByKey = requestedFormulaSymbolDisplayByKey(
     options.requestRequirements
   );
   const flattenedRequirements = options.requestRequirements
     ? flattenRequirements(options.requestRequirements.requirements)
     : [];
+  const namedUnits = flattenedRequirements.filter(r => r.requestedAction === "STATE_NAMED_UNIT");
+  const requiredUnits = deriveRequiredFormulaUnits(units, authorisedFormulaCapabilities[0]?.canonicalConcept?.id)
+    .filter(({ quantity }) => !namedUnits.length || namedUnits.some(requirement =>
+      canonicalizeConcept(quantity, options.requestRequirements).id === requirement.baseConcept?.baseConcept
+    ));
   const requiresFormulaExpression = flattenedRequirements.some(isFormulaExpressionRequirement);
   const requiredRequestedSymbols = [...requestedSymbolDisplayByKey.values()];
   const requiresUnitEvidence = flattenedRequirements.some((requirement) =>
@@ -3826,47 +3831,16 @@ function shouldRestrictFormulaVariablesToRequestedSymbols(
 }
 
 function deriveRequiredFormulaUnits(
-  units: ValidatedEvidenceUnit[]
+  units: ValidatedEvidenceUnit[],
+  formulaConcept?: string
 ): FormulaContract["requiredUnits"] {
   return uniqueBy(
     units.flatMap((unit) =>
-      (unit.semanticComponents ?? [])
-        .filter((component) => component.kind === "UNIT" && component.text)
-        .flatMap((component) =>
-          [
-            ...extractLeadingUnitMapping(
-              component.text!,
-              component.concept?.aliases?.[0]
-            ),
-            ...extractUnitMappings(component.text!),
-          ].map((mapping) => {
-            const quantity =
-              normalizeQuantity(mapping.quantity) === "measured"
-                ? component.concept?.aliases?.[0] ?? mapping.quantity
-                : mapping.quantity;
-            return {
-              ...mapping,
-              quantity,
-              sourceLabels: [unit.sourceLabel],
-            };
-          })
-        )
+      (unit.semanticComponents ?? []).flatMap(component => unitMappingsForComponent(component, formulaConcept))
+        .map(mapping => ({ ...mapping, sourceLabels: [unit.sourceLabel] }))
     ),
     (unit) => `${normalizeQuantity(unit.quantity)}:${normalizeUnit(unit.unit)}`
   );
-}
-
-function extractLeadingUnitMapping(
-  text: string,
-  defaultQuantity?: string
-): Array<{ quantity: string; unit: string }> {
-  if (!defaultQuantity) return [];
-  const match = text.match(
-    /^\s*unit\s+([A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9/%²³ -]*?(?:\s+per\s+[A-Za-z0-9²³-]+(?:\s+squared)?)?)(?=\s*(?:,|\.|\band\b|\bwhen\b|\bif\b|$))/i
-  );
-  const unit = normalizeUnitDisplay(match?.[1] ?? "");
-  if (!unit) return [];
-  return [{ quantity: defaultQuantity, unit }];
 }
 
 function extractFormulaTerms(expression: string) {
@@ -3949,27 +3923,6 @@ function cleanMeaningPhrase(value: string) {
   return normalizeText(value)
     .replace(/\b(?:and|states?|that|formula|law)\b/g, " ")
     .replace(/\s+/g, " ")
-    .trim();
-}
-
-function extractUnitMappings(text: string) {
-  const mappings: Array<{ quantity: string; unit: string }> = [];
-  const unitPattern =
-    /(?:^|[,.]\s*|\band\s+|\bwhen\s+)([A-Za-z][A-Za-z\s-]{1,60}?)\s+(?:is\s+)?(?:measured\s+)?in\s+([A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9/%²³-]*(?:\s+per\s+[A-Za-z0-9²³-]+(?:\s+squared)?)?)(?=\s*(?:,|\.|\band\b|\bwhen\b|$))/gi;
-  for (const match of text.matchAll(unitPattern)) {
-    const quantity = cleanUnitQuantityPhrase(match[1] ?? "");
-    const unit = normalizeUnitDisplay(match[2] ?? "");
-    if (quantity && unit) {
-      mappings.push({ quantity, unit });
-    }
-  }
-  return mappings;
-}
-
-function cleanUnitQuantityPhrase(value: string) {
-  return cleanMeaningPhrase(value)
-    .replace(/^unit\s+.+?\s+when\s+/i, "")
-    .replace(/^unit\s+/i, "")
     .trim();
 }
 
@@ -4478,10 +4431,6 @@ function normalizeUnit(value: string) {
     .replace(/\bmeters\b/g, "meter")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-function normalizeUnitDisplay(value: string) {
-  return value.trim().replace(/Ω/g, "Ω").replace(/μ/g, "µ");
 }
 
 function flattenRequirements(requirements: RequestRequirement[]): RequestRequirement[] {
