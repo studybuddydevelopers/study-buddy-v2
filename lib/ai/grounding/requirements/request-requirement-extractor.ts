@@ -1,4 +1,4 @@
-import { expandSymbolProduct, formulaTarget, requestedSymbolQuantity } from "../formula-symbols";
+import { normalizeProductNotation, formulaTarget, requestedSymbolQuantity } from "../formula-symbols";
 import type {
   ComparisonDirection,
   ComparisonMetric,
@@ -826,12 +826,7 @@ function buildUnitConditionRequirement(
   );
   if (!concept) return undefined;
 
-  const boundedFormula = question.match(
-    /\b([A-Za-z])\s*=\s*([A-Za-z](?:\s*(?:[/x*+\-])\s*[A-Za-z])+)/i
-  );
-  const formulaExpression = boundedFormula
-    ? `${boundedFormula[1]} = ${boundedFormula[2]}`
-    : extractFormulaContextExpression(question);
+  const formulaExpression = extractBoundedSymbolFormula(question) ?? extractFormulaContextExpression(question);
   const formulaContext = formulaExpression ?? `concept:${canonicalizeSemanticConcept({
     rawConcept: concept,
     subjectId: context.subjectId,
@@ -2346,7 +2341,7 @@ function extractFormulaContextExpression(question: string): string | undefined {
 
   const left = normalizeFormulaContextLeft(match[1] ?? "");
   const rhs = (match[2] ?? "").split(/\s+(?:what\s+(?:do|does|is|are)|and\s+(?:give|state|list|write))\b/i, 1)[0];
-  const right = expandSymbolProduct(left, normalizeFormulaSide(rhs));
+  const right = normalizeProductNotation(left, normalizeFormulaSide(rhs));
   if (/:/.test(right) && !/[+\-*/×÷^]/.test(right)) {
     return undefined;
   }
@@ -2359,9 +2354,9 @@ function extractFormulaContextExpression(question: string): string | undefined {
 
 function extractBoundedSymbolFormula(value: string): string | undefined {
   const match = value.match(
-    /\b([A-Za-z])\s*=\s*([A-Za-z](?:\s*(?:[/x*+\-])\s*[A-Za-z])+)/i
+    /\b([A-Za-z])\s*=\s*([A-Za-z](?:\s*[/x*×·⋅+\-]\s*[A-Za-z])+)/i
   );
-  return match ? `${match[1]} = ${match[2]}` : undefined;
+  return match ? match[1] + " = " + normalizeProductNotation(match[1], match[2]) : undefined;
 }
 
 function normalizeFormulaContextLeft(value: string): string {
