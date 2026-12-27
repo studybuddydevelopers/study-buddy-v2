@@ -191,7 +191,7 @@ some supported requests were declined or only partly answered. This is
 not release acceptance or a test through a deployed learner session.
 
 The [issue register](AI_BUG_AND_FIX_HISTORY.md#grounded-answers-and-model-quality)
-tracks the follow-up corrections (AI-061 through AI-068). The revised
+tracks the follow-up corrections (AI-061 through AI-070). The revised
 formula branch passed 10/10 saved-message checks on disposable PostgreSQL
 with fake providers, compared with 6/10 on the first submission and 8/10
 on staging. Named units require individual support. A formula can include
@@ -199,9 +199,11 @@ its own symbol definitions, but the single-formula answer format declines
 independent tasks together rather than saving a partial reply.
 
 Independent review of `af4e31d8` confirmed the original ten cases but only
-8/14 new cases passed. The follow-up revision passed both sets locally
-(10/10 and 14/14) using the same checks with disposable data and fake
-providers. This is engineering evidence, not independent sign-off.
+8/14 new cases passed. Independent review of `27d56780` confirmed both sets
+(10/10 and 14/14) but found six failures across 28 additional checks.
+The engineer reproduced 22/28, then replayed all three unchanged groups on
+`ff30ee96` with disposable PostgreSQL and fake providers: 10/10, 14/14 and
+28/28. These are saved-message checks, not independent or live-model sign-off.
 
 ### Formula symbol identity
 
@@ -222,6 +224,15 @@ Missing or contradictory requested information must not produce a partial
 answer. This does not introduce a new retrieval index or a complete syllabus
 dictionary. Cover new identities with positive, ambiguous, missing-evidence
 and wrong-scope examples, and keep the behavior manifest current.
+
+For known binary relations, the resolver checks the output, both input
+quantities and the operation together. Products allow reversed factors;
+quotients preserve numerator and denominator. Definitions and units cannot
+authorize an incompatible operation. This is not a general equation solver:
+different input quantities can describe a different valid relation.
+In `P = F / A`, the quantity in "area in m²" is area. The measurement stays
+attached to that quantity and remains `m²` in the answer. Missing requested
+units and conflicting definitions still require refusal.
 
 Independent re-review and live validation are separate. A live result on
 the parent revision does not validate the fixes. Keep the legacy default
