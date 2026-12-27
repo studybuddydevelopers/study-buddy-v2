@@ -28,6 +28,8 @@ export type SemanticComponentKind =
   | "PASSAGE_INTERPRETATION";
 
 export type SemanticComponent = {
+  boundQuantity?: string;
+  symbolDisplay?: string;
   kind: SemanticComponentKind;
   concept?: SemanticConcept;
   symbol?: string;
@@ -382,6 +384,65 @@ export function componentKindMatches(
   if (required === "CONSEQUENCE" && ["CONSEQUENCE", "RELATION"].includes(evidence)) return true;
   if (required === "CONDITION" && ["CONDITION", "EXPLICIT_FACT", "RELATION"].includes(evidence)) return true;
   return false;
+}
+
+// Answerability and the formula renderer must agree on which quantities
+// actually have units, including several measurements in one sentence.
+export function unitMappingsForComponent(component: SemanticComponent) {
+  if (component.kind !== "UNIT" || !component.text) return [];
+  const [first, ...rest] = component.text.split(/\s*(?:,|;|\band\b|\bwhen\b)\s*/i);
+  const bound = component.boundQuantity;
+  const fallback = bound ?? component.concept?.aliases?.[0];
+  const mappings = [
+    ...extractLeadingUnitMapping(first, fallback),
+    ...extractUnitMappings(first),
+    ...rest.flatMap(extractUnitMappings),
+  ];
+  return mappings.flatMap(mapping => {
+    const quantity = mapping.quantity === "measured" && fallback ? fallback : mapping.quantity;
+    if (bound && canonicalizeConcept(quantity).id !== canonicalizeConcept(bound).id) return [];
+    return [{ ...mapping, quantity }];
+  });
+}
+
+function extractLeadingUnitMapping(
+  text: string,
+  defaultQuantity?: string
+): Array<{ quantity: string; unit: string }> {
+  if (!defaultQuantity) return [];
+  const match = text.match(
+    /^\s*unit\s+([A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9/%²³ -]*?(?:\s+per\s+[A-Za-z0-9²³-]+(?:\s+squared)?)?)(?=\s*(?:,|\.|\band\b|\bwhen\b|\bif\b|$))/i
+  );
+  const unit = normalizeUnitDisplay(match?.[1] ?? "");
+  if (!unit) return [];
+  return [{ quantity: defaultQuantity, unit }];
+}
+
+function extractUnitMappings(text: string) {
+  const mappings: Array<{ quantity: string; unit: string }> = [];
+  const unitPattern =
+    /(?:^|[,.]\s*|\band\s+|\bwhen\s+)([A-Za-z][A-Za-z\s-]{1,60}?)\s+(?:is\s+)?(?:measured\s+)?in\s+([A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9/%²³-]*(?:\s+per\s+[A-Za-z0-9²³-]+(?:\s+squared)?)?)(?=\s*(?:,|\.|\band\b|\bwhen\b|$))/gi;
+  for (const match of text.matchAll(unitPattern)) {
+    const quantity = cleanUnitQuantityPhrase(match[1] ?? "");
+    const unit = normalizeUnitDisplay(match[2] ?? "");
+    if (quantity && unit) {
+      mappings.push({ quantity, unit });
+    }
+  }
+  return mappings;
+}
+
+function cleanUnitQuantityPhrase(value: string) {
+  return normalizeConceptText(value)
+    .replace(/\b(?:and|states?|that|formula|law)\b/g, " ")
+    .trim()
+    .replace(/^unit\s+.+?\s+when\s+/i, "")
+    .replace(/^unit\s+/i, "")
+    .trim();
+}
+
+function normalizeUnitDisplay(value: string) {
+  return value.trim().replace(/Ω/g, "Ω").replace(/μ/g, "µ");
 }
 
 export function canonicalizeUnitExpression(rawUnit: string | undefined): UnitExpression | undefined {

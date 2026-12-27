@@ -181,11 +181,51 @@ the follow-up corrections, not the quality of real model answers.
   Only budgeted evidence can support an answer. This is not proof that all
   contradictory material will be retrieved or recognized.
 
-The previous isolated run used a different migration set. Do not apply its
-result to this candidate or weaken the schema check. Use a separately
-approved disposable environment matching the candidate and verify both
-search paths, authorization, conflict handling and cleanup. Keep the
-legacy default and grounded chat disabled. See the
+### Staging integration check, 26 December 2026
+
+PR #163 merged the reviewed stack at `ad7b807`. The engineering review
+included isolated database checks. A separate bounded diagnostic on that
+revision used synthetic lessons, local PostgreSQL with the application
+migrations and real model adapters. All expected refusals were safe, but
+some supported requests were declined or only partly answered. This is
+not release acceptance or a test through a deployed learner session.
+
+The [issue register](AI_BUG_AND_FIX_HISTORY.md#grounded-answers-and-model-quality)
+tracks the follow-up corrections (AI-061 through AI-068). The revised
+formula branch passed 10/10 saved-message checks on disposable PostgreSQL
+with fake providers, compared with 6/10 on the first submission and 8/10
+on staging. Named units require individual support. A formula can include
+its own symbol definitions, but the single-formula answer format declines
+independent tasks together rather than saving a partial reply.
+
+Independent review of `af4e31d8` confirmed the original ten cases but only
+8/14 new cases passed. The follow-up revision passed both sets locally
+(10/10 and 14/14) using the same checks with disposable data and fake
+providers. This is engineering evidence, not independent sign-off.
+
+### Formula symbol identity
+
+The capability pipeline keeps the original notation separate from meaning.
+For example, in a mechanics lesson, `F = ma` and `F = m x a` identify
+`physics.mechanics.newtons_second_law`. The variable `a` identifies
+`physics.mechanics.acceleration`, even though it is also an English article.
+The server still gives the model a temporary formula reference, not the
+authority to supply a definition, choose a unit or change the equation.
+
+The [resolver](../lib/ai/grounding/formula-symbols.ts) uses a bounded set of
+equation signatures and topic contexts plus local declarations. A letter
+alone is not a universal alias. The same symbol can have different meanings
+in separate lessons, and different letter cases can coexist. Subject and
+topic IDs still restrict eligible evidence; broad subject names alone do not
+exclude applied examples. Unknown notation requires explicit evidence.
+Missing or contradictory requested information must not produce a partial
+answer. This does not introduce a new retrieval index or a complete syllabus
+dictionary. Cover new identities with positive, ambiguous, missing-evidence
+and wrong-scope examples, and keep the behavior manifest current.
+
+Independent re-review and live validation are separate. A live result on
+the parent revision does not validate the fixes. Keep the legacy default
+and grounded chat disabled. See the
 [continuation checkpoint](AI_CONTINUATION.md#latest-offline-candidate).
 
 ## Boundaries And Operations

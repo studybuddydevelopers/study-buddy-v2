@@ -1,3 +1,4 @@
+import { bindEvidenceSymbols, expandSymbolProduct } from "../formula-symbols";
 import type {
   AuthorizedEvidenceChunk,
   CanonicalConcept,
@@ -34,6 +35,7 @@ import {
   makeSemanticComponent,
   normalizeSemanticBaseConcept,
   qualifiedFormulaTarget,
+  unitMappingsForComponent,
   type SemanticComponent,
   type SemanticFacet,
 } from "../semantic-concepts";
@@ -132,6 +134,9 @@ export function extractEvidenceCapability(chunk: AuthorizedEvidenceChunk): Evide
     updateLastSemanticTarget(state, formulas);
 
     const definitions = extractConceptDefinitions(sentence, state);
+    for (const definition of definitions) {
+      if (state.lastFormulaContext) definition.formulaContext = state.lastFormulaContext;
+    }
     const numerics = extractNumericValues(sentence, state);
     const facts = extractExplicitFacts(sentence, state);
     const methods = extractMethods(sentence, state);
@@ -174,7 +179,8 @@ export function extractEvidenceCapability(chunk: AuthorizedEvidenceChunk): Evide
       !/^measured in /i.test(symbol.meaning ?? "")
     );
     if (bindings.length === 1) {
-      formula.definedOutput = bindings[0].canonicalConcept;
+      const name = bindings[0].meaning?.split(/\s+in\s+/i, 1)[0];
+      formula.definedOutput = name ? canonicalizeConcept(name, chunk) : bindings[0].canonicalConcept;
       formula.canonicalConcept ??= formula.definedOutput;
     }
   }
@@ -187,6 +193,7 @@ export function extractEvidenceCapability(chunk: AuthorizedEvidenceChunk): Evide
     }
   }
   attachSemanticComponents(capability);
+  bindEvidenceSymbols(capability, chunk);
 
   if (capability.unsafeContent && capability.unsafeContent.length === 0) {
     delete capability.unsafeContent;
@@ -542,7 +549,7 @@ function extractFormulas(
     if (isInsideRatioLabel(sentence.text, rawLeftStart)) continue;
     if (/[:=]/.test(match[2] ?? "")) continue;
     const left = normalizeFormulaLeft(rawLeft);
-    const right = normalizeFormulaSide(match[2] ?? "");
+    const { right, displayExpression } = parseFormulaSide(left, match[2]);
     if (!left || !right || !isFormulaRightSide(right)) continue;
 
     const expression = `${left} = ${right}`;
@@ -561,6 +568,7 @@ function extractFormulas(
       evidenceSpan: sliceSentenceSpan(sentence, match.index, match[0].length),
       confidence: "HIGH",
       canonicalConcept: inferredConcept ?? canonicalizeFormulaConcept(left, state),
+      displayExpression,
       expression,
       normalizedExpression: normalizeFormulaExpression(expression),
       outputQuantity: normalizeFormulaOutput(left),
@@ -587,6 +595,15 @@ function isInfinitiveMethodSentence(text: string): boolean {
   );
 }
 
+function parseFormulaSide(left: string, input = "") {
+  const original = input.trim();
+  const expanded = expandSymbolProduct(left, original);
+  return {
+    right: normalizeFormulaSide(expanded),
+    displayExpression: expanded === original ? undefined : left + " = " + original,
+  };
+}
+
 function extractColonFormulas(
   sentence: SentenceSpan,
   state: CapabilityState,
@@ -599,7 +616,7 @@ function extractColonFormulas(
   while ((match = formulaPattern.exec(sentence.text)) !== null) {
     const rawLeft = match[1] ?? "";
     const left = normalizeFormulaLeft(rawLeft);
-    const right = normalizeFormulaSide(match[2] ?? "");
+    const { right, displayExpression } = parseFormulaSide(left, match[2]);
     if (/[:=]/.test(match[2] ?? "")) continue;
     if (!left || !right || !isFormulaRightSide(right)) continue;
 
@@ -618,6 +635,7 @@ function extractColonFormulas(
       canonicalConcept:
         inferFormulaConcept(sentence.text, match.index, rawLeft, left, state) ??
         canonicalizeFormulaConcept(left, state),
+      displayExpression,
       expression,
       normalizedExpression: normalizeFormulaExpression(expression),
       outputQuantity: normalizeFormulaOutput(left),
@@ -836,11 +854,13 @@ function extractSymbolDefinitions(
       if (!symbol) continue;
 
       const meaning = match[meaningIndex] ?? "";
-      if (!meaning || isFormulaRightSide(meaning) || /^not\s+(?:defined|given|provided|stated)/i.test(meaning)) {
+      const rateLabel = !match[0].includes("=") && /^[a-z]+ per [a-z]+$/i.test(meaning);
+      if (!meaning || (isFormulaRightSide(meaning) && !symbolMeasurement(meaning) && !rateLabel) ||
+          /^not\s+(?:defined|given|provided|stated)/i.test(meaning)) {
         continue;
       }
 
-      const key = `${symbol.normalized}:${cleanMeaning(meaning).toLowerCase()}`;
+      const key = `${symbol.display}:${cleanMeaning(meaning).toLowerCase()}`;
       if (seen.has(key)) continue;
       seen.add(key);
       definitions.push(
@@ -867,7 +887,7 @@ function extractSymbolDefinitions(
     const unit = cleanMeaning(unitMatch[2] ?? "");
     if (!unit) continue;
     const meaning = `measured in ${unit}`;
-    const key = `${symbol.normalized}:${meaning.toLowerCase()}`;
+    const key = `${symbol.display}:${meaning.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
     definitions.push(
@@ -893,7 +913,7 @@ function extractSymbolDefinitions(
     const unit = cleanMeaning(unitOfSymbolMatch[2] ?? "");
     if (!unit) continue;
     const meaning = `measured in ${unit}`;
-    const key = `${symbol.normalized}:${meaning.toLowerCase()}`;
+    const key = `${symbol.display}:${meaning.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
     definitions.push(
@@ -1948,6 +1968,7 @@ function isNonDefinitionalFacetDefinition(definition: CapabilityFact): boolean {
 }
 
 type SemanticValueAssertion = ConflictCandidate & {
+  symbolDisplay?: string;
   relationIdentity: string;
   semanticScope: string;
   value: string;
@@ -2018,22 +2039,21 @@ function definitionValueAssertions(
 }
 
 function unitValueAssertions(capability: EvidenceCapability): SemanticValueAssertion[] {
-  return capability.conceptDefinitions.flatMap((definition) => {
-    if (definition.polarity !== "POSITIVE") return [];
-    if (!definitionHasFacet(definition, "UNIT")) return [];
-    const unit = canonicalizeUnitExpression(
-      definition.definitionText.replace(/^unit\s+/i, "")
-    )?.canonical;
-    if (!unit) return [];
-    return [
-      semanticValueAssertion({
-        capability: definition,
-        relationIdentity: "unit",
-        semanticScope: definition.canonicalConcept.id,
-        value: unit,
-        polarity: definition.polarity,
-      }),
-    ];
+  // A single definition can state several measurements. Compare the same
+  // quantity/unit pairs that the answer contract can actually render.
+  return [...capability.conceptDefinitions, ...capability.symbolDefinitions].flatMap(source => {
+    if (source.polarity !== "POSITIVE") return [];
+    return (source.semanticComponents ?? []).flatMap(component =>
+      unitMappingsForComponent(component).map(({ quantity, unit }) =>
+        semanticValueAssertion({
+          capability: source,
+          relationIdentity: "unit",
+          semanticScope: canonicalizeConcept(quantity, capability).id,
+          value: canonicalizeUnitExpression(unit)?.canonical ?? unit,
+          polarity: source.polarity,
+        })
+      )
+    );
   });
 }
 
@@ -2048,9 +2068,9 @@ function symbolValueAssertions(
     return [
       semanticValueAssertion({
         capability: symbol,
-        relationIdentity: `symbol:${symbol.symbol.normalized}`,
+        relationIdentity: "symbol:" + symbol.symbol.normalized,
         semanticScope: scope,
-        value: symbol.canonicalConcept?.id ?? normalizedMeaning(symbol.meaning),
+        value: symbol.binding?.quantityId ?? symbol.canonicalConcept?.id ?? normalizedMeaning(symbol.meaning),
         polarity: symbol.polarity,
       }),
     ];
@@ -2081,7 +2101,7 @@ function conditionValueAssertions(
 }
 
 function semanticValueAssertion(input: {
-  capability: ConflictCandidate;
+  capability: ConflictCandidate & { symbol?: SymbolReference };
   relationIdentity: string;
   semanticScope: string;
   value: string;
@@ -2089,6 +2109,7 @@ function semanticValueAssertion(input: {
 }): SemanticValueAssertion {
   return {
     id: input.capability.id,
+    symbolDisplay: input.capability.symbol?.display,
     resourceChunkId: input.capability.resourceChunkId,
     sourceLabel: input.capability.sourceLabel,
     evidenceSpan: input.capability.evidenceSpan,
@@ -2104,6 +2125,7 @@ function semanticValuesConflict(
   right: SemanticValueAssertion
 ): boolean {
   if (left.polarity === "ABSENT" || right.polarity === "ABSENT") return false;
+  if (left.symbolDisplay && right.symbolDisplay && left.symbolDisplay !== right.symbolDisplay) return false;
   if (left.relationIdentity === "definition") {
     return left.polarity !== right.polarity && left.value === right.value;
   }
@@ -2116,14 +2138,6 @@ function isAbsenceOnlyDefinition(definition: CapabilityFact): boolean {
   return /\b(?:not\s+defined|no\s+definition|not\s+given|not\s+provided|not\s+stated|not\s+explained)\b/i.test(
     `${definition.definitionText} ${definition.evidenceSpan.text}`
   );
-}
-
-function definitionHasFacet(
-  definition: CapabilityFact,
-  facet: SemanticFacet
-): boolean {
-  return definition.semanticComponents?.some((component) => component.kind === facet) ??
-    definitionFacets(definition.definitionText, definition.evidenceSpan.text).includes(facet);
 }
 
 function normalizedConditionValue(value: string): string {
@@ -2400,6 +2414,7 @@ function attachSemanticComponents(capability: EvidenceCapability) {
     }
     const facets = definitionFacets(symbol.meaning ?? "", symbol.evidenceSpan.text)
       .filter((facet) => facet !== "DEFINITION");
+    if (!facets.includes("UNIT") && symbolMeasurement(symbol.meaning ?? "")) facets.push("UNIT");
     symbol.semanticComponents = [
       component({
         kind: "SYMBOL",
@@ -2418,6 +2433,7 @@ function attachSemanticComponents(capability: EvidenceCapability) {
         })
       ),
     ];
+    for (const part of symbol.semanticComponents) part.symbolDisplay = symbol.symbol.display;
     allComponents.push(...symbol.semanticComponents);
   }
 
@@ -3042,7 +3058,7 @@ function extractFormulaSymbols(expression: string): SymbolReference[] {
       continue;
     }
     const symbol = normalizeSymbol(raw);
-    if (symbol) symbols.set(symbol.normalized, symbol);
+    if (symbol) symbols.set(symbol.display, symbol);
   }
   return [...symbols.values()];
 }
@@ -3073,7 +3089,8 @@ function normalizeNaturalFormulaRight(value: string): string {
     .replace(/\bplus\b/gi, " + ")
     .replace(/\bminus\b/gi, " - ")
     .replace(/\bover\b/gi, " / ")
-    .replace(/\bper\b/gi, " / ")
+    // "Mass per unit volume" and "mass / volume" describe the same quotient.
+    .replace(/\bper\b(?:\s+unit(?=\s+[a-z]))?/gi, " / ")
     .replace(/\badded\s+to\b/gi, " + ")
     .replace(/\bsubtracted\s+from\b/gi, " - ")
     .replace(/\s+/g, " ")
@@ -3204,6 +3221,12 @@ function inferNumericRole(quantity: string, unit?: string): NumericCapability["r
     return "QUANTITY";
   }
   return "VALUE";
+}
+
+// A slash or "per" inside a compound unit is not an equation operator.
+function symbolMeasurement(meaning: string) {
+  const unit = meaning.match(/^[A-Za-z ]+\s+in\s+([\w/²³ ]+)$/i)?.[1];
+  return canonicalizeUnitExpression(unit);
 }
 
 function isFormulaRightSide(value: string): boolean {

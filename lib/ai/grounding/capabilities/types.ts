@@ -17,6 +17,8 @@ export type EvidenceSpan = {
 };
 
 export type AuthorizedEvidenceChunk = {
+  subjectName?: string;
+  topicTitle?: string;
   resourceChunkId: string;
   sourceLabel: string;
   subjectId: string;
@@ -48,12 +50,15 @@ type CapabilityBase = {
 };
 
 export type CapabilityFact = CapabilityBase & {
+  formulaContext?: FormulaSymbolContext;
   canonicalConcept: CanonicalConcept;
   definitionText: string;
   polarity: CapabilityPolarity;
 };
 
 export type FormulaCapability = CapabilityBase & {
+  identity?: import("../formula-symbols").FormulaIdentity;
+  displayExpression?: string;
   canonicalConcept?: CanonicalConcept;
   expression: string;
   normalizedExpression: string;
@@ -65,6 +70,7 @@ export type FormulaCapability = CapabilityBase & {
 };
 
 export type SymbolCapability = CapabilityBase & {
+  binding?: import("../formula-symbols").SymbolBinding;
   symbol: SymbolReference;
   meaning?: string;
   canonicalConcept?: CanonicalConcept;

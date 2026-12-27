@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { canonicalizeConcept, canonicalizeUnitExpression, unitMappingsForComponent } from "./semantic-concepts";
 import type { GenerateMessage, StructuredOutputSchema } from "@/lib/ai/chat/types";
 import type { AnswerabilityDecision } from "./answerability/types";
-import { formulaSymbolQuantityConcepts } from "./answerability/answerability-decider";
+import { formulaSymbolQuantityConcepts, requestedSymbolQuantity } from "./formula-symbols";
 import type {
   SemanticQuantityBinding,
   ValidatedEvidenceUnit,
@@ -825,13 +826,18 @@ export function buildFormulaContract(
       ...authorisedFormulaCapabilities.map((formula) => formula.expression),
     ]
   ).filter(isFormulaExpressionForContract);
-  const requiredUnits = deriveRequiredFormulaUnits(units);
   const requestedSymbolDisplayByKey = requestedFormulaSymbolDisplayByKey(
     options.requestRequirements
   );
   const flattenedRequirements = options.requestRequirements
     ? flattenRequirements(options.requestRequirements.requirements)
     : [];
+  const namedUnits = new Set(flattenedRequirements
+    .filter(requirement => requirement.requestedAction === "STATE_NAMED_UNIT")
+    .map(requirement => options.answerabilityDecision?.requirementResults
+      .find(result => result.requirementId === requirement.id)?.resolvedUnitQuantity ?? requirement.baseConcept?.baseConcept));
+  const requiredUnits = deriveRequiredFormulaUnits(units)
+    .filter(({ quantity }) => !namedUnits.size || namedUnits.has(canonicalizeConcept(quantity, options.requestRequirements).id));
   const requiresFormulaExpression = flattenedRequirements.some(isFormulaExpressionRequirement);
   const requiredRequestedSymbols = [...requestedSymbolDisplayByKey.values()];
   const requiresUnitEvidence = flattenedRequirements.some((requirement) =>
@@ -852,6 +858,15 @@ export function buildFormulaContract(
       ),
     }
   );
+  for (const requirement of flattenedRequirements) {
+    if (requirement.requestedAction !== "STATE_NAMED_UNIT") continue;
+    const symbol = requirement.requiredSymbols?.[0];
+    const target = options.answerabilityDecision?.requirementResults.find(r => r.requirementId === requirement.id)?.resolvedUnitQuantity;
+    const unit = requiredUnits.find(u => canonicalizeConcept(u.quantity).id === target);
+    if (symbol && unit && !requiredVariables.some(v => v.symbol === symbol)) {
+      requiredVariables.push({ symbol, meaning: unit.quantity, sourceLabels: unit.sourceLabels });
+    }
+  }
   const expressionSymbols = deriveFormulaExpressionSymbols(
     authorisedFormulaCapabilities,
     formulaExpressions
@@ -909,7 +924,7 @@ export function buildFormulaContract(
   return {
     formulaIdentity: {
       id: "FORMULA_1",
-      canonicalExpression,
+      canonicalExpression: authorisedFormulaCapabilities.find(f => f.expression === canonicalExpression)?.displayExpression ?? canonicalExpression,
       sourceLabels:
         formulaSourceLabels.length > 0 ? formulaSourceLabels : sourceLabels,
     },
@@ -1064,7 +1079,7 @@ function symbolDefinitionScopedFormulasForContract(input: {
         const groundedSymbols = new Set(
           (unit.semanticComponents ?? [])
             .filter((component) => component.kind === "SYMBOL" && component.symbol)
-            .map((component) => normalizeFormulaSymbolKey(component.symbol!))
+            .map((component) => normalizeFormulaSymbolKey(component.symbolDisplay ?? component.symbol!))
             .filter((symbol) => requestedSymbols.has(symbol))
         );
         if (groundedSymbols.size === 0) return [];
@@ -3473,6 +3488,10 @@ function formulaInputAliasesForPath(
     }
   }
   if (formula) {
+    for (const binding of formula.identity?.symbols ?? []) {
+      const key = availableKeys.find(k => normalizeCalculationKey(k) === binding.quantityId);
+      if (key) aliases.set(normalizeCalculationKey(binding.display), key);
+    }
     for (const definition of formula.symbolDefinitions) {
       if (!definition.meaning) continue;
       const meaningKey = normalizeCalculationKey(definition.meaning);
@@ -3489,7 +3508,7 @@ function formulaInputAliasesForPath(
     const unmappedSymbols = rhsSymbols.filter(
       (symbol) => !aliases.has(normalizeCalculationKey(symbol))
     );
-    if (unmappedSymbols.length === availableKeys.length) {
+    if (!formula.identity?.formulaId && unmappedSymbols.length === availableKeys.length) {
       for (const [index, symbol] of unmappedSymbols.entries()) {
         const key = availableKeys[index];
         if (key) aliases.set(normalizeCalculationKey(symbol), key);
@@ -3666,6 +3685,7 @@ function deriveRequiredFormulaVariables(
       :
     (unit.semanticComponents ?? [])
       .filter((component) => component.kind === "SYMBOL" && component.symbol)
+      .map(component => ({ ...component, symbol: component.symbolDisplay ?? component.symbol }))
       .filter((component) => {
         if (!options.restrictToRequestedSymbols) return true;
         return options.requestedSymbolDisplayByKey?.has(
@@ -3830,43 +3850,11 @@ function deriveRequiredFormulaUnits(
 ): FormulaContract["requiredUnits"] {
   return uniqueBy(
     units.flatMap((unit) =>
-      (unit.semanticComponents ?? [])
-        .filter((component) => component.kind === "UNIT" && component.text)
-        .flatMap((component) =>
-          [
-            ...extractLeadingUnitMapping(
-              component.text!,
-              component.concept?.aliases?.[0]
-            ),
-            ...extractUnitMappings(component.text!),
-          ].map((mapping) => {
-            const quantity =
-              normalizeQuantity(mapping.quantity) === "measured"
-                ? component.concept?.aliases?.[0] ?? mapping.quantity
-                : mapping.quantity;
-            return {
-              ...mapping,
-              quantity,
-              sourceLabels: [unit.sourceLabel],
-            };
-          })
-        )
+      (unit.semanticComponents ?? []).flatMap(unitMappingsForComponent)
+        .map(mapping => ({ ...mapping, sourceLabels: [unit.sourceLabel] }))
     ),
-    (unit) => `${normalizeQuantity(unit.quantity)}:${normalizeUnit(unit.unit)}`
+    (unit) => `${canonicalizeConcept(unit.quantity).id}:${canonicalizeUnitExpression(unit.unit)?.canonical ?? unit.unit}`
   );
-}
-
-function extractLeadingUnitMapping(
-  text: string,
-  defaultQuantity?: string
-): Array<{ quantity: string; unit: string }> {
-  if (!defaultQuantity) return [];
-  const match = text.match(
-    /^\s*unit\s+([A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9/%²³ -]*?(?:\s+per\s+[A-Za-z0-9²³-]+(?:\s+squared)?)?)(?=\s*(?:,|\.|\band\b|\bwhen\b|\bif\b|$))/i
-  );
-  const unit = normalizeUnitDisplay(match?.[1] ?? "");
-  if (!unit) return [];
-  return [{ quantity: defaultQuantity, unit }];
 }
 
 function extractFormulaTerms(expression: string) {
@@ -3906,10 +3894,16 @@ function deriveFormulaTermMeanings(
     const parsed = parseBinaryFormulaExpression(expression);
     if (!parsed) continue;
     const formula = formulas.find((candidate) => candidate.expression === expression);
+    for (const binding of formula?.identity?.symbols ?? []) {
+      const unit = requiredUnits.find(u => canonicalizeConcept(u.quantity).id === binding.quantityId);
+      if (unit) result.set(normalizeFormulaSymbolKey(binding.display), unit.quantity);
+    }
     for (const term of [parsed.targetQuantity, parsed.leftInput, parsed.rightInput]) {
       const symbol = normalizeFormulaSymbolKey(term);
       if (result.has(symbol)) continue;
-      const aliases = formulaSymbolQuantityConcepts(symbol, formula);
+      const aliases = formula ? formulaSymbolQuantityConcepts(symbol, formula)
+        : extractFormulaTerms(expression).filter(t => normalizeFormulaSymbolKey(t) === symbol)
+          .map(t => requestedSymbolQuantity(t, "", expression));
       const matches = requiredUnits.filter((unit) => aliases.includes(normalizeQuantity(unit.quantity)));
       if (matches.length === 1) result.set(symbol, matches[0].quantity);
     }
@@ -3949,27 +3943,6 @@ function cleanMeaningPhrase(value: string) {
   return normalizeText(value)
     .replace(/\b(?:and|states?|that|formula|law)\b/g, " ")
     .replace(/\s+/g, " ")
-    .trim();
-}
-
-function extractUnitMappings(text: string) {
-  const mappings: Array<{ quantity: string; unit: string }> = [];
-  const unitPattern =
-    /(?:^|[,.]\s*|\band\s+|\bwhen\s+)([A-Za-z][A-Za-z\s-]{1,60}?)\s+(?:is\s+)?(?:measured\s+)?in\s+([A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9/%²³-]*(?:\s+per\s+[A-Za-z0-9²³-]+(?:\s+squared)?)?)(?=\s*(?:,|\.|\band\b|\bwhen\b|$))/gi;
-  for (const match of text.matchAll(unitPattern)) {
-    const quantity = cleanUnitQuantityPhrase(match[1] ?? "");
-    const unit = normalizeUnitDisplay(match[2] ?? "");
-    if (quantity && unit) {
-      mappings.push({ quantity, unit });
-    }
-  }
-  return mappings;
-}
-
-function cleanUnitQuantityPhrase(value: string) {
-  return cleanMeaningPhrase(value)
-    .replace(/^unit\s+.+?\s+when\s+/i, "")
-    .replace(/^unit\s+/i, "")
     .trim();
 }
 
@@ -4434,7 +4407,7 @@ function normalizeFormulaTerm(value: string) {
 
 function normalizeFormulaSymbolKey(value: string) {
   const trimmed = value.trim();
-  if (/^[A-Za-z]$/.test(trimmed)) return trimmed.toLowerCase();
+  if (/^[A-Za-z]$/.test(trimmed)) return trimmed;
   return normalizeQuantity(trimmed);
 }
 
@@ -4480,10 +4453,6 @@ function normalizeUnit(value: string) {
     .trim();
 }
 
-function normalizeUnitDisplay(value: string) {
-  return value.trim().replace(/Ω/g, "Ω").replace(/μ/g, "µ");
-}
-
 function flattenRequirements(requirements: RequestRequirement[]): RequestRequirement[] {
   return requirements.flatMap((requirement) => [
     requirement,
@@ -4493,6 +4462,7 @@ function flattenRequirements(requirements: RequestRequirement[]): RequestRequire
 
 function requiresFormulaOutput(requirement: RequestRequirement) {
   return (
+    requirement.requestedAction === "STATE_NAMED_UNIT" ||
     requirement.kind === "FORMULA" ||
     requirement.kind === "FORMULA_WITH_SYMBOLS" ||
     requirement.kind === "SYMBOL_DEFINITION" ||

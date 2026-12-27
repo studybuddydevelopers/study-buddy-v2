@@ -26,6 +26,7 @@ export type AnswerabilityRefusalReason =
 
 export type RequirementResult = {
   requirementId: string;
+  resolvedUnitQuantity?: string;
   status: RequirementStatus;
   supportingCapabilityIds: string[];
   supportingEvidenceUnitIds: string[];
@@ -50,6 +51,7 @@ export type AnswerabilityDecision = {
 
 export type RequirementMatch = {
   requirementId: string;
+  resolvedUnitQuantity?: string;
   status: RequirementStatus;
   supportRefs: CapabilitySupportRef[];
   missingComponents: string[];
