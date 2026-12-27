@@ -77,6 +77,11 @@ test("an objective mock resumes saved answers and keeps its grade after duplicat
   const template = await database.mockExamTemplate.create({ data: {
     subjectId: subject.id, title: objectiveTemplate, questionCount: 1, durationMinutes: 18, totalMarks: 1,
   } });
+  await page.clock.install();
+  let progressWrites = 0;
+  page.on("request", request => {
+    if (request.url().endsWith("/api/v1/mock-exams/save-progress")) progressWrites++;
+  });
   await page.goto("/exams");
   await page.getByRole("link", { name: /^Quick Practice/ }).click();
   const start = page.getByRole("button", { name: "Start practice" });
@@ -106,6 +111,8 @@ test("an objective mock resumes saved answers and keeps its grade after duplicat
   await expect(page).toHaveURL(/\/exams\/[\w-]+$/);
   const examUrl = page.url();
   const correctChoice = page.getByRole("radiogroup", { name: "Question 1" }).getByRole("radio", { name: /^[A-D]\.\s*2$/ });
+  await expect(correctChoice).toBeVisible();
+  await page.clock.fastForward(16_000);
   await correctChoice.check();
   await page.getByRole("button", { name: "Save now" }).click();
   await expect(page.getByText(/^Saved at /)).toBeVisible();
@@ -113,6 +120,9 @@ test("an objective mock resumes saved answers and keeps its grade after duplicat
     where: { userId: learner.id, templateId: template.id }, include: { answers: true },
   });
   expect(instance.answers[0].userAnswer).toBe("2");
+  await page.clock.fastForward(16_000);
+  // Only the explicit save should have written to the database.
+  expect(progressWrites).toBe(1);
   await page.goto("/dashboard");
   await page.getByRole("link", { name: "Resume mock exam" }).click();
   await expect(page).toHaveURL(examUrl);
