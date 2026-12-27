@@ -101,16 +101,20 @@ a holdout. Grounded chat remains **DO_NOT_ENABLE**.
 PR #163 merged at `ad7b807` with grounding disabled. A separate
 [bounded synthetic diagnostic](GROUNDED_CHAT_STAGE_4.md#staging-integration-check-26-december-2026)
 on that revision found incomplete answers and false refusals. The
-`fix/ai-formula-completeness` branch addresses AI-061 through AI-068.
+`fix/ai-formula-completeness` branch addresses AI-061 through AI-070.
 Independent review of `cd77872` found four regressions (6/10). The reviewer
 confirmed 10/10 at `af4e31d8` but found six further failures in 14 additional
-checks. The follow-up adds [context-aware symbol resolution](GROUNDED_CHAT_STAGE_4.md#formula-symbol-identity),
-measurement consistency checks and order-independent task handling. Both
-review sets passed locally (24/24) on isolated PostgreSQL with fake providers.
-Next: obtain the two restricted formula review bundles and the exact revision
-from the workstream owner. Have the reviewer repeat all 24 checks on that
-branch tip and independently vary symbol case, equation and lesson context,
-then verify the exact integration revision with the
+checks. The reviewer confirmed all 24 at `27d56780` and found six further
+failures (22/28). The [formula identity changes](GROUNDED_CHAT_STAGE_4.md#formula-symbol-identity)
+at `ff30ee96` reject unsupported operations and keep area separate from its
+unit. The engineer replayed the unchanged saved-message checks on isolated
+PostgreSQL with fake providers: 10/10, 14/14 and 28/28.
+
+Next: obtain the latest restricted formula review bundle (all three groups)
+and exact revision from the workstream owner. Have the independent reviewer
+replay all 52 checks on the branch tip, vary operand roles and unit notation,
+and inspect replies, refusals and citations. Before release, verify the
+exact integration revision with the
 [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
 Obtain separate approval for a fresh, bounded live-model check. The
 original results still stand and normal learner chat remains general.
