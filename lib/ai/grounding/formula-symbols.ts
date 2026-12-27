@@ -7,7 +7,7 @@ type Context = Pick<AuthorizedEvidenceChunk, "subjectName" | "topicTitle">;
 type Signature = {
   id: string;
   names: string[];
-  expressions: string[];
+  equation: [output: string, left: string, operation: "*" | "/", right: string];
   symbols: Record<string, string>;
 };
 
@@ -15,31 +15,31 @@ const signatures: Signature[] = [
   {
     id: "physics.mechanics.newtons_second_law",
     names: ["force", "newtons-second-law", "newton-s-second-law"],
-    expressions: ["F=m*a", "F=a*m"],
+    equation: ["F", "m", "*", "a"],
     symbols: { F: "force", m: "mass", a: "acceleration" },
   },
   {
     id: "physics.electricity.electric_power",
     names: ["power", "electric-power"],
-    expressions: ["P=V*I", "P=I*V"],
+    equation: ["P", "V", "*", "I"],
     symbols: { P: "power", V: "voltage", I: "current" },
   },
   {
     id: "physics.electricity.ohms_law",
     names: ["ohm's law", "ohms-law", "ohm-s-law"],
-    expressions: ["V=I*R", "V=R*I"],
+    equation: ["V", "I", "*", "R"],
     symbols: { V: "voltage", I: "current", R: "resistance" },
   },
   {
     id: "physics.mechanics.pressure_from_force",
     names: ["pressure"],
-    expressions: ["P=F/A"],
+    equation: ["P", "F", "/", "A"],
     symbols: { P: "pressure", F: "force", A: "area" },
   },
   {
     id: "physics.waves.wave_speed",
     names: ["wave-speed"],
-    expressions: ["v=f*λ", "v=λ*f"],
+    equation: ["v", "f", "*", "λ"],
     symbols: { v: "speed", f: "frequency", λ: "wavelength" },
   },
 ];
@@ -60,7 +60,31 @@ function scopeKey({ subjectName, topicTitle }: Context): string | undefined {
 
 function expressionSignature(expression: string) {
   const key = expression.replace(/\s+/g, "").replace(/[×x·]/g, "*").replace(/÷/g, "/");
-  return signatures.find(s => s.expressions.some(e => e === key || e.replace("*", "") === key));
+  return signatures.find(({ equation: [output, left, operation, right] }) => {
+    if (!key.startsWith(output + "=")) return false;
+    const rhs = key.slice(output.length + 1);
+    if (operation === "/") return rhs === left + "/" + right;
+    return rhs === left + "*" + right || rhs === right + "*" + left ||
+      rhs === left + right || rhs === right + left;
+  });
+}
+
+export function normalizeFormulaOperators(value: string) {
+  return value
+    .replace(/\bone\s+half\b/gi, "1/2")
+    .replace(/\bdivided\s+by\b/gi, " / ")
+    .replace(/\bmultiplied\s+by\b/gi, " x ")
+    .replace(/\bmultiplying\s+(.+?)\s+by\s+(.+)$/i, "$1 x $2")
+    .replace(/\btimes\b/gi, " x ")
+    .replace(/\bplus\b/gi, " + ")
+    .replace(/\bminus\b/gi, " - ")
+    .replace(/\bover\b/gi, " / ")
+    // "Mass per unit volume" and "mass / volume" describe the same quotient.
+    .replace(/\bper\b(?:\s+unit(?=\s+[a-z]))?/gi, " / ")
+    .replace(/\badded\s+to\b/gi, " + ")
+    .replace(/\bsubtracted\s+from\b/gi, " - ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function formulaTarget(expression?: string) {
@@ -83,6 +107,7 @@ export function requestedSymbolQuantity(display: string, name: string, expressio
 const knownDimensions: Record<string, string[]> = {
   force: ["n", "kg*m*s^-2"], mass: ["kg", "g"], acceleration: ["m*s^-2"],
   current: ["a"], voltage: ["v"], resistance: ["ohm"], power: ["w"], pressure: ["pa"],
+  "concept:area": ["m^2"],
 };
 
 export type SymbolBinding = {
@@ -99,7 +124,32 @@ export type FormulaIdentity = {
   topicId?: string;
   symbols: SymbolBinding[];
   ambiguousSymbols: string[];
+  incompatibleOperation?: boolean;
 };
+
+// A glossary identifies the operands; it cannot make division equivalent to
+// multiplication. Compare only relations with the same output and both inputs.
+function incompatibleOperation(formula: FormulaCapability) {
+  const parts = normalizeFormulaOperators(formula.expression)
+    .replace(/[()]/g, "")
+    .match(/^([A-Za-zλ ]+)=([A-Za-zλ ]+?)([×·*/÷+−-]|\bx\b)([A-Za-zλ ]+)$/);
+  if (!parts) return false;
+  const [, output, left, operator, right] = parts.map(term => term.trim());
+  const operation = operator.replace(/[×·x]/, "*").replace("÷", "/");
+  return signatures.some(signature => {
+    const matches = (term: string, symbol: string) => {
+      const bound = formulaBinding(formula, term)?.quantityId;
+      if (!bound && term.length === 1) return term === symbol;
+      return (bound ?? canonicalizeConcept(term).id) === canonicalizeConcept(signature.symbols[symbol]).id;
+    };
+    const [target, first, expected, second] = signature.equation;
+    if (!matches(output, target)) return false;
+    const direct = matches(left, first) && matches(right, second);
+    const reversed = matches(left, second) && matches(right, first);
+    if (!direct && !reversed) return false;
+    return operation !== expected || (!direct && expected === "/");
+  });
+}
 
 function meaningOf(definition: SymbolCapability) {
   if (definition.polarity !== "POSITIVE" || !definition.meaning || /^measured in /i.test(definition.meaning)) return;
@@ -176,6 +226,7 @@ export function bindEvidenceSymbols(evidence: EvidenceCapability, chunk: Authori
       if (unit) resolved.unit = unit;
       identity.symbols.push(resolved);
     }
+    if (!signature && incompatibleOperation(formula)) identity.incompatibleOperation = true;
   }
 }
 

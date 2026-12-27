@@ -438,6 +438,79 @@ describe("formula scope and completeness", () => {
   const power = "Power: P = V x I. P means power in watts. V means voltage in volts. I means current in amperes.";
   const force = "Force: F = m x a. Force is measured in newtons. Mass is measured in kilograms. Acceleration is measured in metres per second squared.";
 
+  const pressure = "Pressure: P = F / A. P means pressure in pascals. F means force in newtons. ";
+  const areaQuestion = "What does A mean in P = F / A?";
+  const pressureQuestion = "State the formula for pressure. Give the units of P, F and A.";
+  const forceSymbols = "F means force in newtons. m means mass in kilograms. a means acceleration in metres per second squared.";
+
+  it.each([
+    ["State the formula for force. Give the units of F, m and a.", "Force: F = m / a. " + forceSymbols],
+    ["State the formula for power. Give the units of P, V and I.", power.replace("V x I", "V / I")],
+    ["State the formula for power.", "Power: P = V / I. P means electric power in watts. V means voltage. I means electric current."],
+    ["State the formula for force.", "Force: F = a ÷ m. " + forceSymbols],
+    ["State the formula for force.", "Force: F = m / (a). " + forceSymbols],
+    ["State the formula for force.", "Force: F = m divided by a. " + forceSymbols],
+    ["State the formula for force.", "Force: F = m over a. " + forceSymbols],
+    ["State the formula for force.", "Force: F = m per a. " + forceSymbols],
+    ["What does m mean in the force equation?", "Force: F = m / a. " + forceSymbols],
+    ["What does m mean in F = m / a?", "F = m / a. " + forceSymbols],
+    ["State the formula for power.", "Power is voltage divided by electric current."],
+    ["State the formula for force.", "Force: F = u / v. F means force. u means mass. v means acceleration."],
+    ["State the formula for pressure.", "Pressure: P = A / F."],
+    ["State the formula for pressure.", "Pressure: P = (A / F)."],
+    ["State the formula for pressure.", "Pressure: P = F × A."],
+    ["State Ohm's law.", "Ohm's law: V = I / R."],
+  ])("does not let a local glossary validate an incompatible operation: %s %s", expectNoPartialAnswer);
+
+  it("keeps an unrelated bad equation out of a supported answer", async () => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for power.",
+      chunks: [retrievedChunk("Force: F = m / a. " + forceSymbols + " " + power)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("P = V x I");
+    expect(outcome.content).not.toContain("m / a");
+  });
+
+  it.each([
+    ["State the formula for force.", "Force: F = a × m.", "F = a × m"],
+    ["State the formula for power.", "Power: P = VI.", "P = VI"],
+    ["State the formula for power.", "Power: P = E / t. P means power. E means energy. t means time.", "P = E / t"],
+    ["What does P mean in P = V / I?", "P = V / I. P means price. V means value. I means item count.", "P means price"],
+  ])("preserves alternate notation and unrelated local equations: %s %s", async (message, content, term) => {
+    const { outcome } = await runPipeline({ message, chunks: [retrievedChunk(content)] });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain(term);
+  });
+
+  it.each(["square metres", "m²", "metres squared", "m^2"])("keeps area distinct from its measurement in %s", async unit => {
+    const content = pressure + "A means area in " + unit + ".";
+    for (const message of [areaQuestion, pressureQuestion]) {
+      const { outcome } = await runPipeline({ message, chunks: [retrievedChunk(content)] });
+      expect(outcome.kind).toBe("COMPLETED");
+      if (outcome.kind !== "COMPLETED") return;
+      expect(outcome.content).toContain("A means area.");
+      expect(outcome.content).not.toMatch(/concept:|area in m\b(?!²|\^2)/);
+      expect(outcome.citations).toHaveLength(1);
+      if (message === pressureQuestion) {
+        for (const term of ["P = F / A", "pressure is measured in pascals", "force is measured in newtons", "area is measured in " + unit]) {
+          expect(outcome.content).toContain(term);
+        }
+      }
+    }
+  });
+
+  it.each([
+    [areaQuestion.replace("A mean", "a mean"), pressure + "A means area in m²."],
+    [areaQuestion, pressure + "A means acceleration in m/s²."],
+    [areaQuestion, pressure + "A means area in m². A means acceleration."],
+    [areaQuestion, pressure + "A means area in m² and acceleration."],
+    [pressureQuestion, pressure + "A means area."],
+    [pressureQuestion, pressure + "A means area in metres."],
+    [pressureQuestion, pressure + "A means area in square metres. A means area in seconds."],
+  ])("refuses incorrect or missing area evidence: %s %s", expectNoPartialAnswer);
+
   it("keeps compact student notation and the meaning of a after parsing", async () => {
     const { outcome } = await runPipeline({
       message: "State the formula for force and define the symbols F, m and a.",

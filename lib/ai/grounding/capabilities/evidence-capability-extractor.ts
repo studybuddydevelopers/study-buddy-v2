@@ -1,4 +1,4 @@
-import { bindEvidenceSymbols, expandSymbolProduct } from "../formula-symbols";
+import { bindEvidenceSymbols, expandSymbolProduct, normalizeFormulaOperators } from "../formula-symbols";
 import type {
   AuthorizedEvidenceChunk,
   CanonicalConcept,
@@ -31,6 +31,7 @@ import {
   canonicalizeConcept as sharedCanonicalizeConcept,
   canonicalizeSemanticConcept,
   canonicalizeUnitExpression,
+  isCompleteUnitExpression,
   findMentionedCanonicalConcepts,
   makeSemanticComponent,
   normalizeSemanticBaseConcept,
@@ -779,7 +780,7 @@ function extractNaturalLanguageFormulas(
 
   return candidates.flatMap((candidate) => {
     const concept = candidate.concept;
-    const right = normalizeNaturalFormulaRight(candidate.right);
+    const right = normalizeFormulaOperators(cleanMeaning(candidate.right));
     if (!concept || !right || !isFormulaRightSide(right)) return [];
     const expression = `${concept} = ${right}`;
     const symbols = extractFormulaSymbols(expression);
@@ -2412,21 +2413,23 @@ function attachSemanticComponents(capability: EvidenceCapability) {
       symbol.semanticComponents = [];
       continue;
     }
+    const measurement = symbolMeasurement(symbol.meaning ?? "");
+    const quantity = measurement?.quantity ?? symbol.meaning;
     const facets = definitionFacets(symbol.meaning ?? "", symbol.evidenceSpan.text)
-      .filter((facet) => facet !== "DEFINITION");
-    if (!facets.includes("UNIT") && symbolMeasurement(symbol.meaning ?? "")) facets.push("UNIT");
+      .filter((facet) => facet !== "DEFINITION" && !(measurement && facet === "FORMULA"));
+    if (!facets.includes("UNIT") && measurement) facets.push("UNIT");
     symbol.semanticComponents = [
       component({
         kind: "SYMBOL",
-        conceptRaw: symbol.meaning ?? symbol.symbol.normalized,
+        conceptRaw: quantity ?? symbol.symbol.normalized,
         capability: symbol,
-        text: symbol.meaning ?? symbol.evidenceSpan.text,
+        text: quantity ?? symbol.evidenceSpan.text,
         symbol: symbol.symbol.normalized,
       }),
       ...facets.map((facet) =>
         component({
           kind: facet,
-          conceptRaw: symbol.meaning ?? symbol.symbol.normalized,
+          conceptRaw: quantity ?? symbol.symbol.normalized,
           capability: symbol,
           text: symbol.meaning ?? symbol.evidenceSpan.text,
           symbol: symbol.symbol.normalized,
@@ -2761,7 +2764,7 @@ function createSymbolDefinition(input: {
     symbol: input.symbol,
     meaning: input.meaning,
     canonicalConcept: input.meaning
-      ? canonicalizeConcept(input.meaning, input.state.chunk)
+      ? canonicalizeConcept(symbolMeasurement(input.meaning)?.quantity ?? input.meaning, input.state.chunk)
       : undefined,
     polarity: input.polarity,
     formulaContext,
@@ -3079,24 +3082,6 @@ function normalizeFormulaExpression(expression: string): string {
     .replace(/−/g, "-");
 }
 
-function normalizeNaturalFormulaRight(value: string): string {
-  return cleanMeaning(value)
-    .replace(/\bone\s+half\b/gi, "1/2")
-    .replace(/\bdivided\s+by\b/gi, " / ")
-    .replace(/\bmultiplied\s+by\b/gi, " x ")
-    .replace(/\bmultiplying\s+(.+?)\s+by\s+(.+)$/i, "$1 x $2")
-    .replace(/\btimes\b/gi, " x ")
-    .replace(/\bplus\b/gi, " + ")
-    .replace(/\bminus\b/gi, " - ")
-    .replace(/\bover\b/gi, " / ")
-    // "Mass per unit volume" and "mass / volume" describe the same quotient.
-    .replace(/\bper\b(?:\s+unit(?=\s+[a-z]))?/gi, " / ")
-    .replace(/\badded\s+to\b/gi, " + ")
-    .replace(/\bsubtracted\s+from\b/gi, " - ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 function inferNaturalFormulaInputs(value: string): string[] {
   const normalized = normalizeConceptText(value);
   return uniqueStrings(
@@ -3225,8 +3210,10 @@ function inferNumericRole(quantity: string, unit?: string): NumericCapability["r
 
 // A slash or "per" inside a compound unit is not an equation operator.
 function symbolMeasurement(meaning: string) {
-  const unit = meaning.match(/^[A-Za-z ]+\s+in\s+([\w/²³ ]+)$/i)?.[1];
-  return canonicalizeUnitExpression(unit);
+  const match = meaning.match(/^([A-Za-z ]+?)\s+in\s+([\w/^²³ ]+)$/i);
+  if (!match || !isCompleteUnitExpression(match[2])) return;
+  const quantity = match[1].replace(/(?:^|\s+)(?:is\s+)?measured$/i, "").trim();
+  return { quantity: quantity || undefined };
 }
 
 function isFormulaRightSide(value: string): boolean {

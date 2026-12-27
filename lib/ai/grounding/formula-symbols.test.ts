@@ -60,4 +60,14 @@ describe("context-aware symbol identities", () => {
     expect(lesson("F = MA.").formulas[0].identity?.symbols).toEqual([]);
     expect(lesson("F = max.").formulas[0]?.identity?.formulaId).toBeUndefined();
   });
+
+  it.each(["A means area in m².", "A means area in square metres.", "A means area. A is measured in m²."])(
+    "binds the area concept and its evidence-backed unit separately: %s", definition => {
+      const evidence = lesson("Pressure: P = F / A. " + definition);
+      expect(evidence.formulas[0].identity?.ambiguousSymbols).toEqual([]);
+      const area = evidence.formulas[0].identity?.symbols.find(item => item.display === "A");
+      expect(area?.conceptId).toBe("physics.mechanics.area");
+      expect(area?.unit).toBe(definition.includes("square") ? "square metres" : "m²");
+    }
+  );
 });

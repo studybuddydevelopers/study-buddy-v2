@@ -249,6 +249,16 @@ function evaluateRequirement(
   }
 
   const direct = evaluateDirectRequirement(requirement, context);
+  // Check the actual support, including a symbol or unit selected without
+  // its equation. An unrelated formula in the same lesson is not a veto.
+  if (direct.status === "SUPPORTED" && direct.supportRefs.some(({ capabilityId }) => {
+    const source = context.educationalCapabilitiesById.get(capabilityId);
+    const owner = source && "formulaContext" in source ? source.formulaContext?.formulaCapabilityId : undefined;
+    const formula = context.educationalCapabilitiesById.get(owner ?? capabilityId);
+    return formula && "identity" in formula && formula.identity?.incompatibleOperation;
+  })) {
+    return [buildMatch(requirement.id, "MISSING", [], ["compatible formula operation"])];
+  }
   if (
     context.request.safetyIntent.asksForCurrentExternalInfo &&
     direct.status === "SUPPORTED" &&
@@ -1756,6 +1766,7 @@ function buildCalculationPaths(
       requiredInputs,
       availableInputs,
       complete:
+        !formula.identity?.incompatibleOperation &&
         inputsComplete &&
         !hasZeroDenominatorBinding(formula, availableInputs),
     };
