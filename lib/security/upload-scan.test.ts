@@ -140,6 +140,16 @@ describe("upload security", () => {
     expect(socket.writes[3]).toEqual(Buffer.alloc(4));
   });
 
+  it("blocks an upload while the required private scanner is paused", async () => {
+    vi.stubEnv("MALWARE_SCAN_REQUIRED", "true");
+    vi.stubEnv("CLAMAV_HOST", "scanner.invalid");
+    const socket = new FakeClamAvSocket("stream: OK\0");
+    netMock.createConnection.mockReturnValue(socket);
+    const result = scanBufferWithClamAv(Buffer.from("fixture"));
+    socket.emit("error", new Error("connection refused"));
+    await expect(result).rejects.toMatchObject({ status: 503, code: "MALWARE_SCANNER_UNAVAILABLE" });
+  });
+
   it("rejects a file when clamd reports a malware signature", async () => {
     vi.stubEnv("CLAMAV_HOST", "clamav.railway.internal");
     netMock.createConnection.mockReturnValue(

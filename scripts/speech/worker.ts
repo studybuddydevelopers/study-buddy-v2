@@ -10,6 +10,7 @@ import {
 } from "@/lib/ai/speech/jobs";
 import { DEFAULT_SPEECH_VOICE, isSpeechVoice, SPEECH_VOICE_IDS } from "@/lib/ai/speech/voices";
 import { prisma } from "@/lib/prisma";
+import { queueWaitMs } from "@/lib/ai/speech/polling";
 import { speechPhrases } from "@/lib/ai/speech/phrases";
 import { SPEECH_MAX_AUDIO_BYTES, SPEECH_WAV_HEADER_SIZE, speechWavHeader } from "@/lib/ai/speech/pcm";
 import { createSpeechRenderer } from "./renderer";
@@ -250,6 +251,7 @@ async function run() {
       shutdown.signal.removeEventListener("abort", abortWarmup);
     }
     console.log("Speech worker ready");
+    let emptyClaims = 0;
     let nextCleanup = Date.now() + CLEANUP_MS;
     while (!shutdown.signal.aborted) {
       if (Date.now() >= nextCleanup) {
@@ -258,10 +260,11 @@ async function run() {
       }
       const job = await claimJob();
       if (!job) {
-        await delay(300, undefined, { signal: shutdown.signal }).catch(() => {});
+        await delay(queueWaitMs(++emptyClaims), undefined, { signal: shutdown.signal }).catch(() => {});
         continue;
       }
 
+      emptyClaims = 0;
       const work = new AbortController();
       const heartbeat = new AbortController();
       const renew = keepLease(job, heartbeat, work);

@@ -14,3 +14,14 @@ application can reach the daemon. Keep test fixtures outside this repository.
 Repeat the checks after a redeployment and retain the previous tested build
 for rollback. If a pin becomes unavailable, refresh and review the pins before
 rebuilding. Never fall back to a floating tag.
+
+## Planned scanning sessions
+
+Keep scanning mandatory even when the daemon is stopped. The application must
+reject a file if it cannot scan it. Start the private scanner before an import
+or upload test. Wait for current definitions and the daemon startup message,
+then check reachability and the clean and antivirus fixtures on staging.
+Stop intake, finish any scans and remove only the running deployment. Verify
+that the signature volume remains attached. Recheck all upload entry points
+and restore continuous operation before enabling any always-available uploads.
+See the [deployment procedure](../../docs/DEPLOYMENT.md#on-demand-services).

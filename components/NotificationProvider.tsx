@@ -1,10 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { needsCountRefresh } from "./notification-refresh";
 
 const NotificationContext = createContext<{
   unreadCount: number | null;
-  refreshCount: () => Promise<void>;
+  refreshCount: (knownCount?: number) => Promise<void>;
 } | null>(null);
 
 export default function NotificationProvider({ enabled, children }: {
@@ -13,9 +14,16 @@ export default function NotificationProvider({ enabled, children }: {
 }) {
   const [unreadCount, setUnreadCount] = useState<number | null>(null);
   const pending = useRef<AbortController | null>(null);
-  const refreshCount = useCallback(async () => {
+  const lastChecked = useRef<number | null>(null);
+  const refreshCount = useCallback(async (knownCount?: number) => {
     if (!enabled) return;
     pending.current?.abort();
+    if (typeof knownCount === "number" && Number.isInteger(knownCount) && knownCount >= 0) {
+      pending.current = null;
+      lastChecked.current = performance.now();
+      setUnreadCount(knownCount);
+      return;
+    }
     const controller = new AbortController();
     pending.current = controller;
     try {
@@ -29,13 +37,20 @@ export default function NotificationProvider({ enabled, children }: {
     } catch {
       // Unknown is not the same as zero: don't claim the learner is caught up.
       if (!controller.signal.aborted) setUnreadCount(null);
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        lastChecked.current = performance.now();
+      }
     }
   }, [enabled]);
 
   useEffect(() => {
     if (!enabled) return;
     const refreshIfVisible = () => {
-      if (document.visibilityState === "visible") void refreshCount();
+      if (needsCountRefresh(document.visibilityState === "visible", !!pending.current, lastChecked.current, performance.now())) {
+        void refreshCount();
+      }
     };
     refreshIfVisible();
     const timer = window.setInterval(refreshIfVisible, 60_000);
@@ -46,6 +61,8 @@ export default function NotificationProvider({ enabled, children }: {
       window.removeEventListener("focus", refreshIfVisible);
       document.removeEventListener("visibilitychange", refreshIfVisible);
       pending.current?.abort();
+      pending.current = null;
+      lastChecked.current = null;
     };
   }, [enabled, refreshCount]);
 

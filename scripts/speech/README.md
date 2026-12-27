@@ -181,6 +181,22 @@ After the new staging web revision is healthy and the worker has logged
 a disposable account and record the deployed revision before considering
 production. Set the flag back to `false` to pause playback during an incident.
 
+## Staging sessions
+
+Use the [manual deployment procedure](../../docs/DEPLOYMENT.md#on-demand-services)
+for the staging worker. Keep the web flag off until warm-up completes. Enable
+it on staging, wait for the new web deployment and check playback. At session
+end set the staging web flag to false, wait for old replicas to drain, then
+allow the worker to finish jobs and remove expired clips. Verify both job and
+chunk tables are empty before stopping the worker. Never delete learner data
+to advance this check. Leave production playback enabled.
+
+While a worker runs, empty claim waits step from 300 ms to 600 ms and then
+one second. Work resets that delay. The stream initially checks for the
+opening audio every 150 ms. Empty reads back off to 300 ms and then 500 ms.
+Available frames still stream immediately. Compare time to first audio
+and queue delay for idle and active sessions after a rollout.
+
 ## Worker base images
 
 Use the same Debian release in all build and runtime stages. The worker uses

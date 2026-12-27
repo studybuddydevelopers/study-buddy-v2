@@ -34,7 +34,7 @@ export default function NotificationsClient() {
         asOf: previous.asOf,
         notifications: [...previous.notifications, ...result.notifications.filter(item => !previous.notifications.some(existing => existing.id === item.id))],
       } : result);
-      void refreshCount();
+      void refreshCount(result.unreadCount);
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "We couldn't load your notifications.");
     }).finally(() => {
