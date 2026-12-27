@@ -17,6 +17,12 @@ second submission races with it. The learner can reopen Report on the response
 to read the note. This workflow records feedback; the original answer remains
 part of the conversation.
 
+The [support handler](../app/api/v1/support/chat-reports/[id]/route.ts)
+accepts PATCH `/support/chat-reports/:id` relative to `/api/v1`. Send only
+`resolutionNote` in the JSON body (1 to 2,000 characters after trimming).
+Use the returned `{ report }` receipt to display the saved note. A marking
+review's decision and score fields do not apply to chat reports.
+
 Reports follow the chat/account deletion lifecycle. Deleting the message/chat
 or the submitting account removes the linked report. Removing a reviewer account
 clears its identity link without discarding another learner's report.

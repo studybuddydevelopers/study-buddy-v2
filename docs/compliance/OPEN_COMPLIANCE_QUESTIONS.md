@@ -188,9 +188,14 @@ request to `privacy@studybuddyng.com`. Once verified, Study Buddy must
 immediately sign the child out, restrict the account, stop new AI and WhatsApp
 activity, and notify both the child and the adult. Existing data is retained
 securely only while the adult chooses reauthorisation or permanent deletion,
-subject to any limited retention required by law. The restricted operator
-workflow, session termination, audit event, notifications, and final pending
-state retention limit still require implementation and verification.
+subject to any limited retention required by law.
+
+The [withdrawal workflow](./PARENTAL_AUTHORIZATION_RECORD.md#withdrawal-and-disputes)
+is implemented on the staging branch. Verify restriction, session termination,
+event history, notices and both follow-up decisions before release. Agree and
+enforce the maximum time awaiting a decision separately from the retention
+period for authorisation evidence.
+
 Routine age and guardian checks use the student's declared date of birth plus
 the adult's control of the guardian email link and declaration of authority.
 Study Buddy does not routinely collect identity documents. Minimal,

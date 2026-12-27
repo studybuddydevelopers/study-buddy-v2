@@ -500,8 +500,12 @@ describe("Stage 4.1 structured task output", () => {
       content:
         "Probability is favourable outcomes divided by total equally likely outcomes. For a fair six-sided die, the probability of rolling an even number is 3 out of 6, which simplifies to 2/3.",
     });
-    expect(conflictingReference.decision.classification).toBe("SUPPORTED");
-    expect(executeCalculationPlan(conflictingReference.contract)).toMatchObject({
+    const { calculationReadiness } = conflictingReference.decision;
+    expect(conflictingReference.decision.classification).toBe("INSUFFICIENT_CONTEXT");
+    expect(conflictingReference.decision.validatedEvidenceUnits).toEqual([]);
+    expect(calculationReadiness?.status).toBe("SEMANTIC_INSUFFICIENCY");
+    expect(calculationReadiness?.reasons).toContain("REFERENCE_RESULT_MISMATCH");
+    expect(executeCalculationPlan(calculationReadiness!.contract)).toMatchObject({
       ok: false,
       failure: expect.objectContaining({
         reasons: expect.arrayContaining(["REFERENCE_RESULT_MISMATCH"]),

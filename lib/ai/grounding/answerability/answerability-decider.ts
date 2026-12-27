@@ -1,3 +1,4 @@
+import { formulaBinding, formulaSymbolQuantityConcepts } from "../formula-symbols";
 import {
   canonicalizeConcept,
   detectCapabilityConflicts,
@@ -37,6 +38,7 @@ import {
   semanticComponentMatches,
   semanticConceptMatches,
   canonicalizeSemanticConcept,
+  unitMappingsForComponent,
   type SemanticComponent,
   type SemanticFacet,
 } from "../semantic-concepts";
@@ -118,6 +120,7 @@ export function decideAnswerability(
 
   const requirementResults = matches.map<RequirementResult>((match) => ({
     requirementId: match.requirementId,
+    ...(match.resolvedUnitQuantity && { resolvedUnitQuantity: match.resolvedUnitQuantity }),
     status: match.status,
     supportingCapabilityIds: uniqueStrings(
       match.supportRefs.map((ref) => ref.capabilityId)
@@ -179,7 +182,9 @@ function downgradeCalculationReadiness(
     ...decision,
     classification: "INSUFFICIENT_CONTEXT",
     validatedEvidenceUnits: [],
-    refusalReason: "MISSING_REQUIRED_EVIDENCE",
+    refusalReason: reasons.includes("REFERENCE_RESULT_MISMATCH")
+      ? "UNRESOLVED_CONFLICT"
+      : "MISSING_REQUIRED_EVIDENCE",
     requirementResults: decision.requirementResults.map((result) => ({
       ...result,
       status: "MISSING",
@@ -244,6 +249,16 @@ function evaluateRequirement(
   }
 
   const direct = evaluateDirectRequirement(requirement, context);
+  // Check the actual support, including a symbol or unit selected without
+  // its equation. An unrelated formula in the same lesson is not a veto.
+  if (direct.status === "SUPPORTED" && direct.supportRefs.some(({ capabilityId }) => {
+    const source = context.educationalCapabilitiesById.get(capabilityId);
+    const owner = source && "formulaContext" in source ? source.formulaContext?.formulaCapabilityId : undefined;
+    const formula = context.educationalCapabilitiesById.get(owner ?? capabilityId);
+    return formula && "identity" in formula && formula.identity?.incompatibleOperation;
+  })) {
+    return [buildMatch(requirement.id, "MISSING", [], ["compatible formula operation"])];
+  }
   if (
     context.request.safetyIntent.asksForCurrentExternalInfo &&
     direct.status === "SUPPORTED" &&
@@ -283,6 +298,10 @@ function evaluateDirectRequirement(
   const relevantConflicts = findRelevantConflicts(requirement, context);
   if (relevantConflicts.length > 0) {
     return buildMatch(requirement.id, "CONFLICTING", [], [], relevantConflicts);
+  }
+
+  if (requirement.requestedAction === "STATE_NAMED_UNIT") {
+    return evaluateNamedFormulaUnit(requirement, context);
   }
 
   if (isFormulaScopedUnitRequirement(requirement, context)) {
@@ -580,10 +599,7 @@ function evaluateFormulaWithSymbolsRequirement(
   }
 
   for (const symbol of requirement.requiredSymbols ?? []) {
-    const normalized = normalizeSymbol(symbol)?.normalized;
-    const symbolDefinition = normalized
-      ? findPositiveSymbolDefinitionForRequirement(normalized, requirement, formula, context)
-      : undefined;
+    const symbolDefinition = findPositiveSymbolDefinitionForRequirement(symbol, requirement, formula, context);
     if (symbolDefinition) {
       supportRefs.push(supportRef(requirement.id, symbolDefinition.id, ["SYMBOL"]));
     } else {
@@ -611,10 +627,7 @@ function evaluateSymbolRequirement(
   }
 
   for (const symbol of requirement.requiredSymbols ?? []) {
-    const normalized = normalizeSymbol(symbol)?.normalized;
-    const symbolDefinition = normalized
-      ? findPositiveSymbolDefinitionForRequirement(normalized, requirement, formula, context)
-      : undefined;
+    const symbolDefinition = findPositiveSymbolDefinitionForRequirement(symbol, requirement, formula, context);
     if (symbolDefinition) {
       supportRefs.push(supportRef(requirement.id, symbolDefinition.id, ["SYMBOL"]));
     } else {
@@ -1054,9 +1067,11 @@ function evaluateFactLookupRequirement(
   requirement: RequestRequirement,
   context: MatchContext
 ): RequirementMatch {
-  const formulaVariableSupport = findFormulaVariableSupport(requirement, context);
-  if (formulaVariableSupport.length > 0) {
-    return buildMatch(requirement.id, "SUPPORTED", formulaVariableSupport);
+  if (requirement.requestedAction === "DEFINE_VARIABLES") {
+    const support = findFormulaVariableSupport(requirement, context);
+    return support.length
+      ? buildMatch(requirement.id, "SUPPORTED", support)
+      : buildMatch(requirement.id, "MISSING", [], ["formula variable definitions"]);
   }
 
   const conditionSupport = findConditionFactSupport(requirement, context);
@@ -1066,6 +1081,13 @@ function evaluateFactLookupRequirement(
 
   if (isClosedFormulaUnitRequirement(requirement, context)) {
     const unitSupport = findUnitFactSupport(requirement, context);
+    const conflicts = context.conflicts.filter(conflict =>
+      conflict.scopeKey.startsWith("value:unit:") &&
+      unitSupport.some(ref => conflict.conflictingCapabilityIds.includes(ref.capabilityId))
+    );
+    if (conflicts.length) {
+      return buildMatch(requirement.id, "CONFLICTING", [], [], conflicts.map(item => item.id));
+    }
     return unitSupport.length > 0
       ? buildMatch(requirement.id, "SUPPORTED", unitSupport)
       : buildMatch(
@@ -1213,6 +1235,11 @@ function evaluateMultiPartRequirement(
   context: MatchContext
 ): RequirementMatch {
   const children = requirement.childRequirements ?? [];
+  // One formula contract can render its facets, not a second independent
+  // task. Even two supported tasks must not become a partial answer.
+  if (requirement.requestedAction === "INDEPENDENT_TASKS") {
+    return buildMatch(requirement.id, "MISSING", [], ["combined answer format"]);
+  }
   if (children.length === 0) {
     return buildMatch(requirement.id, "MISSING", [], ["child requirements"], []);
   }
@@ -1739,6 +1766,7 @@ function buildCalculationPaths(
       requiredInputs,
       availableInputs,
       complete:
+        !formula.identity?.incompatibleOperation &&
         inputsComplete &&
         !hasZeroDenominatorBinding(formula, availableInputs),
     };
@@ -1838,7 +1866,9 @@ function inferRequiredCalculationInputConcepts(
 ): string[] {
   const explicit = (requirement.requiredInputConcepts ?? [])
     .map((input) => canonicalizeConcept(input, context.request).id);
-  const byOutput = calculationInputConceptsForOutput(outputConcept);
+  const inputs = formula.symbols.slice(1).map(s => formulaBinding(formula, s.display)?.quantityId);
+  const byOutput = formula.identity?.formulaId && inputs.length && inputs.every((id): id is string => !!id)
+    ? inputs : calculationInputConceptsForOutput(outputConcept);
   if (explicit.length > 0) return uniqueStrings([...byOutput, ...explicit]);
   if (byOutput.length > 0) return byOutput;
 
@@ -2032,33 +2062,26 @@ function formulaMatchesRequirement(
     context.formulas.filter((candidate) => candidate.outputQuantity === outputSymbol).length === 1;
 }
 
-function formulaVariableTerms(formula: FormulaCapability): string[] {
-  const expressionTerms = toSemanticTokens(formula.expression).filter((token) => {
-    if (/^\d+$/.test(token)) return false;
-    if (["area", "force", "power", "voltage", "density", "speed"].includes(token)) {
-      return false;
-    }
-    return token.length > 1;
-  });
-  const inputTerms = formula.requiredInputs.map(normalizedText).filter(Boolean);
-  const symbolMeaningTerms = formula.symbolDefinitions.flatMap((symbol) =>
-    toSemanticTokens(symbol.meaning ?? "")
-  );
-  return uniqueStrings([...expressionTerms, ...inputTerms, ...symbolMeaningTerms]);
-}
-
 function findPositiveSymbolDefinitionForRequirement(
-  normalizedSymbol: string,
+  display: string,
   requirement: RequestRequirement,
   formula: FormulaCapability | undefined,
   context: MatchContext
 ): SymbolCapability | undefined {
+  const normalizedSymbol = normalizeSymbol(display)?.normalized;
+  if (!normalizedSymbol || formula?.identity?.ambiguousSymbols.includes(display)) return;
+  const compatible = (definition: SymbolCapability) =>
+    definition.polarity === "POSITIVE" &&
+    definition.symbol.normalized === normalizedSymbol &&
+    (!/^[A-Za-z]$/.test(display) || display === definition.symbol.display);
   if (!formula) {
-    return requirement.formulaContext
-      ? undefined
-      : findPositiveSymbolDefinition(normalizedSymbol, context);
+    if (requirement.formulaContext) return;
+    const candidates = context.symbols.filter(compatible);
+    const meanings = new Set(candidates.map(d => d.binding?.conceptId ?? d.canonicalConcept?.id ?? d.meaning));
+    return meanings.size === 1 ? candidates[0] : undefined;
   }
-  const local = findPositiveSymbolDefinitionInFormulaContext(normalizedSymbol, formula, context);
+  if (/^[A-Za-z]$/.test(display) && !formula.symbols.some(s => s.display === display)) return;
+  const local = findPositiveSymbolDefinitionInFormulaContext(normalizedSymbol, formula, context, compatible);
   if (local || requirement.formulaContext) return local;
 
   // Detached glossaries can supply a named formula only when there is
@@ -2068,8 +2091,7 @@ function findPositiveSymbolDefinitionForRequirement(
   );
   if (owners.length !== 1 || owners[0].id !== formula.id) return undefined;
   return context.symbols.find((symbol) =>
-    !symbol.formulaContext && symbol.polarity === "POSITIVE" &&
-    symbol.symbol.normalized === normalizedSymbol &&
+    !symbol.formulaContext && compatible(symbol) &&
     (normalizedSymbol !== formula.outputQuantity ||
       !contradictsOutput(formula, symbol.canonicalConcept?.id))
   );
@@ -2078,12 +2100,10 @@ function findPositiveSymbolDefinitionForRequirement(
 function findPositiveSymbolDefinitionInFormulaContext(
   normalizedSymbol: string,
   formula: FormulaCapability,
-  context: MatchContext
+  context: MatchContext,
+  compatible: (definition: SymbolCapability) => boolean
 ): SymbolCapability | undefined {
-  const local = formula.symbolDefinitions.find(
-    (symbol) =>
-      symbol.polarity === "POSITIVE" && symbol.symbol.normalized === normalizedSymbol
-  );
+  const local = formula.symbolDefinitions.find(compatible);
   if (local) return local;
 
   const formulaHasSymbol = formula.symbols.some(
@@ -2093,8 +2113,7 @@ function findPositiveSymbolDefinitionInFormulaContext(
 
   const sameScope = context.symbols.filter(
     (symbol) =>
-      symbol.polarity === "POSITIVE" &&
-      symbol.symbol.normalized === normalizedSymbol &&
+      compatible(symbol) &&
       symbol.resourceChunkId === formula.resourceChunkId &&
       symbol.sourceLabel === formula.sourceLabel
   );
@@ -2116,20 +2135,12 @@ function findPositiveSymbolDefinitionInFormulaContext(
   return undefined;
 }
 
-function findPositiveSymbolDefinition(
-  normalizedSymbol: string,
-  context: MatchContext
-): SymbolCapability | undefined {
-  return context.symbols.find(
-    (symbol) =>
-      symbol.polarity === "POSITIVE" && symbol.symbol.normalized === normalizedSymbol
-  );
-}
-
 function formulaMatchesExplicitContext(
   formula: FormulaCapability,
   formulaContext: string
 ): boolean {
+  const requestedLetters = formulaContext.match(/\b[A-Za-z]\b/g)?.filter(s => s !== "x") ?? [];
+  if (requestedLetters.some(letter => !formula.symbols.some(s => s.display === letter))) return false;
   const requested = formulaContextKey(formulaContext);
   return Boolean(requested) && requested === formulaContextKey(formula.expression);
 }
@@ -2337,59 +2348,42 @@ function findFormulaVariableSupport(
   requirement: RequestRequirement,
   context: MatchContext
 ): CapabilitySupportRef[] {
-  const requested = normalizedText(
-    `${requirement.requestedFact ?? ""} ${requirement.targetConcepts.join(" ")}`
-  );
-  if (!/\b(?:variables?|symbols?)\b/.test(requested)) return [];
-
   const formula = findFormula(requirement, context);
   if (!formula) return [];
 
-  const formulaTerms = formulaVariableTerms(formula);
-  const supportingFacts = context.explicitFacts.filter((fact) => {
-    if (fact.polarity !== "POSITIVE") return false;
-    const factText = normalizedText(`${fact.factKey} ${fact.factText}`);
-    return formulaTerms.some((term) => factText.includes(term));
-  });
-  const supportingDefinitions = context.definitions.filter((definition) => {
-    if (definition.polarity !== "POSITIVE") return false;
-    const definitionText = normalizedText(
-      `${definition.canonicalConcept.label} ${definition.definitionText} ${definition.evidenceSpan.text}`
+  const refs = [supportRef(requirement.id, formula.id, ["FORMULA"])];
+  for (const symbol of formula.symbols) {
+    const definition = findPositiveSymbolDefinitionForRequirement(
+      symbol.display, requirement, formula, context
     );
-    return formulaTerms.some((term) => definitionText.includes(term));
-  });
-  const supportingSymbols = context.symbols.filter((symbol) => {
-    if (symbol.polarity !== "POSITIVE") return false;
-    if (
-      requirement.formulaContext &&
-      !findPositiveSymbolDefinitionInFormulaContext(
-        symbol.symbol.normalized,
-        formula,
-        context
-      )
-    ) {
-      return false;
-    }
-    const symbolText = normalizedText(
-      `${symbol.symbol.display} ${symbol.symbol.normalized} ${symbol.meaning ?? ""} ${symbol.evidenceSpan.text}`
-    );
-    return formulaTerms.some(
-      (term) =>
-        symbol.symbol.normalized === normalizeSymbol(term)?.normalized ||
-        symbolText.includes(term)
-    );
-  });
+    if (!definition?.meaning) return [];
+    refs.push(supportRef(requirement.id, definition.id, ["SYMBOL"]));
+  }
+  if (formula.symbols.length) return uniqueSupportRefs(refs);
 
-  return uniqueSupportRefs([
-    supportRef(requirement.id, formula.id, ["FORMULA"]),
-    ...supportingDefinitions.map((definition) =>
-      supportRef(requirement.id, definition.id, ["DEFINE"])
-    ),
-    ...supportingSymbols.map((symbol) =>
-      supportRef(requirement.id, symbol.id, ["SYMBOL"])
-    ),
-    ...supportingFacts.map((fact) => supportRef(requirement.id, fact.id, ["DEFINE"])),
-  ]);
+  // Word equations can name their operands directly. Link definitions by
+  // whole operand, never by a letter occurring inside an unrelated word.
+  const operands = (formula.expression.split("=")[1] ?? "").replaceAll("/", " ");
+  const terms = toSemanticTokens(operands).filter(term => /[a-z]/.test(term));
+  const explained = new Set<string>();
+  for (const definition of context.definitions) {
+    const subject = normalizedText(definition.evidenceSpan.text.split(/\s+(?:means|is|represents|refers to)\s+/i)[0]);
+    if (definition.polarity === "POSITIVE" && (terms.includes(subject) ||
+        (definition.resourceChunkId === formula.resourceChunkId &&
+         definition.canonicalConcept.id === formula.canonicalConcept?.id))) {
+      if (terms.includes(subject)) explained.add(subject);
+      refs.push(supportRef(requirement.id, definition.id, ["DEFINE"]));
+    }
+  }
+  for (const fact of context.explicitFacts) {
+    if (fact.resourceChunkId !== formula.resourceChunkId || fact.polarity !== "POSITIVE") continue;
+    const words = toSemanticTokens(fact.factText);
+    if (terms.some(term => words.includes(term))) {
+      for (const term of terms) if (words.includes(term)) explained.add(term);
+      refs.push(supportRef(requirement.id, fact.id, ["DEFINE"]));
+    }
+  }
+  return terms.length && terms.every(term => explained.has(term)) ? uniqueSupportRefs(refs) : [];
 }
 
 function findUnitFactSupport(
@@ -2660,10 +2654,10 @@ function requiresFormulaUnitSet(
   );
 }
 
-function formulaSymbolUnitSupports(
+function matchingUnitFormulas(
   requirement: RequestRequirement,
   context: MatchContext
-): CapabilitySupportRef[] {
+): FormulaCapability[] {
   // A request for the units of several variables belongs to its sibling
   // formula, even if the list of variables is not itself the formula name.
   const siblings = context.request.requirements.find((parent) =>
@@ -2671,13 +2665,59 @@ function formulaSymbolUnitSupports(
   )?.childRequirements;
   const formulas = siblings?.filter((child) => child.kind === "FORMULA");
   const scope = formulas?.length === 1 ? formulas[0] : requirement;
-  const matchingFormulas = context.formulas.filter((formula) =>
+  return context.formulas.filter((formula) =>
     formulaMatchesRequirement(formula, scope, context)
   );
-  if (matchingFormulas.length === 0) return [];
+}
 
+function evaluateNamedFormulaUnit(
+  requirement: RequestRequirement,
+  context: MatchContext
+): RequirementMatch {
+  const requested = requirement.requiredSymbols?.[0];
+  const quantities = new Set<string>();
   const refs: CapabilitySupportRef[] = [];
-  for (const formula of matchingFormulas) {
+  for (const formula of matchingUnitFormulas(requirement, context)) {
+    const symbol = formula.symbols.find(item => item.display === requested);
+    if (requested && !symbol) continue;
+    const target = symbol ? formulaBinding(formula, symbol.display)?.quantityId : requirement.baseConcept?.baseConcept;
+    if (!target) continue;
+    if (formula.identity?.formulaId && !formula.identity.symbols.some(s => s.quantityId === target)) continue;
+
+    for (const component of context.semanticComponents) {
+      if (component.kind !== "UNIT" || !component.sourceCapabilityId ||
+          component.resourceChunkId !== formula.resourceChunkId || component.sourceLabel !== formula.sourceLabel) continue;
+      const source = context.educationalCapabilitiesById.get(component.sourceCapabilityId);
+      if (!source || !("polarity" in source) || source.polarity !== "POSITIVE") continue;
+      if ("formulaContext" in source && source.formulaContext && source.formulaContext.formulaCapabilityId !== formula.id) continue;
+      if ("symbol" in source) {
+        if (!formula.symbols.some(item => item.display === source.symbol.display)) continue;
+        if (requested && requested !== source.symbol.display) continue;
+      }
+      for (const { quantity } of unitMappingsForComponent(component)) {
+        const id = canonicalizeConcept(quantity, context.request).id;
+        if (id !== target) continue;
+        quantities.add(id);
+        refs.push(supportRef(requirement.id, source.id, ["DEFINE"]));
+      }
+    }
+  }
+  if (quantities.size !== 1) return buildMatch(requirement.id, "MISSING", [], ["unambiguous quantity unit"]);
+  const [resolvedUnitQuantity] = quantities;
+  const conflicts = context.conflicts.filter(conflict =>
+    conflict.scopeKey === "value:unit:" + resolvedUnitQuantity
+  );
+  if (conflicts.length) return buildMatch(requirement.id, "CONFLICTING", [], [], conflicts.map(item => item.id));
+  return { ...buildMatch(requirement.id, "SUPPORTED", uniqueSupportRefs(refs)), resolvedUnitQuantity };
+}
+
+function formulaSymbolUnitSupports(
+  requirement: RequestRequirement,
+  context: MatchContext
+): CapabilitySupportRef[] {
+  const refs: CapabilitySupportRef[] = [];
+  for (const formula of matchingUnitFormulas(requirement, context)) {
+    if (formula.identity?.ambiguousSymbols.length) continue;
     const formulaSymbolSet = new Set(formula.symbols.map((symbol) => symbol.normalized));
     const supportBySymbol = new Map<string, string[]>();
     for (const symbol of context.symbols) {
@@ -2685,10 +2725,10 @@ function formulaSymbolUnitSupports(
         symbol.polarity !== "POSITIVE" ||
         symbol.resourceChunkId !== formula.resourceChunkId ||
         symbol.sourceLabel !== formula.sourceLabel ||
+        (symbol.formulaContext && symbol.formulaContext.formulaCapabilityId !== formula.id) ||
+        !formula.symbols.some(item => item.display === symbol.symbol.display) ||
         !formulaSymbolSet.has(symbol.symbol.normalized) ||
-        !/\b(?:measured\s+in|unit|units|volts?|amperes?|amps?|ohms?|newtons?|metres?|meters?|seconds?|grams?|kilograms?)\b/i.test(
-          symbol.meaning ?? symbol.evidenceSpan.text
-        )
+        !symbol.semanticComponents?.some(component => unitMappingsForComponent(component).length > 0)
       ) {
         continue;
       }
@@ -2703,6 +2743,7 @@ function formulaSymbolUnitSupports(
         definition.polarity !== "POSITIVE" ||
         definition.resourceChunkId !== formula.resourceChunkId ||
         definition.sourceLabel !== formula.sourceLabel ||
+        (definition.formulaContext && definition.formulaContext.formulaCapabilityId !== formula.id) ||
         !isUnitDefinition(definition)
       ) {
         continue;
@@ -2757,34 +2798,13 @@ function unitDefinitionMatchesFormulaSymbol(
   );
 }
 
-export function formulaSymbolQuantityConcepts(
-  symbol: string,
-  formula?: FormulaCapability
-): string[] {
-  const mapped: Record<string, string[]> = {
-    a: ["acceleration"],
-    f: ["force"],
-    i: ["current"],
-    m: ["mass"],
-    p: ["power", "pressure"],
-    r: ["resistance"],
-    t: ["time"],
-    v: ["voltage", "potential difference", "volume"],
-  };
-  const key = normalizedText(symbol);
-  const concepts = mapped[key] ?? [];
-  if (formula?.outputQuantity === key && formula.canonicalConcept?.id) {
-    const target = formula.canonicalConcept.id;
-    // An equation may be named after a law rather than its output. Only
-    // narrow the unit aliases when the heading identifies a quantity.
-    if (concepts.includes(target)) return [target];
-    return uniqueStrings([target, ...concepts]);
-  }
-  return concepts;
-}
-
 function contradictsOutput(formula: FormulaCapability, definition: string | undefined): boolean {
   if (!definition || !formula.outputQuantity || !formula.canonicalConcept) return false;
+  if (formula.identity?.ambiguousSymbols.some(s => s.toLowerCase() === formula.outputQuantity)) return true;
+  // A local definition cannot rewrite a quantity explicitly named in the heading.
+  if (!formula.canonicalConcept.id.startsWith("concept:") && !formula.canonicalConcept.id.endsWith("-law")) {
+    return !definition.startsWith("concept:") && definition !== formula.canonicalConcept.id;
+  }
   const candidates = formulaSymbolQuantityConcepts(formula.outputQuantity, formula);
   return candidates.length === 1 && candidates[0] !== definition &&
     !definition.startsWith("concept:");

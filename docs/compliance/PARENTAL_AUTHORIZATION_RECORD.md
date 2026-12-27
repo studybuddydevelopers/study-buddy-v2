@@ -29,8 +29,9 @@ For the current direct-to-learner product:
 - guardian approval enables ordinary study. AI access stays paused for
   learners under 18, including those with a previous AI permission record.
   WhatsApp tutoring is unavailable; and
-- withdrawal currently uses the verified privacy-email process while an online
-  guardian self-service route remains pending.
+- a verified privacy-email request starts withdrawal. Only an authorised
+  operator can record it. The later guardian decision link cannot initiate
+  withdrawal.
 
 ## Minimum live-record fields
 
@@ -90,6 +91,18 @@ privacy settings harder to reject than accept.
 
 ## Withdrawal and disputes
 
+**Release checkpoint (26 December 2026).** Staging at `e11807a` contains
+[operator withdrawal](../../lib/guardian-withdrawal.ts) and
+[follow-up decisions](../../lib/guardian-withdrawal-follow-up.ts). Both are absent
+from `main` at `d6f6560`. The [account lifecycle tests](../../tests/e2e/account-lifecycle.spec.ts) exercise
+these paths with synthetic accounts. Before production release, verify the
+backup restore, [session revocation migration](../../prisma/migrations/20261127090000_guardian_withdrawal/migration.sql),
+[follow-up migration](../../prisma/migrations/20261130120000_guardian_withdrawal_follow_up/migration.sql)
+and approved operator access under the [database release procedure](../DEPLOYMENT.md#database-changes). Record live
+checks of restriction, session termination, both notifications and both
+decision paths in the restricted register. The maximum wait for a decision
+and the retention period for event evidence still need approval.
+
 - Accept withdrawal only through a verified request to
   `privacy@studybuddyng.com`; do not add a self-service route unless the policy
   changes.
@@ -101,6 +114,23 @@ privacy settings harder to reject than accept.
 - Record withdrawal as a new event and record the later reauthorisation or
   permanent-deletion decision.
 - Escalate safeguarding conflicts to the appointed privacy/safeguarding owner.
+
+### Decisions after withdrawal
+
+Match the verified guardian request to the original withdrawal in the
+restricted privacy register. The operator sends a link for the requested
+decision. Sending or viewing it leaves the account restricted. The guardian
+must confirm the decision. Record the outcome and notify the learner and guardian.
+
+- **Reauthorisation.** Record a fresh guardian approval against the current
+  notices before restoring ordinary study access. Keep the original withdrawal
+  in the history and require a new sign-in. AI and WhatsApp remain unavailable
+  to under-18s.
+- **Permanent deletion.** Record the verified confirmation and check whether
+  a documented retention exception applies. Keep the account restricted during
+  the cancellation window. If a verified guardian cancels deletion, return the
+  case to the withdrawal hold. Restoring study access requires a fresh approval.
+  Apply the [retention and deletion schedule](./DATA_RETENTION_AND_DELETION_SCHEDULE.md).
 
 ## Access control
 
@@ -120,16 +150,29 @@ approved Data Retention and Deletion Schedule and legal holds.
 
 ## Implementation acceptance tests
 
+Checked items describe the implemented workflow. For a release, verify the
+previous learner session can no longer access study data and confirm receipt
+in both test inboxes. Provider acceptance alone cannot confirm delivery.
+
 - [x] A child who requires authorisation cannot access restricted features first.
 - [x] The authoriser sees current policy versions before deciding.
 - [x] Links are single-use, expire, and cannot authorise a different account.
 - [x] Consent is not preselected or bundled with marketing.
 - [x] Routine age/authority evidence is minimised to date of birth, email-link
   control, and the adult declaration; stepped-up evidence is exception-only.
-- [ ] Every grant, denial, expiry, and withdrawal creates an append-only event. Grant, denial, expiry, replacement and resend events are implemented; the operator withdrawal action remains pending.
-- [ ] Verified-email withdrawal signs the child out, restricts features, stops
-  new AI/WhatsApp activity, notifies both parties, and enters the approved
-  reauthorisation-or-deletion review state.
+- [x] The withdrawal action records an append-only decision event with the
+  operator and the private case reference.
+- [x] Once the verified request is recorded by an authorised privacy operator,
+  the account is restricted and existing Auth sessions are revoked. The action
+  records each notice separately so a failed notice can be retried. Saved
+  work is held for a decision through the verified privacy process.
+- [x] Authorised operators can send a fresh decision link for a verified
+  reauthorisation or deletion request. Issuing a link preserves the withdrawal
+  hold. An older link cannot decide a replacement request.
+- [x] Authorised operators can record verified deletion cancellation during the
+  cancellation window. The account returns to awaiting fresh guardian approval.
+- [ ] Record live acceptance of both follow-up journeys in the restricted
+  privacy register.
 - [ ] Support cannot disclose child data without verifying authority.
 - [x] School staff cannot authorise or view learners because no school-facing
   account or access role is currently provided.

@@ -3,7 +3,7 @@ import type { EvidenceCapability } from "../capabilities/types";
 import type { ValidatedEvidenceUnit } from "../evidence-units/validated-evidence-unit";
 import type { RequestRequirements } from "../requirements/types";
 import { buildCalculationContract } from "../task-output";
-import { validateCalculationPlan } from "./deterministic-calculation-executor";
+import { executeCalculationPlan } from "./deterministic-calculation-executor";
 import type { CalculationPlanFailureReason } from "./types";
 
 const SEMANTIC_INSUFFICIENCY_REASONS = new Set<CalculationPlanFailureReason>([
@@ -12,6 +12,7 @@ const SEMANTIC_INSUFFICIENCY_REASONS = new Set<CalculationPlanFailureReason>([
   "UNREACHABLE_FINAL_TARGET",
   "DIVISION_BY_ZERO",
   "INCOMPATIBLE_UNITS",
+  "REFERENCE_RESULT_MISMATCH",
 ]);
 
 export type CalculationReadiness = NonNullable<
@@ -29,15 +30,17 @@ export function assessCalculationReadiness(input: {
     answerabilityDecision: input.answerabilityDecision,
     evidenceCapabilities: input.evidenceCapabilities,
   });
-  const reasons = validateCalculationPlan(contract);
+  // Graph validation alone cannot detect a contradictory printed result.
+  const execution = executeCalculationPlan(contract);
+  const reasons = execution.ok ? [] : execution.failure.reasons;
   const validatedLabels = new Set(input.validatedEvidenceUnits.map(unit => unit.sourceLabel));
   if (contract.authorisedMethods.some(method =>
     !method.sourceLabels.length || method.sourceLabels.some(label => !validatedLabels.has(label))
   )) {
     reasons.push("MISSING_AUTHORISED_METHOD");
   }
-  if (reasons.length === 0) {
-    return { status: "READY", reasons, contract };
+  if (execution.ok && reasons.length === 0) {
+    return { status: "READY", reasons, contract, trace: execution.trace };
   }
   return {
     status: reasons.every((reason) => SEMANTIC_INSUFFICIENCY_REASONS.has(reason))

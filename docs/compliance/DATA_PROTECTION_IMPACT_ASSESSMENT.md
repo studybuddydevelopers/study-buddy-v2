@@ -98,10 +98,16 @@ recheck it after organisation ownership or data-control changes.
 
 ## 5. Purposes and selected lawful bases
 
+Guardian approval currently enables ordinary study. AI remains paused for under-18s. The
+[age check](../../lib/ai-access.ts) applies to web chat and to on-demand and
+scheduled AI recommendations. References to AI use by ages 13–17 below are
+conditional on a future decision. Include scheduled generation in the
+review because it can run without a new learner request.
+
 | Purpose | Selected basis | Conditions before approval |
 | --- | --- | --- |
 | Create and provide an adult account and requested learning features | Contract or steps requested before contract | Certified-DPO validation; the product uses a 13+ minimum and independent activation from 18 |
-| Child account and learning-feature processing | Verified parent/legal-guardian consent for ages 13–17; contract with the guardian where appropriate | Review the email-link/declaration assurance level, build the approved verified-email operator withdrawal workflow, and approve the pending-choice and event-retention periods |
+| Child account and learning-feature processing | Verified parent/legal-guardian consent for ages 13–17; contract with the guardian where appropriate | Review the email-link/declaration assurance level, verify the [withdrawal and follow-up workflow](./PARENTAL_AUTHORIZATION_RECORD.md#withdrawal-and-disputes) on protected staging, and approve the pending-choice and event-retention periods |
 | AI answers and personalised recommendations | Contract for adults requesting the feature; verified parent/legal-guardian consent and the appropriate guardian agreement for ages 13–17 | Explain processing, minimise context, provide controls and human-review route |
 | Account and service security, fraud and abuse prevention, and reliability | Legitimate interests; legal obligation where applicable | Complete and approve a legitimate-interest assessment and retention period |
 | Transaction and compliance records | Contract and legal obligation; legitimate interests for proportionate fraud prevention and legal claims | Confirm statutory retention with finance/legal adviser |
@@ -148,7 +154,7 @@ provisional until mitigations are implemented and tested.
 
 | Risk | Initial risk | Required mitigation | Provisional residual risk |
 | --- | --- | --- | --- |
-| A child creates an account without valid parent/legal guardian authority | High | Implemented 13+ age gate, restricted account, expiring email-link declaration and event trail; no routine identity documents; use minimal stepped-up evidence only for disputed, inconsistent, or suspicious cases and delete it after recording the result; add the approved verified-email operator withdrawal workflow | Medium; email control plus declaration does not independently prove the real-world relationship |
+| A child creates an account without valid parent/legal guardian authority | High | Implemented 13+ age gate, restricted account, expiring email-link declaration and event trail; no routine identity documents; use minimal stepped-up evidence only for disputed, inconsistent, or suspicious cases and delete it after recording the result. The staging branch includes operator withdrawal after verified email requests. Live acceptance remains open. | Medium; email control plus declaration does not independently prove the real-world relationship |
 | AI gives harmful, biased, or confidently incorrect advice | High | Age-appropriate system rules, safety testing, reporting, escalation, narrow educational scope, clear limitations | Medium after validation |
 | A student discloses sensitive or third-party data in chat | High | Just-in-time warning, minimised context, redaction where feasible, access controls, deletion route | Medium |
 | Staff access conversation content without a necessary case | High | Approved no-routine-reading rule; limit beta access to Nick Efe Oni and Chijindu Oreh; require a documented permitted reason, minimum-message scope, confidentiality, and an auditable break-glass workflow before any staff-review interface is introduced | Medium until technical enforcement and access-log review are implemented |

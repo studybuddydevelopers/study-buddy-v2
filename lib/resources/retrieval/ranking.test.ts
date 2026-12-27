@@ -4,6 +4,17 @@ import { mergeHybridResults } from "./ranking";
 import type { RetrievedChunk } from "./types";
 
 describe("hybrid retrieval ranking", () => {
+  it("preserves distinct question sources until the paper is resolved", () => {
+    const results = mergeHybridResults({
+      keywordResults: ["exam-a", "exam-b"].map(id =>
+        chunk(id, { content: "Question 4. Answer: 16.", questionNumber: "4" })),
+      vectorResults: [],
+      limit: 5,
+      preserveQuestionSources: true,
+    });
+    expect(results.map(result => result.id)).toEqual(["exam-a", "exam-b"]);
+  });
+
   it("uses reciprocal rank fusion without arbitrary production weights", () => {
     const results = mergeHybridResults({
       keywordResults: [

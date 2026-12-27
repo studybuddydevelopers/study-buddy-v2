@@ -3,6 +3,7 @@ import { DEFAULT_RRF_K } from "./types";
 import { normalizedContentFingerprint } from "./search-text";
 
 export interface MergeHybridResultsInput {
+  preserveQuestionSources?: boolean;
   keywordResults: RetrievedChunk[];
   vectorResults: RetrievedChunk[];
   limit: number;
@@ -42,7 +43,10 @@ export function mergeHybridResults(input: MergeHybridResultsInput) {
     }
   }
 
-  return suppressExactDuplicates(Array.from(merged.values()))
+  const candidates = Array.from(merged.values());
+  // On a question lookup identical text can come from different papers.
+  // The consumer deduplicates after checking paper and question identity.
+  return (input.preserveQuestionSources ? candidates : suppressExactDuplicates(candidates))
     .sort(compareRetrievedChunks)
     .slice(0, input.limit);
 }

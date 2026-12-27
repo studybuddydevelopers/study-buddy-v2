@@ -64,6 +64,7 @@ const routes: Record<string, Partial<Record<HttpMethod, Contract>>> = {
   "/api/v1/contact": { POST: rule("public", "Validated, bounded contact form") },
   "/api/v1/dashboard/stats": { GET: rule("learner", "Current learner only") },
   "/api/v1/guardian-authorizations/decision": { POST: rule("email-link", "One-time token, decision and required declarations") },
+  "/api/v1/guardian-authorizations/follow-up": { POST: rule("email-link", "One-time guardian follow-up token and explicit confirmation") },
   "/api/v1/guardian-authorizations/lookup": { POST: rule("email-link", "Guardian token for the requested decision") },
   "/api/v1/guardian-authorizations/resend": { POST: rule("session", "Current account's pending guardian request") },
   "/api/v1/login": { POST: rule("public", "Bounded credentials and CAPTCHA when required") },
@@ -112,7 +113,8 @@ const routes: Record<string, Partial<Record<HttpMethod, Contract>>> = {
   "/api/v1/signup": { POST: rule("public", "Bounded credentials, age, terms and conditional guardian details") },
   "/api/v1/subscriptions/[id]/status": { GET: rule("learner", "Owned subscription ID") },
   "/api/v1/subscriptions/list": { GET: rule("learner", "Own subscriptions, filters and bounded pagination") },
-  "/api/v1/support/chat-reports/[id]": { PATCH: rule("support", "Report ID, decision and note") },
+  "/api/v1/support/chat-reports/[id]": { PATCH: rule("support", "Report ID and a non-empty resolutionNote") },
+  "/api/v1/support/guardian-withdrawals": { POST: rule("support", "Designated privacy operator and verified withdrawal reference") },
   "/api/v1/support/marking-reviews": { GET: rule("support", "Supported status filter") },
   "/api/v1/support/marking-reviews/[id]": { PATCH: rule("support", "Review ID, decision, note and score when adjusted") },
   "/api/v1/whatsapp/webhook": {

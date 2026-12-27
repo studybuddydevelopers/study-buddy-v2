@@ -19,6 +19,7 @@ import type {
   VectorSearchInput,
 } from "@/lib/resources/retrieval/types";
 import { getSelectedGroundingPipeline } from "../config";
+import { FakeEmbeddingProvider } from "@/lib/ai/embeddings/fake-provider";
 import { CapabilityGroundingPipeline } from "./capability-grounding-pipeline";
 import { selectGroundingPipeline } from "./select-grounding-pipeline";
 import type {
@@ -351,7 +352,488 @@ async function runPipeline(input: {
   return { outcome, provider, repository };
 }
 
+describe("formula scope and completeness", () => {
+  const quantities = "V means voltage in volts. I means current in amperes. R means resistance in ohms.";
+  const lawRequest = "State Ohm's law and give the units of voltage, current and resistance.";
+  const partial = "Ohm's law: V = I x R. V means voltage in volts. I means current in amperes.";
+  const triangle = "Area of a triangle: A = 1/2 x b x h, where A is area, b is the base and h is the perpendicular height. Height meets the base at a right angle.";
+
+  async function expectNoPartialAnswer(message: string, content: string) {
+    const { outcome, provider } = await runPipeline({ message, chunks: [retrievedChunk(content)] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(outcome.diagnostics?.validatedEvidenceUnits).toEqual([]);
+    if (outcome.kind === "INSUFFICIENT_CONTEXT") expect(outcome.citations).toEqual([]);
+  }
+
+  it.each([
+    "State Ohm's law. Give the units of voltage, current and resistance.",
+    "State Ohm's law; list the units for R, V and I.",
+    "State Ohm's law. Give the units of each quantity.",
+    "Give the units of resistance and current and state Ohm's law.",
+  ])("requires every listed unit regardless of clause order: %s", async message => {
+    await expectNoPartialAnswer(message, partial);
+    const { outcome } = await runPipeline({
+      message, chunks: [retrievedChunk(partial + " R means resistance in ohms.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") {
+      expect(outcome.content).toContain("V = I x R");
+      expect(outcome.content).toContain("resistance is measured in ohms");
+    }
+  });
+
+  it.each([
+    "Give Ohm's law and state the units of voltage and current.",
+    "State Ohm's law. Give the units of V and I.",
+    "Give the units for potential difference and current and state Ohm's law.",
+  ])("does not require the unit of an unrequested quantity: %s", async message => {
+    const { outcome } = await runPipeline({
+      message, chunks: [retrievedChunk(partial + " R means resistance.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    for (const term of ["V = I x R", "voltage is measured in volts", "current is measured in amperes"]) {
+      expect(outcome.content).toContain(term);
+    }
+    expect(outcome.content).not.toMatch(/ohms/i);
+  });
+
+  it.each([
+    "Voltage is measured in volts, current in amperes, and resistance in ohms.",
+    "Voltage is measured in volts and current in amperes.",
+    "Voltage is measured in volts; current is measured in amperes.",
+    "V is measured in volts. I is measured in amperes. R is measured in ohms.",
+  ])("renders just the two requested units from compact evidence: %s", async evidence => {
+    const { outcome } = await runPipeline({
+      message: "State Ohm's law. Give the units of voltage and current.",
+      chunks: [retrievedChunk("Ohm's law: V = I x R. " + evidence)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("voltage is measured in volts");
+    expect(outcome.content).toContain("current is measured in amperes");
+    expect(outcome.content).not.toMatch(/ohms/i);
+  });
+
+  it("rejects unit definitions attached to the wrong law symbols", async () => {
+    await expectNoPartialAnswer(
+      "State Ohm's law and give the units of voltage and current.",
+      "Ohm's law: V = I x R. V means current in amperes. I means voltage in volts."
+    );
+  });
+
+  const compact = "Ohm's law: V = I x R. Voltage is measured in volts and current in amperes.";
+  it("accepts explicitly taught quantities in an applied maths lesson with no topic", async () => {
+    const { outcome } = await runPipeline({
+      message: lawRequest, chunks: [retrievedChunk(partial + " R means resistance in ohms.")],
+      contextOverrides: { subjectName: "Mathematics", topicId: null, topicTitle: null },
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("current is measured in amperes");
+  });
+
+  const unitsFirst = "Give the units of voltage and current and state Ohm's law.";
+  const lawFirst = "State the formula for Ohm's law and give the units of voltage and current.";
+  const power = "Power: P = V x I. P means power in watts. V means voltage in volts. I means current in amperes.";
+  const force = "Force: F = m x a. Force is measured in newtons. Mass is measured in kilograms. Acceleration is measured in metres per second squared.";
+
+  const pressure = "Pressure: P = F / A. P means pressure in pascals. F means force in newtons. ";
+  const areaQuestion = "What does A mean in P = F / A?";
+  const pressureQuestion = "State the formula for pressure. Give the units of P, F and A.";
+  const forceSymbols = "F means force in newtons. m means mass in kilograms. a means acceleration in metres per second squared.";
+
+  it.each([
+    ["State the formula for force. Give the units of F, m and a.", "Force: F = m / a. " + forceSymbols],
+    ["State the formula for power. Give the units of P, V and I.", power.replace("V x I", "V / I")],
+    ["State the formula for power.", "Power: P = V / I. P means electric power in watts. V means voltage. I means electric current."],
+    ["State the formula for force.", "Force: F = a ÷ m. " + forceSymbols],
+    ["State the formula for force.", "Force: F = m / (a). " + forceSymbols],
+    ["State the formula for force.", "Force: F = m divided by a. " + forceSymbols],
+    ["State the formula for force.", "Force: F = m over a. " + forceSymbols],
+    ["State the formula for force.", "Force: F = m per a. " + forceSymbols],
+    ["What does m mean in the force equation?", "Force: F = m / a. " + forceSymbols],
+    ["What does m mean in F = m / a?", "F = m / a. " + forceSymbols],
+    ["State the formula for power.", "Power is voltage divided by electric current."],
+    ["State the formula for force.", "Force: F = u / v. F means force. u means mass. v means acceleration."],
+    ["State the formula for pressure.", "Pressure: P = A / F."],
+    ["State the formula for pressure.", "Pressure: P = (A / F)."],
+    ["State the formula for pressure.", "Pressure: P = F × A."],
+    ["State the formula for pressure.", "Pressure: P = F · A."],
+    ["State the formula for pressure.", "Pressure: P = F⋅A."],
+    ["State the formula for force.", "Force: F = a ·."],
+    ["State the formula for force.", "Force: F = · m."],
+    ["State the formula for force.", "Force: F = a · · m."],
+    ["State the formula for force.", "Force: F = a . m."],
+    ["State Ohm's law.", "Ohm's law: V = I / R."],
+  ])("does not let a local glossary validate an incompatible operation: %s %s", expectNoPartialAnswer);
+
+  it("keeps an unrelated bad equation out of a supported answer", async () => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for power.",
+      chunks: [retrievedChunk("Force: F = m / a. " + forceSymbols + " " + power)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("P = V x I");
+    expect(outcome.content).not.toContain("m / a");
+  });
+
+  it.each([
+    ["State the formula for force.", "Force: F = a × m.", "F = a × m"],
+    ["State the formula for power.", "Power: P = VI.", "P = VI"],
+    ["State the formula for power.", "Power: P = V·I.", "P = V·I"],
+    ["State the formula for force.", "Force formula is a · m.", "a · m"],
+    ["What does a mean in F = m ⋅ a?", "Force: F = m × a. a means acceleration.", "a means acceleration"],
+    ["State the formula for power.", "Power: P = E / t. P means power. E means energy. t means time.", "P = E / t"],
+    ["What does P mean in P = V / I?", "P = V / I. P means price. V means value. I means item count.", "P means price"],
+  ])("preserves alternate notation and unrelated local equations: %s %s", async (message, content, term) => {
+    const { outcome } = await runPipeline({ message, chunks: [retrievedChunk(content)] });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain(term);
+  });
+
+  it.each(["square metres", "m²", "metres squared", "m^2"])("keeps area distinct from its measurement in %s", async unit => {
+    const content = pressure + "A means area in " + unit + ".";
+    for (const message of [areaQuestion, pressureQuestion]) {
+      const { outcome } = await runPipeline({ message, chunks: [retrievedChunk(content)] });
+      expect(outcome.kind).toBe("COMPLETED");
+      if (outcome.kind !== "COMPLETED") return;
+      expect(outcome.content).toContain("A means area.");
+      expect(outcome.content).not.toMatch(/concept:|area in m\b(?!²|\^2)/);
+      expect(outcome.citations).toHaveLength(1);
+      if (message === pressureQuestion) {
+        for (const term of ["P = F / A", "pressure is measured in pascals", "force is measured in newtons", "area is measured in " + unit]) {
+          expect(outcome.content).toContain(term);
+        }
+      }
+    }
+  });
+
+  it.each([
+    [areaQuestion.replace("A mean", "a mean"), pressure + "A means area in m²."],
+    [areaQuestion, pressure + "A means acceleration in m/s²."],
+    [areaQuestion, pressure + "A means area in m². A means acceleration."],
+    [areaQuestion, pressure + "A means area in m² and acceleration."],
+    [pressureQuestion, pressure + "A means area."],
+    [pressureQuestion, pressure + "A means area in metres."],
+    [pressureQuestion, pressure + "A means area in square metres. A means area in seconds."],
+  ])("refuses incorrect or missing area evidence: %s %s", expectNoPartialAnswer);
+
+  it("keeps compact student notation and the meaning of a after parsing", async () => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for force and define the symbols F, m and a.",
+      chunks: [retrievedChunk("Force: F = ma. F means force. m means mass. a means acceleration.")],
+      contextOverrides: { subjectName: "Physics", topicTitle: "Mechanics" },
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    for (const term of ["F = ma", "F means force", "m means mass", "a means acceleration"]) {
+      expect(outcome.content).toContain(term);
+    }
+  });
+
+  it.each([
+    ["What is the unit of a in F = ma?", ["m/s²"], ["newtons", "kg"]],
+    ["Explain F = ma and give the units of F, m and a.", ["newtons", "kg", "m/s²"], []],
+    ["Explain F = ma and its units.", ["newtons", "kg", "m/s²"], []],
+    ["In F = ma what does m mean?", ["mass"], ["acceleration"]],
+  ] as const)("resolves only the requested quantities: %s", async (message, include, exclude) => {
+    const { outcome } = await runPipeline({
+      message,
+      chunks: [retrievedChunk("F = ma. F means force in newtons. m means mass in kg. a means acceleration in m/s².")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    for (const term of include) expect(outcome.content).toContain(term);
+    for (const term of exclude) expect(outcome.content).not.toContain(term);
+  });
+
+  it("renders both cases as separate variables within a single equation", async () => {
+    const { outcome } = await runPipeline({
+      message: "What do T and t mean in T = t x n?",
+      chunks: [retrievedChunk("T = t x n. T means total time. t means time per cycle. n means count.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("T means total time");
+    expect(outcome.content).toContain("t means time per cycle");
+  });
+
+  it.each([["F", "force", "frequency"], ["f", "frequency", "force"]])(
+    "does not merge distinct meanings of %s by lowercasing", async (display, meaning, other) => {
+      const { outcome } = await runPipeline({
+        message: "What does " + display + " mean?",
+        chunks: [retrievedChunk("F means force. f means frequency.")],
+      });
+      expect(outcome.kind).toBe("COMPLETED");
+      if (outcome.kind !== "COMPLETED") return;
+      expect(outcome.content).toContain(display + " means " + meaning);
+      expect(outcome.content).not.toContain(other);
+    }
+  );
+
+  it.each([
+    ["What does F mean?", "F means force. F means Fahrenheit."],
+    ["What does F mean?", "f means frequency."],
+    ["State Ohm's law and give the units of V and I.", "Ohm's law: V = I x R. V means voltage in volts. I means current in seconds."],
+    ["What does a mean in F = ma?", "F = ma. A means area."],
+    ["What does m mean in F = ma?", "F = ma."],
+    ["State the formula for force. Give the units of F, m and a.", "Force: F = ma. F means force. m means mass. a means acceleration."],
+    ["State the formula for force. Give the units of F, m and a.", "Force: F = m / a. Force is measured in newtons. Mass is measured in kilograms. Acceleration is measured in metres per second squared."],
+  ])("does not guess ambiguous or absent meanings: %s %s", expectNoPartialAnswer);
+
+  it.each([
+    [lawFirst, compact + " Current is measured in seconds."],
+    ["State Ohm's law. Give the units of each quantity.", partial + " R means resistance in ohms. I means current in seconds."],
+    ["State Ohm's law. Give the units of voltage and current.", partial + " I means current in seconds."],
+    ["State Ohm's law. Give the units of V and I.", partial + " Current is measured in seconds."],
+    ["State the formula for power. Give the units of P, V and I.", power + " I means current in seconds."],
+    ["State the formula for force. Give the units of F, m and a.", force + " Mass is measured in seconds."],
+  ])("rejects incompatible measurements before generation: %s %s", async (message, content) => {
+    await expectNoPartialAnswer(message, content);
+  });
+
+  it.each(["amperes", "amps", "A"])("accepts a repeated equivalent unit: %s", async unit => {
+    const { outcome } = await runPipeline({
+      message: lawFirst,
+      chunks: [retrievedChunk(compact + " Current is measured in " + unit + ".")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") {
+      expect(outcome.content).toContain("current is measured in amperes");
+      expect(outcome.content.match(/current is measured in/gi)).toHaveLength(1);
+    }
+  });
+
+  it.each([
+    [unitsFirst + " Explain momentum.", partial],
+    [unitsFirst + " Explain momentum.", partial + " Momentum is the product of mass and velocity."],
+    [lawFirst + " Explain momentum.", partial],
+    ["Explain momentum. " + unitsFirst, partial],
+    ["Explain momentum. What is the area formula for a triangle?", triangle],
+  ])("declines independent tasks in either order: %s", async (message, content) => {
+    await expectNoPartialAnswer(message, content);
+  });
+
+  it.each([
+    ["power", "P, V and I", power, ["P = V x I", "watts", "volts", "amperes"]],
+    ["power", "power, voltage and current", power, ["P = V x I", "watts", "volts", "amperes"]],
+    ["force", "F, m and a", force, ["F = m x a", "newtons", "kilograms", "metres per second squared"]],
+    ["force", "force, mass and acceleration", force, ["F = m x a", "newtons", "kilograms", "metres per second squared"]],
+  ] as const)("binds %s units for %s to their own equation", async (name, list, content, terms) => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for " + name + ". Give the units of " + list + ".",
+      chunks: [retrievedChunk(content)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    for (const term of terms) expect(outcome.content).toContain(term);
+    expect(outcome.citations).toHaveLength(1);
+  });
+
+  it.each(["metres per second squared", "m/s²"])("accepts a compound unit in a symbol definition: %s", async unit => {
+    const content = "Force: F = m x a. F means force in newtons. m means mass in kilograms. a means acceleration in " + unit + ".";
+    const { outcome } = await runPipeline({
+      message: "State the formula for force. Give the units of F, m and a.",
+      chunks: [retrievedChunk(content)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("acceleration is measured in " + unit);
+  });
+
+  it("keeps repeated letters scoped to the requested formula", async () => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for power. Give the units of P and I.",
+      chunks: [retrievedChunk(power + " Pressure: P = F / A. P means pressure in pascals.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") {
+      expect(outcome.content).toContain("watts");
+      expect(outcome.content).toContain("amperes");
+      expect(outcome.content).not.toMatch(/pascals|volts/i);
+    }
+  });
+
+  it.each([
+    ["force", "F, m and x", force],
+    ["force", "F, M and a", force],
+    ["power", "P, V and I", power.replace("power in watts", "pressure in pascals")],
+    ["power", "V", "Power: P = V x I. Volume is measured in cubic metres."],
+    ["power", "P, V and I", power.replace(" in amperes", "")],
+    ["power", "P, V and I", power.replace(" in amperes", "") + " Ohm's law: V = I x R. I means current in amperes."],
+    ["power", "P, V and I", power.replace(" in amperes", "") + " Ohm's law: V = I x R. Current is measured in amperes."],
+    ["power", "P, V and I", power + " I means inductance in henrys."],
+  ])("rejects unknown, missing or unrelated units for %s: %s %s", async (name, list, content) => {
+    await expectNoPartialAnswer("State the formula for " + name + ". Give the units of " + list + ".", content);
+  });
+
+  it("does not ignore a requested quantity outside the formula", async () => {
+    await expectNoPartialAnswer(
+      "State Ohm's law and give the units of voltage, current, resistance and power.",
+      "Ohm's law: V = I x R. " + quantities
+    );
+  });
+
+  it("compares symbol unit aliases by measurement, not by spelling", async () => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for power. Give the units of P, V and I.",
+      chunks: [retrievedChunk(power + " I means electric current in amps.")],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind === "COMPLETED") {
+      expect(outcome.content.match(/current is measured in/gi)).toHaveLength(1);
+    }
+  });
+
+  it("checks the other lesson for conflicting units even without a repeated equation", async () => {
+    const { outcome, provider } = await runPipeline({
+      message: lawFirst,
+      chunks: [retrievedChunk(compact), retrievedChunk("Current is measured in seconds.", { id: "other" })],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(outcome.diagnostics?.validatedEvidenceUnits).toEqual([]);
+  });
+
+  it.each([
+    "Explain the perimeter formula for a rectangle.",
+    "Define momentum.",
+    "Define b and h. Define momentum.",
+    "Define b and momentum.",
+    "What is the perimeter of a rectangle?",
+  ])("does not discard another task after the formula: %s", async task => {
+    await expectNoPartialAnswer("What is the area formula for a triangle? " + task, triangle);
+  });
+
+  it("declines independent tasks even when both facts exist but the renderer only supports one", async () => {
+    await expectNoPartialAnswer(
+      "What is the area formula for a triangle? Define momentum.",
+      triangle + " Momentum is the product of mass and velocity."
+    );
+  });
+
+  it("requires the law as well as each requested unit", async () => {
+    const { outcome } = await runPipeline({
+      message: lawRequest,
+      chunks: [retrievedChunk("Ohm's law: V = I x R. " + quantities)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    if (outcome.kind !== "COMPLETED") return;
+    for (const term of ["V = I x R", "volts", "amperes", "ohms"]) {
+      expect(outcome.content).toContain(term);
+    }
+  });
+
+  it("does not add a law requirement when the law only scopes a units question", async () => {
+    const { outcome } = await runPipeline({
+      message: "In Ohm's law, give the units of voltage, current and resistance.",
+      chunks: [retrievedChunk(quantities)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    expect(outcome.diagnostics?.taskOutputMode).toBe("GENERAL_PROSE");
+  });
+
+  it.each([quantities, "Ohm's law: V = I x R. V means voltage in volts. I means current in amperes."])(
+    "refuses an incomplete law and units answer: %s", async content => {
+      const { outcome, provider } = await runPipeline({
+        message: lawRequest, chunks: [retrievedChunk(content)],
+      });
+      expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+      expect(provider.structuredInputs).toHaveLength(0);
+    }
+  );
+
+  it.each([
+    ["triangle", "COMPLETED"],
+    ["rectangle", "INSUFFICIENT_CONTEXT"],
+  ])("retains the shape and quantity across a variable request for a %s", async (shape, kind) => {
+    const { outcome } = await runPipeline({
+      message: "What is the area formula for a " + shape + "? Define b and h.",
+      chunks: [retrievedChunk(triangle)],
+    });
+    expect(outcome.kind).toBe(kind);
+    if (outcome.kind !== "COMPLETED") return;
+    for (const term of ["1/2 x b x h", "base", "perpendicular height"]) {
+      expect(outcome.content).toContain(term);
+    }
+  });
+
+  it.each([
+    ["mass / volume", "COMPLETED"],
+    ["volume / mass", "INSUFFICIENT_CONTEXT"],
+    ["mass / area", "INSUFFICIENT_CONTEXT"],
+  ])("compares per-unit definitions with %s on follow-up", async (expression, kind) => {
+    const { outcome } = await runPipeline({
+      message: "What is its formula?",
+      recentMessages: [{ role: "USER", content: "What is density?" }],
+      chunks: [retrievedChunk("Density is mass per unit volume. Density = " + expression + ".")],
+    });
+    expect(outcome.kind).toBe(kind);
+    if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("mass / volume");
+  });
+});
+
+describe("grounded query embedding identity", () => {
+  const active: ResourceEmbeddingConfiguration = {
+    id: "current", provider: "fake", model: "fixture", dimensions: 4, embeddingVersion: 1,
+    status: "ACTIVE", createdAt: new Date(), updatedAt: new Date(), activatedAt: new Date(),
+    retiredAt: null, eligibleChunkCount: 1, completedChunkCount: 1, failedChunkCount: 0,
+  };
+  it.each([{ model: "other" }, { provider: "other" }, { dimensions: 5 }, { embeddingVersion: 2 }])(
+    "rejects a mismatched index before egress: %o", async mismatch => {
+      const searchRepository = new FakeSearchRepository([]);
+      vi.spyOn(searchRepository, "getActiveEmbeddingConfiguration").mockResolvedValue({ ...active, ...mismatch });
+      const embeddingProvider = new FakeEmbeddingProvider(active);
+      const embed = vi.spyOn(embeddingProvider, "embedQuery");
+      const provider = new RecordingStructuredProvider();
+      const result = await new CapabilityGroundingPipeline({ searchRepository, embeddingProvider })
+        .generate({ context: context(), provider });
+      expect(result.kind).toBe("FAILED");
+      expect(embed).not.toHaveBeenCalled();
+      expect(searchRepository.hybridInputs).toHaveLength(0);
+      expect(provider.structuredInputs).toHaveLength(0);
+    }
+  );
+  it("pins a matching query to the checked configuration", async () => {
+    const searchRepository = new FakeSearchRepository([]);
+    vi.spyOn(searchRepository, "getActiveEmbeddingConfiguration").mockResolvedValue(active);
+    await new CapabilityGroundingPipeline({ searchRepository, embeddingProvider: new FakeEmbeddingProvider(active) })
+      .generate({ context: context(), provider: new RecordingStructuredProvider() });
+    expect(searchRepository.hybridInputs[0].configurationId).toBe(active.id);
+  });
+});
+
 describe("formula evidence integrity", () => {
+  const other = "Power: P = V x I, where P is power, V is voltage and I is current.";
+  const explain = "State the formula for pressure and explain its symbols.";
+
+  it.each([
+    "Pressure: P = F / A. " + other,
+    other + " Pressure: P = F / A.",
+    "Pressure: P = F / A, where P is pressure and F is force.",
+  ])("requires a matching definition for every requested symbol: %s", async (content) => {
+    const { outcome, provider } = await runPipeline({ message: explain, chunks: [retrievedChunk(content)] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it.each([". ", "; "])("binds only the selected expression's symbols across %j", async (separator) => {
+    const { outcome, provider } = await runPipeline({
+      message: explain,
+      chunks: [retrievedChunk("Pressure: P = F / A, where P is pressure, F is force and A is area" + separator + other)],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+    const contract = extractJsonBlock(provider.structuredInputs[0], "formula_contract");
+    expect(contract.allowedSymbols).toHaveLength(3);
+    expect(contract.requiredFacetIds).toHaveLength(3);
+    if (outcome.kind !== "COMPLETED") return;
+    expect(outcome.content).toContain("P means pressure.");
+    expect(outcome.content).toContain("F means force.");
+    expect(outcome.content).toContain("A means area.");
+    expect(outcome.content).not.toMatch(/power|voltage|current/i);
+  });
+
   it("never authorises a sibling equation's optional meaning for a shared letter", async () => {
     const { outcome, provider } = await runPipeline({
       message: "State the formula for pressure.",
@@ -375,6 +857,15 @@ describe("formula evidence integrity", () => {
     for (const line of ["V means voltage.", "I means current.", "R means resistance."]) {
       expect(outcome.content).toContain(line);
     }
+  });
+
+  it.each(["", " Distance means length travelled."])("requires all requested word meanings: %j", async (extra) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Give the formula for speed and define the variables.",
+      chunks: [retrievedChunk("Speed = distance / time." + extra)],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
   });
 
   it("renders and cites requested word meanings from a separate source", async () => {
@@ -404,6 +895,86 @@ describe("formula evidence integrity", () => {
 });
 
 describe("calculation integrity", () => {
+  it.each([89, 90])("does not split a decimal intermediate from the final result %i", async (value) => {
+    const { outcome } = await runPipeline({
+      message: "Calculate the simple interest.",
+      chunks: [retrievedChunk(
+        "Simple interest formula: I = P x R x T / 100. For the loan example, " +
+        "P is 900, R is 5 percent, and T is 2 years, so I = 900.0 x 5 x 2 / 100 = " + value + "."
+      )],
+    });
+    if (value === 90) expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("= 90.") });
+    else expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
+  it.each([89, 90])("checks a directly stated interest result of %i against the method", async (value) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Calculate the simple interest.",
+      chunks: [retrievedChunk(
+        "Simple interest formula: I = P x R x T / 100. For the loan example, " +
+        "P is 900, R is 5 percent, and T is 2 years, so I = " + value + "."
+      )],
+    });
+    expect(provider.structuredInputs).toHaveLength(0);
+    if (value === 90) expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("90") });
+    else expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+  });
+
+  it.each([89, 90])("checks the worked reference %i locally before reporting readiness", async (value) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Calculate the simple interest.",
+      chunks: [retrievedChunk(
+        "Simple interest formula: I = P x R x T / 100. For the loan example, " +
+        "P is 900, R is 5 percent, and T is 2 years, so I = 900 x 5 x 2 / 100 = " + value + "."
+      )],
+    });
+    expect(provider.structuredInputs).toHaveLength(0);
+    if (value === 90) {
+      expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("90") });
+    } else {
+      expect(outcome).toMatchObject({ kind: "INSUFFICIENT_CONTEXT", citations: [] });
+      expect(outcome.diagnostics?.answerabilityDecision?.calculationReadiness?.reasons)
+        .toContain("REFERENCE_RESULT_MISMATCH");
+    }
+  });
+
+  it.each([
+    "A 20 percent discount on 500 is 99. The new price after the discount is 401.",
+    "A 20 percent discount on 500 is 100. The new price after the discount is 410.",
+    "A 10 percent discount on 80 is 12, so the sale price is 68.",
+    "A 20 percent discount on 500 is 100, and the sale price is 410.",
+    "A 20 percent discount on 500 is 100, and the sale price is $410.",
+    "A 20 percent discount on 500 is 100. The new price is NGN 410.",
+    "A 20 percent discount on 10,000 is 2,000; this makes the new price 8,500.",
+  ])("does not authorise a contradictory percentage example: %s", async (text) => {
+    const { outcome, provider } = await runPipeline({
+      message: "Calculate the sale price after a 20 percent discount on 500.",
+      chunks: [retrievedChunk(text)],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it("checks a worked increase using its own values, not the student's inputs", async () => {
+    const { outcome } = await runPipeline({
+      message: "Calculate the new value after a 10 percent increase on 80.",
+      chunks: [retrievedChunk("A 20 percent increase on 100 is 20, so the new value is 120.")],
+    });
+    expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("88") });
+  });
+
+  it.each([
+    "A 20 percent discount on 10000 is 2,000. The new price is 8,000.",
+    "A 20 percent discount on 10,000 is 2,000. The new price is 8,000.",
+    "A 20 percent discount on 500 is 100. A 10 percent increase on 100 is 42.",
+  ])("preserves independently valid discount methods: %s", async (text) => {
+    const { outcome } = await runPipeline({
+      message: "Calculate the sale price after a 20 percent discount on 500.",
+      chunks: [retrievedChunk(text)],
+    });
+    expect(outcome).toMatchObject({ kind: "COMPLETED", content: expect.stringContaining("400") });
+  });
+
   const discount = "A percentage discount subtracts the percentage amount from the original value.";
 
   it.each([
@@ -416,7 +987,7 @@ describe("calculation integrity", () => {
     if (outcome.kind === "COMPLETED") expect(outcome.content).toContain("sale price = " + price + ".");
   });
 
-  it.each(["The discount rate is unknown.", "A percentage discount is not specified."])(
+  it.each(["The discount rate is unknown.", "A percentage discount is not specified.", "The discount rate reduces uncertainty."])(
     "rejects a mention without a discount method: %s", async (content) => {
       const { outcome } = await runPipeline({
         message: "Calculate the sale price after a 20 percent discount on 500.",
@@ -459,6 +1030,123 @@ describe("calculation integrity", () => {
 });
 
 describe("capability evidence authority", () => {
+  it.each([
+    "For Question 8 from Paper 1 or Paper 2, state the formula for pressure.",
+    "For Question 8 from Paper I or Paper II, state the formula for pressure.",
+    "For Question 8 from 2021 or 2022, state the formula for pressure.",
+    "For Question 8 or Question 9, state the formula for pressure.",
+  ])("clarifies conflicting question references before retrieval: %s", async (message) => {
+    const { outcome, repository, provider } = await runPipeline({
+      message, chunks: [retrievedChunk("Pressure: P = force / area.")],
+    });
+    expect(outcome).toMatchObject({ kind: "INSUFFICIENT_CONTEXT", content: expect.stringMatching(/year.*paper/i) });
+    expect(repository.hybridInputs).toHaveLength(0);
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it.each(["Past Exam 2022 Paper 1", "Past questions", "Physics Paper 2"])(
+    "excludes an uploaded unnumbered exam solution labelled %s", async (resourceTitle) => {
+      const { outcome, provider } = await runPipeline({
+        message: "State the formula for pressure.",
+        chunks: [retrievedChunk("Worked solution. Pressure: P = force x area.", {
+          chunkType: "WORKED_SOLUTION", resourceTitle,
+        })],
+      });
+      expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+      expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+      expect(provider.structuredInputs).toHaveLength(0);
+    }
+  );
+
+  it("retains a non-exam worked example", async () => {
+    const { outcome } = await runPipeline({
+      message: "State the formula for pressure.",
+      chunks: [retrievedChunk("Worked solution. Pressure: P = force / area.", {
+        chunkType: "WORKED_SOLUTION", resourceTitle: "Physics revision",
+      })],
+    });
+    expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it.each([
+    ["PAST_QUESTION", "UPLOAD"],
+    ["PAST_QUESTION", "LEGACY_PAST_QUESTION"],
+    ["CONTENT_SECTION", "LEGACY_PAST_QUESTION"],
+    ["MARK_SCHEME", "UPLOAD"],
+  ] as const)("keeps unnumbered %s from %s out of lessons even if returned by search", async (chunkType, sourceKind) => {
+    const { outcome, repository, provider } = await runPipeline({
+      message: "State the formula for speed.",
+      chunks: [retrievedChunk("Speed = distance / time.", { chunkType, sourceKind })],
+    });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+    expect(provider.structuredInputs).toHaveLength(0);
+    const filters = repository.hybridInputs[0].filters;
+    expect(filters?.sourceKinds).toEqual(["UPLOAD"]);
+    expect(filters?.chunkTypes).toContain("FORMULA_REFERENCE");
+    expect(filters?.chunkTypes).not.toContain("MARK_SCHEME");
+    expect(filters?.chunkTypes).not.toContain("PAST_QUESTION");
+  });
+
+  it("allows matching legacy evidence for the actual question, not a lesson", async () => {
+    const { outcome, repository } = await runPipeline({
+      message: "Explain Question 12 from 2024.",
+      chunks: [retrievedChunk("Question 12. Answer: 9.", {
+        chunkType: "PAST_QUESTION", sourceKind: "LEGACY_PAST_QUESTION", resourceTitle: "2024",
+      })],
+    });
+    expect(repository.hybridInputs[0].filters?.sourceKinds).toBeUndefined();
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(1);
+  });
+
+  it.each([
+    ["Explain Question 8.", "2021", "2022"],
+    ["Explain Question 8 from 2022.", "2022 Paper 1", "2022 Paper 2"],
+    ["Explain Question 8 from 2022.", "2022 Paper I", "2022 Paper II"],
+    ["Explain Question 8.", "2022", ""],
+  ])("asks for the paper before selecting ambiguous keys: %s / %s / %s", async (message, first, second) => {
+    const { outcome, provider } = await runPipeline({
+      message,
+      chunks: [first, second].map((paper, index) => retrievedChunk("Question 8. Answer: 15.", {
+        id: String(index), resourceTitle: "Science " + paper, chunkType: "MARK_SCHEME",
+      })),
+    });
+    expect(outcome).toMatchObject({ kind: "INSUFFICIENT_CONTEXT", content: expect.stringMatching(/year.*paper/i) });
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+    expect(provider.structuredInputs).toHaveLength(0);
+  });
+
+  it.each([
+    ["2022 Paper II", "2022 Paper 2", "Question 8. Answer: 15."],
+    ["2022 Paper 2", "2022 Paper II", "Question 8. Answer: 15."],
+    ["2022 Paper 2", "2022 Paper 2", "Question 8. A prize is 2000 naira. Answer: 15."],
+    ["2022 Paper 2, mentioning a prize of 2000 naira", "2022 Paper 2", "Question 8. Answer: 15."],
+  ])("matches paper identifiers separately from operands: %s / %s", async (requested, paper, content) => {
+    const { outcome } = await runPipeline({
+      message: "Explain Question 8 from " + requested + ".",
+      chunks: [retrievedChunk(content, { chunkType: "MARK_SCHEME", resourceTitle: "Science " + paper })],
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities).toHaveLength(1);
+  });
+
+  it("does not mistake a numeric answer for the exam year", async () => {
+    const { outcome } = await runPipeline({
+      message: "Explain Question 8 from 2000.",
+      chunks: [retrievedChunk("Question 8. Answer: 2000.", { chunkType: "MARK_SCHEME" })],
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities).toEqual([]);
+  });
+
+  it("selects the requested paper even when the other answer is identical", async () => {
+    const { outcome } = await runPipeline({
+      message: "Explain Question 8(b) from 2022 Paper 2.",
+      chunks: ["1", "2"].map(id => retrievedChunk("Question 8b. Answer: 15.", {
+        id, resourceTitle: "Science 2022 Paper " + id, chunkType: "MARK_SCHEME",
+      })),
+    });
+    expect(outcome.diagnostics?.evidenceCapabilities?.map(c => c.resourceChunkId)).toEqual(["2"]);
+  });
+
   const message = "State the formula for pressure.";
   const lesson = retrievedChunk("Pressure: P = force / area.", { id: "lesson" });
   const key = retrievedChunk("Question 37. Answer: C. Pressure: P = force x area.", {
@@ -623,6 +1311,36 @@ describe("capability evidence authority", () => {
       ],
     });
     expect(outcome.kind).toBe("COMPLETED");
+  });
+
+  it.each(["count", "tokens", "resource"])("checks conflicts before the %s limit", async (boundary) => {
+    const padding = Array.from({ length: boundary === "count" ? 5 : 2 }, (_, i) =>
+      retrievedChunk("Introduction " + i + ".", {
+        id: "intro-" + i, resourceId: boundary === "resource" ? lesson.resourceId : "book-" + i,
+      })
+    );
+    const contrary = retrievedChunk(
+      "Pressure: P = force x area." + (boundary === "tokens" ? " Introduction.".repeat(900) : ""),
+      { id: "contrary", resourceId: boundary === "resource" ? lesson.resourceId : "another-book" }
+    );
+    const { outcome, provider } = await runPipeline({ message, chunks: [lesson, ...padding, contrary] });
+    expect(outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    expect(provider.structuredInputs).toHaveLength(0);
+    expect(outcome.diagnostics?.answerabilityDecision?.refusalReason).toBe("UNRESOLVED_CONFLICT");
+    expect(outcome.diagnostics?.validatedEvidenceUnits).toEqual([]);
+    expect(outcome.diagnostics?.evidenceCapabilities?.map(c => c.resourceChunkId)).not.toContain("contrary");
+  });
+
+  it("does not promote unselected evidence to support or use a different topic to veto", async () => {
+    const padding = Array.from({ length: 6 }, (_, i) =>
+      retrievedChunk("Introduction " + i + ".", { id: "intro-" + i, resourceId: "book-" + i })
+    );
+    const missing = await runPipeline({ message, chunks: [...padding, lesson] });
+    expect(missing.outcome.kind).toBe("INSUFFICIENT_CONTEXT");
+    const unrelated = retrievedChunk("Pressure: P = force x area.", { id: "other", topicId: "another-topic" });
+    const { outcome } = await runPipeline({ message, chunks: [lesson, ...padding, unrelated] });
+    expect(outcome.kind).toBe("COMPLETED");
+    expect(outcome.diagnostics?.validatedEvidenceUnits?.map(u => u.resourceChunkId)).toEqual(["lesson"]);
   });
 
   it("never interprets an explicitly empty resource scope as all resources", async () => {

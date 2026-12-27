@@ -110,6 +110,55 @@ legacy; none of the entries below authorizes source-grounded claims to users.
 | AI-043 | The tutor could display incorrect arithmetic steps, use an example or identifier as an operand, or cite a method outside validated support. | Preserve arithmetic grouping, bind rates and measured values to the request, and check that each method uses validated evidence. See [calculation tests](../lib/ai/grounding/calculation/deterministic-calculation-executor.test.ts). | 1,009 offline grounding tests passed. The earlier isolated check failed; no release approval. |
 | AI-044 | Question-specific keys could be treated as lesson evidence, and order or shared symbols could hide or misapply conflicts. | Check paper and subpart identity across titles and content; retain contrary evidence for the capability decision; preserve mathematical distinctions during deduplication. | Synthetic boundary, order, scoped conflict and fingerprint tests. Grounded chat remains disabled. |
 | AI-045 | Formula answers could swap unit meanings, mix definitions across equations, omit requested terms, or reject addition and subtraction. | Bind variables to quantities and scoped equation references, cite validated definitions, and retain additive expressions. See [formula evidence tests](../lib/ai/grounding/pipelines/capability-grounding-pipeline.test.ts). | 1,063 offline grounding and retrieval tests passed. Not release approval. |
+| AI-046 | General requests for symbol meanings could import a definition from a different equation. | Resolve each symbol against the selected formula and preserve the expression's letter case. Reject incomplete symbolic explanations before generation. | Offline regression tests; no activation. |
+| AI-047 | Different papers could supply the same question number or lose their identity during deduplication. | Preserve candidates for question lookups, match numbered papers and ask for clarification across ambiguous paper or year references. | Offline regression tests; no activation. |
+| AI-048 | Unnumbered exam material could support general lessons. | Check source and chunk type independently of printed question numbers. Keep specific questions eligible for matching requests and reviewed keys restricted to conflict checks. | Offline regression tests; no activation. |
+| AI-049 | A printed result could contradict its calculation but reach generation readiness or be attributed to a provider. | Check arithmetic during readiness, reuse the trace, reject inconsistent worked percentages and classify local failures separately. | Offline regression tests; no activation. |
+| AI-050 | A contradiction could disappear when evidence was trimmed for generation. | Check eligible retrieved chunks for conflicts before applying the answer budget. Only selected chunks can support an answer. | Offline regression tests; no activation. |
+| AI-051 | Printed results could disagree with executed steps, and example operands could replace a requested calculation. | Check numeric and fraction displays, keep request-bound plans separate and validate grouped amounts by operation. | Offline regression tests; no activation. |
+| AI-052 | An adjacent equation could add optional variables, or a word formula could pass without requested explanations. | Prefer explicit formula identities and require support for each named operand, excluding numeric constants. | Offline regression tests; no activation. |
+| AI-053 | Multiple requested paper identities could fall back to a lesson, and unnumbered uploaded exam solutions could support one. | Clarify conflicting references without retrieval and keep exam-labelled evidence out of ordinary lesson support. | Offline regression tests; no activation. |
+| AI-054 | Formatting could split decimal working or hide an inconsistent price. A mention of a rate could look like a method. | Preserve decimal spans, normalize currency prefixes for arithmetic checks and require a percentage method with an identified base or worked example. | Offline regression tests; no activation. |
+| AI-055 | Roman and Arabic paper labels could be confused, and monetary amounts could be treated as exam years. | Normalize numbered papers and distinguish contextual year references from numeric answers and labelled money. | Offline regression tests; no activation. |
+| AI-056 | The capability evaluator did not exercise chat persistence. A refusal could still send text for naming, and replay could lose citation data. | Connect development chat through the server selector, use local titles there, store mapped citations and reload them on replay. Unexpected errors finish as retryable failures. | Offline regression tests; no activation. |
+| AI-057 | Older retries could see later turns, and unavailable grounding metadata could prevent saving failure. | Bound context to earlier messages and condition failure writes on the pending attempt. Roll back and save the terminal state without optional metadata when necessary. | Offline regression tests; no activation. |
+| AI-058 | Citation previews needed current access checks on each read. | Check the selected answer, evidence scope, version, approval and content identity before returning any excerpt. | Offline regression tests; no activation. |
+| AI-059 | Grounded queries could mix incompatible embedding models of the same size. | Compare provider, model, dimensions and version before embedding. Require the same configuration ID during vector lookup; do not silently change indexes. | Offline regression tests; no activation. |
+| AI-060 | Retirement between configuration selection and vector search could return stale matches. | Check active configuration and select hits in one database snapshot; distinguish no eligible rows from a retired configuration. | Offline regression tests; no activation. |
+| AI-061 | A combined law and units request could be treated as units only. | Keep the law in the formula contract and require all requested units; retain units-only lookups. | Offline coverage; live recheck outstanding. |
+| AI-062 | A second sentence asking for variable meanings could drop the quantity from a shape-specific request. | Resolve the qualified formula from its own clause; reject another shape. | Offline coverage; live recheck outstanding. |
+| AI-063 | Equivalent verbal and symbolic definitions could appear contradictory. | Normalize a per-unit denominator while preserving genuine denominator and operand conflicts. | Offline coverage; live recheck outstanding. |
+| AI-064 | A law and units answer could omit a requested unit or require one the learner never asked for. | Check each named quantity against its own unit evidence, regardless of sentence boundaries. Render just the requested units. | Original cases independently verified at `af4e31d8`; see AI-066 to AI-068. |
+| AI-065 | A cited formula could be saved as a complete reply while a second question went unanswered. | Keep variable follow-ups with the formula. Decline independent tasks together until the answer format can cover both. | Original cases independently verified at `af4e31d8`; see AI-067. |
+| AI-066 | One quantity could be reported with contradictory measurements, particularly in grouped statements. | Compare individual measurements across eligible evidence, deduplicate equivalent units and decline conflicting support. | Independently verified at `27d56780`. |
+| AI-067 | Putting a unit request first could hide an independent question. | Identify the formula clause regardless of order and check all other clauses before choosing an answer format. | Independently verified at `27d56780`. |
+| AI-068 | A displayed letter could be mistaken for an article, another variable or a quantity belonging to a different equation. | [Resolve formula symbols](../lib/ai/grounding/formula-symbols.ts) in their lesson context and preserve spelling through rendering. Check [identity tests](../lib/ai/grounding/formula-symbols.test.ts) and [pipeline tests](../lib/ai/grounding/pipelines/capability-grounding-pipeline.test.ts). | Original cases independently verified at `27d56780`; see AI-069 and AI-070. |
+| AI-069 | A locally defined glossary could make an incorrect force or power equation appear supported. | Check the operator and operand order against the identified quantities before using the formula or its attached evidence. Refuse incompatible support without citing or inventing a correction. | Independently verified in PR #165; merged to staging at `a9dd86e3`. |
+| AI-070 | Adding a square-metre unit to an area definition made the symbol appear ambiguous. | Separate the quantity from a complete unit expression, check dimensions and preserve the source notation, including exponents. | Independently verified in PR #165; merged to staging at `a9dd86e3`. |
+| AI-071 | A middle-dot product could be recognized as a law but dropped when building the answer, reporting a provider error before generation. | Normalize multiplication dots between operands in both requests and evidence. Keep the original notation in the cited [saved reply](../lib/ai/chats/chat-service.test.ts). | Reproduced on `a9dd86e3`. The additional database group passed 32/32 at `42283be0`; independent review pending. |
+
+### Identity review, 26 December 2026
+
+First observed during the independent review and follow-up checks.
+These are dependent branch tips, in order, all included in `5479bc7`.
+The first five address the original review and open questions; the rest
+cover variations found on recheck. See the [pipeline regressions](../lib/ai/grounding/pipelines/capability-grounding-pipeline.test.ts),
+[ranking checks](../lib/resources/retrieval/ranking.test.ts) and
+[calculation contract tests](../lib/ai/grounding/task-output.test.ts).
+No runtime or activation approval is implied.
+
+| Issue | Branch under `fix/ai-` | Tip |
+| --- | --- | --- |
+| AI-046 | formula-identity | `b083e4d` |
+| AI-047 | question-identity | `98b3fb0` |
+| AI-048 | resource-eligibility | `989cc41` |
+| AI-049 | calculation-consistency | `44b90ff` |
+| AI-050 | conflict-precedence | `9376ba8` |
+| AI-051 | calculation-results | `0352a0e` |
+| AI-052 | formula-facets | `7b16013` |
+| AI-053 | exam-reference-scope | `4d7c89c` |
+| AI-054 | numeric-evidence | `86d11a0` |
+| AI-055 | paper-metadata | `5479bc7` |
 
 ## AI-assisted written marking
 

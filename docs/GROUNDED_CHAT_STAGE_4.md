@@ -21,9 +21,18 @@ Buddy resources or as carrying verified citations.
   files and storage locations are not returned.
 - Stage 4.1 adds a capability-based pipeline for development evaluation. It
   extracts request requirements and evidence capabilities, decides whether the
-  whole request can be answered, and uses a narrower output validator. This
-  path is **not wired into normal chat requests**. Production pipeline
-  selection remains legacy, and grounded chat itself remains disabled.
+  whole request can be answered, and uses a narrower output validator. Opted-in
+  development chat can now test it through the same message, retry, and
+  citation storage path. Production selection stays legacy. Grounded chat
+  remains disabled; neither request bodies nor clients select a pipeline.
+
+For an isolated development check use the [chat service tests](../lib/ai/chats/chat-service.test.ts)
+with fake providers. In capability mode, unclassified questions cannot search
+the corpus and titles are local. Only validated source mappings cross into
+the existing persistence contract; evaluator diagnostics are not chat records.
+Keep the pipeline fingerprint separate from the application revision and
+record both when checking the integration. The evaluator never inherits the
+chat service's development selection.
 
 No HINT, SOLVE, or MARK tutor mode, unrestricted web search, or unrestricted
 model-memory fallback is part of this release.
@@ -152,6 +161,93 @@ real keyword and vector queries but synthetic documents, fake embeddings
 and fake chat. Two insertion orders changed selected order in only two of
 24 pairs. This is not evidence of general order independence or live model
 quality. Keep grounding disabled pending further review and acceptance.
+
+## Identity review
+
+On 26 December 2026, the follow-up evaluation candidate `5479bc7` passed
+1,807 offline tests in 140 files, TypeScript and the production build.
+Lint retained the two existing unused-helper warnings. The original review
+examples were checked with synthetic inputs. A separate AI reviewer verified
+the follow-up corrections, not the quality of real model answers.
+
+- An explicit formula identity limits which definitions can be selected.
+  Requested meanings need their own evidence. Calculations check displayed
+  values against executed steps before returning an answer.
+- Lesson searches restrict source types. Question searches preserve distinct
+  sources until paper and subpart checks. Multiple plausible papers require
+  clarification. These checks operate on the retrieved candidates; they
+  cannot establish uniqueness across the entire corpus.
+- Eligible conflicts can veto an answer even outside the generation budget.
+  Only budgeted evidence can support an answer. This is not proof that all
+  contradictory material will be retrieved or recognized.
+
+### Staging integration check, 26 December 2026
+
+PR #163 merged the reviewed stack at `ad7b807`. The engineering review
+included isolated database checks. A separate bounded diagnostic on that
+revision used synthetic lessons, local PostgreSQL with the application
+migrations and real model adapters. All expected refusals were safe, but
+some supported requests were declined or only partly answered. This is
+not release acceptance or a test through a deployed learner session.
+
+The [issue register](AI_BUG_AND_FIX_HISTORY.md#grounded-answers-and-model-quality)
+tracks the follow-up corrections (AI-061 through AI-071). The revised
+formula branch passed 10/10 saved-message checks on disposable PostgreSQL
+with fake providers, compared with 6/10 on the first submission and 8/10
+on staging. Named units require individual support. A formula can include
+its own symbol definitions, but the single-formula answer format declines
+independent tasks together rather than saving a partial reply.
+
+Independent review of `af4e31d8` confirmed the original ten cases but only
+8/14 new cases passed. Independent review of `27d56780` confirmed both sets
+(10/10 and 14/14) but found six failures across 28 additional checks.
+The engineer reproduced 22/28, then replayed all three unchanged groups on
+`ff30ee96` with disposable PostgreSQL and fake providers: 10/10, 14/14 and
+28/28. PR #165 independently confirmed these 52 cases and passed 31 of
+32 additional cases. It merged to staging at `a9dd86e3` with grounding off.
+The remaining example concerned multiplication notation (AI-071), not a
+live model response. See the [continuation checkpoint](AI_CONTINUATION.md#latest-offline-candidate).
+
+### Formula symbol identity
+
+The capability pipeline keeps the original notation separate from meaning.
+For example, in a mechanics lesson, `F = ma` and `F = m x a` identify
+`physics.mechanics.newtons_second_law`. The variable `a` identifies
+`physics.mechanics.acceleration`, even though it is also an English article.
+The server still gives the model a temporary formula reference, not the
+authority to supply a definition, choose a unit or change the equation.
+
+The [resolver](../lib/ai/grounding/formula-symbols.ts) uses a bounded set of
+equation signatures and topic contexts plus local declarations. A letter
+alone is not a universal alias. The same symbol can have different meanings
+in separate lessons, and different letter cases can coexist. Subject and
+topic IDs still restrict eligible evidence; broad subject names alone do not
+exclude applied examples. Unknown notation requires explicit evidence.
+Missing or contradictory requested information must not produce a partial
+answer. This does not introduce a new retrieval index or a complete syllabus
+dictionary. Cover new identities with positive, ambiguous, missing-evidence
+and wrong-scope examples, and keep the behavior manifest current.
+
+For known binary relations, the resolver checks the output, both input
+quantities and the operation together. Products allow reversed factors;
+quotients preserve numerator and denominator. Definitions and units cannot
+authorize an incompatible operation. This is not a general equation solver:
+different input quantities can describe a different valid relation.
+In `P = F / A`, the quantity in "area in m²" is area. The measurement stays
+attached to that quantity and remains `m²` in the answer. Missing requested
+units and conflicting definitions still require refusal.
+
+For a product such as `F = a · m`, normalize the operator before checking
+the equation and constructing the formula contract. The middle dot and the
+mathematical dot operator represent multiplication between operands, not a
+decimal point. Preserve the source expression separately so the saved answer
+shows the lesson's notation. Test retrieval of that answer and its citation,
+not just the intermediate formula identity.
+
+Independent re-review and live validation are separate. A live result on
+the parent revision does not validate the fixes. Keep the legacy default
+and grounded chat disabled. See the
+[continuation checkpoint](AI_CONTINUATION.md#latest-offline-candidate).
 
 ## Boundaries And Operations
 

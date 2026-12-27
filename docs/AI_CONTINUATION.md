@@ -1,6 +1,7 @@
 # AI continuation checkpoint
 
 Grounded tutor status checked: 26 December 2026. **DO_NOT_ENABLE** grounded chat.
+Speech source comparison: 26 December 2026.
 
 This is the public-safe entry point for someone resuming AI work without the
 earlier conversation. It is a dated handoff, not a live approval or a substitute
@@ -24,22 +25,25 @@ resource-grounded or citation-backed.
 
 ## Read-aloud handoff
 
-PR #102 merged the private queue into protected staging. Its initial voice
-trial confirmed background audio delivery and exposed long CPU generation times.
-The replacement uses British English and American English voices from Kokoro
-on the same private worker. The [speech guide](../scripts/speech/README.md)
-contains asset provisioning, legacy preference mapping, and verification.
+Both `staging` at `e11807a` and `main` at `d6f6560` include the private speech
+queue, progressive playback and opening preparation. PR #151 brought read-aloud
+to `main`. To check a running environment, use the [release verification steps](../scripts/speech/README.md#release-verification).
+The [speech guide](../scripts/speech/README.md)
+covers Kokoro assets, British and American English voices, legacy preference
+mapping and the paired web and worker rollout.
 
 1. Match the feature candidate to the test record and check staging's current
    web and worker revisions.
-2. Exercise both voices in the disposable harness. Compare audio with the source
-   text, including Nigerian place names, prices and maths.
+2. Exercise both voice settings in the [disposable harness](testing/REAL_NEXT_E2E_HARNESS.md#local-execution).
+   By default, its synthetic audio checks the queue and playback, not pronunciation.
+   For listening checks, [provision the actual voices](../scripts/speech/README.md#local-verification)
+   and compare both with synthetic replies including Nigerian place names, prices and maths.
 3. Follow the speech guide and [migration runbook](DEPLOYMENT.md#database-changes)
-   for the staging cutover. Verify the new database default and job constraint
-   before activating the paired web and worker release.
-4. Test both options, cancellation, stored preferences and cached playback on
-   protected staging. Record timing and listening evidence privately before
-   production promotion.
+   when changing the queue. Verify the database default and job constraint
+   before changing the web and worker deployments.
+4. On protected staging, check both voices, cancellation, stored preferences
+   and cached playback. Verify that preparation alone never plays audio.
+   Record the tested revisions, timing and listening results privately.
 
 ## Current Stage 4.1 checkpoint
 
@@ -72,7 +76,55 @@ See [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
 These are independent fixes tested on synthetic inputs. They do not recreate
 the missing tracing checkout or establish a pass on the original cases.
 Reconcile the current candidate with the restricted record before any
-shared-environment work. Do not assume this stack has been released.
+shared-environment work. The scoped AI changes were promoted with grounding
+disabled through staging PR #159 and production PR #160. This does not
+mean the entire source branch was deployed.
+
+### Latest offline candidate
+
+The identity fixes start at main `83d4760` and run through `5479bc7`.
+See the [issue register](AI_BUG_AND_FIX_HISTORY.md#identity-review-26-december-2026)
+and [identity checks](GROUNDED_CHAT_STAGE_4.md#identity-review).
+The dependent work continues through capability chat integration (`436e745`),
+retry integrity (`72850ee`), current citation access (`04e9451`) and embedding
+identity (`ba60d7a`). The citation navigation branch pointed to that same tip.
+
+The staging integration at `8512c5c` combines that stack with the existing
+staging changes. Its AI and retrieval implementations match `ba60d7a`.
+Check the release PR and active Railway revision before inferring deployment.
+The engineering review used synthetic examples, fake providers and an
+isolated PostgreSQL database with pgvector. It covered paper and subpart
+selection, contradictory evidence, calculations, search, citation ownership,
+withdrawal, replay and retired indexes. It did not use a real model or rerun
+a holdout. Grounded chat remains **DO_NOT_ENABLE**.
+
+PR #163 merged at `ad7b807` with grounding disabled. A separate
+[bounded synthetic diagnostic](GROUNDED_CHAT_STAGE_4.md#staging-integration-check-26-december-2026)
+on that revision found incomplete answers and false refusals. The
+`fix/ai-formula-completeness` branch addresses AI-061 through AI-070.
+Independent review of `cd77872` found four regressions (6/10). The reviewer
+confirmed 10/10 at `af4e31d8` but found six further failures in 14 additional
+checks. The reviewer confirmed all 24 at `27d56780` and found six further
+failures (22/28). The [formula identity changes](GROUNDED_CHAT_STAGE_4.md#formula-symbol-identity)
+at `ff30ee96` reject unsupported operations and keep area separate from its
+unit. The engineer replayed the unchanged saved-message checks on isolated
+PostgreSQL with fake providers: 10/10, 14/14 and 28/28.
+
+PR #165 merged at `a9dd86e3` after independent review confirmed all 52
+cases. Of 32 additional cases, 31 passed. One existing middle-dot formula
+failed locally before generation. The `fix/ai-formula-middle-dot` revision
+`42283be0` addresses AI-071. An isolated engineering replay passed 10/10,
+14/14, 28/28 and 32/32. Only the affected saved reply changed.
+
+Next: obtain the restricted PR #165 formula replay bundle from the workstream
+owner. Independently replay all four groups on the fix branch and inspect the
+reloaded formula, citation and incorrect-operator refusals. Renew Cloudflare
+Access through the normal sign-in flow for the protected staging browser
+check; the prior session expired. Before release, verify the exact
+integration revision with the
+[offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
+Obtain separate approval for a fresh, bounded live-model check. The
+original results still stand and normal learner chat remains general.
 
 ## How to resume safely
 
@@ -88,10 +140,12 @@ shared-environment work. Do not assume this stack has been released.
    check stopped on misleading arithmetic. After corrections a new local
    check passed 48/48 with synthetic documents and fake providers. See
    [what was tested](GROUNDED_CHAT_STAGE_4.md#post-review-engineering-check).
-   Next: have a separate reviewer verify the combined fixes, the
-   [answer-key boundary](GROUNDED_CHAT_STAGE_4.md#answer-key-boundary)
-   and the restricted evidence. This is not the missing historical diagnostic
-   or acceptance of real model answers.
+   The later identity review led to additional corrections and an independent
+   synthetic recheck. The 48-case result is for the earlier code only.
+   Use the latest integration checkpoint above for the next action.
+   Repeat the isolated database checks on any changed candidate.
+   Preserve the earlier environment and rejected examples. This is not the
+   missing historical diagnostic or acceptance of real model answers.
 4. Only a separately approved protocol may authorize database or real-provider
    evaluation. Freeze the exact candidate and synthetic inputs first. Never
    rerun a consumed holdout as fresh acceptance, reuse real student data, or

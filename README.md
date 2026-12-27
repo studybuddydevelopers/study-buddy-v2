@@ -121,27 +121,46 @@ changes database structure. None of these words means a feature is live.
 
 ## Where to pick up
 
-For the **26 December 2026** release, verify the active deployment and
-the [maintainer reference](./docs/MAINTAINER_REFERENCE.md) before making changes.
-Staging also contains work outside this release. Compare the approved file
-list and migration names before promoting any further changes.
+The **26 December 2026** comparison used `main` at `d6f6560` and `staging`
+at `e11807a` before the documentation merges. Check
+the [release checkpoints](./docs/MAINTAINER_REFERENCE.md#release-checkpoints)
+before selecting changes for a release.
+This is a dated handoff, not a live task board or a fresh deployment check.
+The manual acceptance items below remain open in this documentation; consult
+the restricted tracker before repeating checks that another maintainer may
+have completed. Record live results and approvals there; keep credentials in
+the secret manager.
 
-1. **Check chat read-aloud.** Verify the release and database state, private
-   worker readiness, then both English voices with a disposable account.
-   [Read-aloud handoff](./docs/AI_CONTINUATION.md#read-aloud-handoff)
-2. **Check Materials.** Test a populated catalogue, a legitimate empty
-   result and a temporary failure. The retry action should show the recovered
-   catalogue without sending operational instructions to a learner.
-3. **Finish the physical phone check.** Virtual checks covered the mobile
-   authentication release. Record the physical result separately.
-   [Phone steps](#deferred-staging-checks)
-4. **Continue testing and content work.** Use the testing roadmap to
-   choose the next coverage gap, or work on obtaining and verifying rights for
+1. **Check the physical-phone evidence.** The mobile sign-in and sign-out
+   changes from PR #88 are already in both branches. No repeat release PR
+   is needed. If the private record lacks a device check for the candidate,
+   follow the [phone steps](#deferred-staging-checks) on protected staging
+   with an approved account. Record the actual revision and device tested.
+2. **Finish the beta checks.** Verify real account emails, monitoring alerts,
+   keyboard navigation and the slow-connection experience on the release
+   candidate. Complete the isolated backup restore before inviting beta
+   users or releasing production database changes.
+   [Deferred staging checks](#deferred-staging-checks) ·
+   [Deferred production checks](#deferred-production-checks) ·
+   [Beta readiness checklist](./docs/BETA_READINESS.md#required-before-inviting-beta-users)
+3. **Keep guardian withdrawal on staging until its release checks pass.**
+   In PRs #82 and #83, an authorised operator records a verified withdrawal.
+   The guardian then confirms either fresh study permission or a deletion
+   request. Verify the restore, migrations and operator access before release.
+   [Guardian authorisation workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md) ·
+   [Database release procedure](./docs/DEPLOYMENT.md#database-changes)
+4. **Continue testing and content work.** Check the [testing baseline](./docs/testing/README.md#branch-rule)
+   before starting a test branch. Use the [roadmap](./docs/testing/TESTING_ROADMAP.md#current-evidence-by-test-type)
+   to choose the next coverage gap, or work on obtaining and verifying rights for
    contractor material and genuine past papers. When the deferred privacy work
    resumes, use the private tracker for the request workflow and secure export
    delivery. Keep AI and WhatsApp unavailable to under-18s until the assessment
    and approvals are complete.
    [Compliance work queue](./docs/compliance/NEXT_IMPLEMENTATION_TODOS.md)
+5. **Verify read-aloud after a speech change.** PR #151 reached `main`.
+   Match the deployed web and worker revisions to the release record and
+   exercise both English voices on protected staging with a disposable account.
+   [Read-aloud handoff](./docs/AI_CONTINUATION.md#read-aloud-handoff)
 
 **If you can only work locally:** run the disposable end-to-end harness and
 check **Materials → Practice Questions by Topic → answer a question →
@@ -173,7 +192,7 @@ journey. A change to a shared component can affect every page that uses it.
 | Materials, practice, dashboard and progress | [Materials](./app/materials), [dashboard](./app/dashboard), [progress UI](./app/progress/ProgressClient.tsx), [progress calculations](./lib/progress/report.ts) | [Website walkthrough](./docs/WEBSITE_GUIDE.md), [student journey tests](./tests/e2e/student-journeys.spec.ts) |
 | Saved chat, titles, rendering and response reports | [Chat UI](./app/chat/ChatClient.tsx), [chat service](./lib/ai/chats/chat-service.ts), [Markdown renderer](./components/ChatMarkdown.tsx), [report service](./lib/ai/chat-report-service.ts) | [AI continuation](./docs/AI_CONTINUATION.md), [report workflow](./docs/CHAT_RESPONSE_REPORTS.md), [chat browser tests](./tests/browser/chat-report-loading.spec.ts) |
 | Mock exams, marking, reviews and notifications | [Exam UI](./app/exams), [exam API](./app/api/v1/mock-exams), [review service](./lib/marking-review.ts), [notifications](./lib/notifications.ts) | [AI experience guide](./AI_FEATURES_GUIDE.md), [review operations](./docs/MARKING_REVIEW_OPERATIONS.md), [student journey tests](./tests/e2e/student-journeys.spec.ts) |
-| Sign-in, guardian decisions and account lifecycle | [Login](./app/login), [profile](./app/profile), [account lifecycle](./lib/account-lifecycle.ts) | [Guardian workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md), [account lifecycle tests](./tests/e2e/account-lifecycle.spec.ts), [email contract tests](./tests/e2e/provider-email.spec.ts) |
+| Sign-in, guardian decisions and account lifecycle | [Login](./app/login), [profile](./app/profile), [account lifecycle](./lib/account-lifecycle.ts), [guardian follow-up](./lib/guardian-withdrawal-follow-up.ts) | [Guardian workflow](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md), [account lifecycle tests](./tests/e2e/account-lifecycle.spec.ts), [email contract tests](./tests/e2e/provider-email.spec.ts) |
 | APIs, database changes and test infrastructure | [API reference](./app/api/v1/README.md), [Prisma schema](./prisma/schema.prisma), [migrations](./prisma/migrations), [CI workflow](./.github/workflows/ci.yml) | [Testing programme](./docs/testing/README.md), [database verification](./docs/testing/DATABASE_MIGRATIONS_ROLES_RLS.md), [deployment process](./docs/DEPLOYMENT.md) |
 
 The source and tests explain what this checkout implements. The feature guides
@@ -270,7 +289,7 @@ synthetic data and omit recovery URLs, credentials and operational evidence.
 - AI Chat launch mode: the current `/chat` experience is persistent general chat. Keep grounded/resource-backed WAEC tutor mode disabled until the grounding validation gates pass.
 - Resource Ingestion Stage 2: internal service and CLI plumbing for private resource extraction, chunking, approval workflows, and legacy past-question migration reports. There is no HTTP administration surface; later stages added separate retrieval and disabled grounding code.
 - Grounded Chat Stage 4: feature-gated TEACH responses that retrieve approved active StudyBuddy evidence, validate segment-based structured output, persist grounding attempts/citations, and show safe source previews. Disabled by default until evaluations pass.
-- Accounts and billing: auth, profile, subscriptions, and payments
+- Accounts and billing: auth, profile, subscription records and payment verification. Paid launch remains gated.
 - Notifications: a mobile/desktop bell with an unread count, a paginated inbox, and question-specific marking-review decisions.
 
 ### In-app marking-review notifications
@@ -299,11 +318,11 @@ file scanning or staging read-aloud.
 
 Deployment requirements:
 
-- Apply `20261027090000_add_review_notifications` with the normal staging migration workflow **before** deploying this code; regenerate the Prisma client (included in `npm run build`). This change does not apply the migration automatically.
+- Verify that `20261027090000_add_review_notifications` is applied in the target environment. For a pending migration follow the [database runbook](docs/DEPLOYMENT.md#database-changes) before deploying dependent code. The build regenerates Prisma Client but does not deploy migrations.
 - Confirm the server's database role can select/insert/update/delete `Notification`. Browser-facing `anon` and `authenticated` roles deliberately have no access; RLS is enabled.
 - Notifications begin with decisions made after deployment. Existing decisions remain in Marking reviews and are not retrospectively backfilled.
 - Records contain a review link and read state, not another copy of the learner's answer. They cascade-delete with their account or review.
-- Check an upheld and an adjusted decision on staging with separate support/learner sessions, then verify the unread badge, exact-question link and read controls. Automated route/lifecycle tests use a mocked database; they do not prove a live migration or browser workflow.
+- Check an upheld and an adjusted decision on staging with separate support/learner sessions, then verify the unread badge, exact-question link and read controls. The [browser journey](docs/testing/REAL_NEXT_E2E_HARNESS.md#student-journeys) exercises the learner inbox with a disposable database and a seeded decision. The live support action and delivery still need verification.
 
 ## Product Strategy Reminders
 
@@ -333,7 +352,7 @@ The public-safe compliance and engineering work categories are in
 Exact weaknesses, priorities, owners, dates, and remediation evidence belong in
 the restricted company tracker, not this public repository.
 
-The current beta estimate, recommended free invite-only scope, launch checks, and
+The recommended free invite-only beta scope, launch checks and
 exit criteria are in
 [`BETA_READINESS.md`](./docs/BETA_READINESS.md).
 
@@ -349,15 +368,19 @@ automated suite uses simulated email, so the live delivery checks remain open.
 - [ ] Register and verify an adult account by email. Reset its password and
   sign in with the new password.
 - [ ] Verify a synthetic learner account aged 13–17. Confirm access is
-  restricted, then approve learning from the guardian email with AI permission
-  off. Confirm the learner can study and AI access remains restricted.
+  restricted, then approve ordinary study from the guardian email. Confirm
+  the learner can study and AI remains unavailable to under-18s.
+- [ ] With an approved operator, verify [guardian withdrawal and both follow-up
+  decisions](./docs/compliance/PARENTAL_AUTHORIZATION_RECORD.md#withdrawal-and-disputes)
+  using separate synthetic accounts. Check notices, access restrictions,
+  reauthorisation and deletion cancellation. Keep live evidence private.
 - [ ] Request permanent deletion, follow the confirmation email, check that
   the pending-deletion email arrives, then sign in and cancel the request.
 - [ ] Verify that staging alerts for a simulated scheduled-job failure and
   authentication rate limiting reach the designated company inbox.
 - [ ] On a physical phone, open **Log In** from the staging homepage, submit
   with the phone keyboard, then sign out from **Profile**. Confirm the
-  dashboard requires sign-in before promoting the mobile fixes.
+  dashboard requires sign-in again. Browser emulation alone is not this check.
 - [ ] On the beta release candidate, use a desktop keyboard to navigate through
   sign-in and a study session. Repeat on a slow connection and confirm that
   loading, failure and retry states let the learner continue.
@@ -478,8 +501,8 @@ current defensive posture.
 - Dependabot, secret scanning, and an approved non-production ZAP baseline form
   part of the release checks. Authenticated or active penetration testing needs
   separately signed rules of engagement.
-- The 24 November 2026 dependency baseline is deployed in production on the
-  exact Node.js runtime declared by `package.json` and `.nvmrc`. Its protected
+- The 24 November 2026 dependency release used the runtime pinned at that
+  revision, not necessarily the one in today's checkout. Its protected
   staging and production gates passed, and GitHub reported no open Dependabot
   security alerts after release. The advisory behind the earlier exact
   transitive audit exception was withdrawn, so the obsolete exception and its
@@ -519,12 +542,12 @@ Future low-data work:
 
 ## Payment Notes
 
-- Paystack payment support exists for subscriptions/billing. `/api/v1/payments/verify` verifies a payment reference after the app sends it, while `/api/v1/payments/webhook` is the server-to-server fallback Paystack calls when payment events happen. The webhook helps record payments even if the user closes the browser, loses connection, or the frontend callback fails after payment.
-- The App Router webhook reads the raw request body with `await req.text()` before JSON parsing so Paystack signature verification can use the exact signed payload. The deprecated Page Router `bodyParser` config export was removed.
+- The [verification route](app/api/v1/payments/verify/route.ts) and [webhook](app/api/v1/payments/webhook/route.ts) share a payment reference so repeated deliveries record a successful charge once. The webhook checks the signature over the bounded raw body before parsing JSON.
+- Recording a payment does not create a subscription. See the [simulated payment checks](docs/testing/REAL_NEXT_E2E_HARNESS.md#payments-and-scheduled-jobs) and [paid launch requirements](docs/BETA_READINESS.md#required-before-public-or-paid-launch).
 
 ## Email Delivery Notes
 
-- Use Resend as Supabase Auth's custom SMTP provider before production. Supabase's default Auth email sender is development-only and currently rate-limited to 2 emails per hour.
+- The [processing register](docs/compliance/RECORD_OF_PROCESSING_ACTIVITIES.md) records Resend as the production Supabase Auth SMTP provider. Verify the target project's sender and callback delivery before release.
 - Resend SMTP settings for Supabase:
   - host: `smtp.resend.com`
   - port: `587` for STARTTLS, or `465` for implicit TLS
@@ -532,7 +555,7 @@ Future low-data work:
   - password: the Resend API key
   - sender email: use a verified auth-only sending address, for example `no-reply@auth.yourdomain.com`
   - sender name: `Study Buddy`
-- Do not commit the Resend API key. Configure it only in the Supabase Dashboard under Authentication SMTP settings, or through the Supabase Management API using a secure local shell environment.
+- Configure the Auth SMTP credential in Supabase. Keep the separate application email credential in the server's secret store. Never commit either value.
 - Verify the sending domain in Resend and configure SPF, DKIM, and DMARC before relying on password reset or verification emails in production.
 - Guardian authorisation email is sent directly by the app through Resend. Set
   `RESEND_API_KEY`, `TRANSACTIONAL_EMAIL_FROM` (for example,
@@ -617,7 +640,7 @@ Main domains:
 - progress
 - subscriptions
 - payments
-- case-specific support for marking and chat reports
+- case-specific support for marking, chat reports and guardian withdrawal
 - scheduled lifecycle and recommendation callbacks and provider webhooks
 
 See [`app/api/v1/README.md`](app/api/v1/README.md) for the route-level reference.
@@ -678,12 +701,9 @@ Implemented internal resource-ingestion infrastructure (not exposed over HTTP):
 - Approval is separate from processing. Only `PROCESSED` resources with a usable active chunk set can be approved, and low-quality extraction still requires human review through future separately authorised tooling.
 - Legacy `PastQuestion` records can be migrated into `Resource`/`ResourceChunk` using a conservative report-first workflow. Existing past questions are not automatically approved unless explicit provenance, completeness, subject mapping, usable content, duplication, and usage-rights checks all pass. The current legacy model lacks provenance and usage-rights fields, so migrated records normally remain `PENDING_REVIEW`.
 
-Migration/report command:
-
-```bash
-npm run resources:migrate-past-questions -- --dry-run --report=docs/reports/past-question-migration-report.json
-npm run resources:migrate-past-questions -- --apply --report=docs/reports/past-question-migration-report.json
-```
+Start with the [legacy migration report](docs/RESOURCE_INGESTION_STAGE_2.md#legacy-past-questions).
+Keep reports outside the checkout. Review the proposed changes and obtain
+approval before applying them to the selected database.
 
 That was the Stage 2 delivery boundary; later stages added retrieval and feature-gated grounding code. The ingestion service is still internal-only.
 
@@ -696,7 +716,7 @@ Implemented retrieval infrastructure:
 - The migration installs `vector` in Supabase's `extensions` schema and stores embeddings as `extensions.vector(1536)` for the first release.
 - Embedding configuration lifecycle uses `BUILDING`, `READY`, `ACTIVE`, `RETIRED`, and `FAILED`; only one configuration may be `ACTIVE`.
 - Exact vector search only. No HNSW/IVFFlat index is added in Stage 3.
-- `pg_trgm` is not installed. Add it only after retrieval evaluation shows a measured need.
+- Stage 3 migrations do not require `pg_trgm`. Check the target database separately before making claims about installed extensions.
 - Keyword retrieval works for approved processed active chunks even when embeddings are incomplete.
 - Vector retrieval requires the active configuration, completed embedding rows, and matching current chunk content hashes.
 - Hybrid retrieval uses Reciprocal Rank Fusion, deterministic tie-breaking, subject/topic filters, and exact duplicate suppression with alternate provenance retained.
@@ -704,16 +724,10 @@ Implemented retrieval infrastructure:
 
 Stage 3 itself was retrieval-only. Later Stage 4 code can connect retrieval to `/chat` behind a disabled feature flag; normal chat does not use it.
 
-Commands:
-
-```bash
-npm run resources:rebuild-search-text -- --dry-run
-npm run resources:embed-chunks -- --dry-run
-npm run resources:search -- --mode=keyword --query="WAEC Mathematics question 5"
-npm run resources:evaluate-retrieval -- --mode=hybrid --with-vector --split=development
-```
-
-Details, activation rules, evaluation notes, and rollback: [`docs/RESOURCE_RETRIEVAL_STAGE_3.md`](docs/RESOURCE_RETRIEVAL_STAGE_3.md).
+Read the [retrieval command guide](docs/RESOURCE_RETRIEVAL_STAGE_3.md#commands)
+before selecting a command. An embedding dry run can update coverage counts,
+and vector search can call a provider even without `--with-vector`. These
+operations require an approved target and are separate from normal app setup.
 
 ## Grounded Chat Stage 4
 
@@ -725,16 +739,16 @@ Implemented behind `AI_GROUNDED_CHAT_ENABLED=false` by default:
 - Evidence sufficiency is versioned and considers result count, keyword/vector signals, RRF rank, exact signals, subject/topic match, score separation, selected-evidence coverage, and citation availability.
 - Insufficient evidence uses deterministic refusal and skips the model call.
 - The chat provider contract now supports structured generation without importing OpenAI inside routes or services.
-- `AiGroundingAttempt` stores bounded diagnostics for every substantive grounded attempt, including retries, selected evidence, final answer segments, and segment validator results where available.
+- `AiGroundingAttempt` stores retrieval and decision metadata, versions, timing and selected evidence metadata. Raw model diagnostics are not part of this record.
 - `AiMessageCitation` stores validated server-controlled labels, historical chunk IDs, content hashes, ranks, and scores.
-- Citation previews are bounded, authenticated, ownership-checked, storage-redacted, and indicate when a cited chunk is no longer from the active resource version.
+- Citation previews require the chat owner, current answer and still-approved active evidence. A withdrawn or changed source no longer returns an excerpt.
 
 Stage 4 still does not add HINT, SOLVE, MARK, public web search, external browsing, unrestricted fallback, or official WAEC marking claims.
 
 Current status: **DO_NOT_ENABLE**. Earlier synthetic holdouts, including v8,
 are consumed and cannot be reused as fresh acceptance evidence. Stage 4.1's
-capability pipeline is under separate evaluation; it is not wired into ordinary
-`/chat` requests. Historical database-backed work has not produced an accepted
+capability pipeline can exercise the chat lifecycle in isolated development
+checks, not production. Historical database-backed work has not produced an accepted
 passing gate, and a later isolated diagnostic remains inconclusive. Passing
 disclosed tests or a schema inspection does not authorize enablement.
 
@@ -746,25 +760,24 @@ Applied DB optimization migration: [`20260726090000_add_query_performance_indexe
 
 Implemented DB/query optimizations:
 
-- Added query-focused indexes for dashboard/progress aggregates, practice materials, AI Study Buddy Tutor threads/messages, mock exam resume/history, recommendations, subscriptions, admin user listing, subject/topic lookup, and payment verification.
+- Added indexes for dashboard and progress queries, practice materials, legacy AI questions and replies, mock exams, recommendations, subscriptions, accounts, subject/topic lookup and payment verification. The saved-chat tables arrived in a later migration.
 - Added `Transaction.reference` as a unique DB constraint so Paystack duplicate-prevention is enforced by the database, not only by application code.
 - Added `ProgressTrack(userId, subjectId)` as a unique DB constraint so each user has one progress row per subject.
 - Updated progress update APIs to use direct composite upserts against `ProgressTrack(userId, subjectId)`.
 - Backfilled missing `UserSettings` rows for existing users and updated signup to create default settings for future users.
-- Refreshed PostgreSQL planner statistics with `ANALYZE` after the audit so row estimates match the current small production dataset more closely.
-- Verified the deployed migration: no missing optimization indexes, no duplicate payment references, no duplicate user/subject progress rows, and no orphaned FK data.
+- The July audit refreshed PostgreSQL planner statistics and found no missing optimisation indexes, duplicate payment references, duplicate user/subject progress rows or orphaned foreign keys in the database checked at that time.
 
-Observed DB cleanup candidates, not automatically deleted:
-
-- Old `Recommendation` rows exist past 30 days. Decide a retention policy before deleting or archiving recommendations.
-- Two WAEC Mathematics topics currently have no questions: `Variation & Graphs` and `Vectors & Transformation`.
+The audit also found recommendations older than 30 days and two empty
+Mathematics topics. These are historical observations. Recheck the authorised
+target before planning any cleanup. The [retention schedule](docs/compliance/DATA_RETENTION_AND_DELETION_SCHEDULE.md)
+requires a separate decision on active-account recommendation expiry.
 
 ## Code Quality And CI Reliability Optimizations
 
 - Removed explicit `any` lint debt from API routes and WhatsApp parsing. Shared helpers live in [`lib/type-utils.ts`](lib/type-utils.ts).
 - API request bodies now parse through `unknown` plus small type guards before field access.
 - Caught errors now use a shared `getErrorMessage` helper instead of `err: any`.
-- Supabase admin upload cookie callbacks now use typed cookie options from `@supabase/ssr`.
+- The former admin upload routes have since been removed. [Resource ingestion](docs/RESOURCE_INGESTION_STAGE_2.md) remains internal.
 - Internal client navigation warnings were fixed by using `useRouter().push()` instead of `window.location.href` for app routes.
 - App request interception uses the Next.js 16 [`proxy.ts`](proxy.ts) convention.
 - `npm run lint`, `npx tsc --noEmit --pretty false`, `git diff --check`, and `npm run build` were verified after the cleanup.
@@ -782,13 +795,13 @@ Observed DB cleanup candidates, not automatically deleted:
 
 The [12 November accessibility change record](docs/FRONTEND_BUG_AND_FIX_HISTORY.md#accessibility-cleanup--12-november-2026)
 lists the corrections, automated/browser evidence and outstanding acceptance
-work. Implementation is local on `feature/site-accessibility-cleanup`; staging
-and production acceptance are not recorded as complete. Keep the
+work. The cleanup and browser fixtures are now in `main`. Verify deployed
+acceptance separately for the release candidate. Keep the
 [shared-control regression tests](components/Accessibility.test.tsx) and
 [Button tests](components/Button.test.tsx) passing when changing these controls.
 Repeatable Chromium/WebKit accessibility and keyboard checks plus Chromium touch
-tests are available through `npm run test:browser` on
-`test/site-accessibility-browser`. See the [browser-test setup and scope](docs/FRONTEND_CHANGE_PROCESS.md#repeatable-isolated-browser-regressions).
+tests are available through `npm run test:browser` in this checkout.
+See the [browser-test setup and scope](docs/FRONTEND_CHANGE_PROCESS.md#repeatable-isolated-browser-regressions).
 They use real UI components with synthetic data, not live accounts or the Next
 server. The [12 November verification follow-up](docs/FRONTEND_BUG_AND_FIX_HISTORY.md#native-browser-zoom-and-user-voiceover-follow-up--12-november-2026)
 records actual 200% Chrome zoom checks on 25 local fixture pages and the user's
@@ -923,8 +936,9 @@ exactly what ran; an isolated test pass does not close live acceptance.
   critical/high advisory affecting the production runtime.
 - Use the exact Node.js version declared by `package.json` and `.nvmrc`; CI and
   Railway builds must use that same runtime contract. The current baseline is
-  Node.js 24.24.0. CI reads `.nvmrc`. When updating Node, refresh the engine in
-  both npm manifests and the pinned Node image digest in the speech Dockerfile.
+  Node.js 24.24.0. CI reads `.nvmrc`. When updating Node, refresh `.nvmrc`,
+  the engine in both npm manifests and every Node image pin in the
+  [web, job and speech builds](docs/DEPLOYMENT.md#railway-container-builds).
   Run `npm run verify:node-runtime` and the script tests before opening a PR.
 - The production dependency release at commit `69bb2bbc` passed locked install,
   provenance checks, the fail-closed dependency audit, application and script

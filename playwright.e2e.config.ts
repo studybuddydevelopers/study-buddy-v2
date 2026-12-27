@@ -1,6 +1,7 @@
 import path from "node:path";
 import { defineConfig } from "@playwright/test";
 import { validateE2eDatabaseUrl } from "./scripts/e2e-database-url.cjs";
+import fixtureUsers from "./tests/e2e/support/fixture-users.json";
 
 const appUrl = "http://127.0.0.1:3200";
 const databaseUrl = validateE2eDatabaseUrl(process.env.E2E_DATABASE_URL).url.toString();
@@ -69,6 +70,7 @@ export default defineConfig({
         RECOMMENDATIONS_CRON_SECRET: "e2e-recommendations-cron-secret-only",
         PASSWORD_RESET_RATE_LIMIT_ACCOUNT_MAX: "3",
         MARKING_REVIEW_SUPPORT_USER_IDS: "",
+        GUARDIAN_WITHDRAWAL_OPERATOR_USER_IDS: fixtureUsers.learner.id,
         PAYSTACK_SECRET_KEY: "e2e-fake-paystack",
         AI_DAILY_USER_QUOTA: "50",
         AI_CHAT_PROVIDER: "openai",

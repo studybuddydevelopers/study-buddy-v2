@@ -64,6 +64,21 @@ describe("PostgresResourceSearchRepository", () => {
     });
   });
 
+  it("never switches a pinned query to a different active model or silently drops its vector branch", async () => {
+    const repository = new PostgresResourceSearchRepository(fakePrisma({ activeConfig: config() }));
+    await expect(repository.hybridSearch({
+      query: "speed", queryEmbedding: [1, 2, 3, 4], configurationId: "retired",
+    })).rejects.toMatchObject({ code: "NO_ACTIVE_EMBEDDING_CONFIGURATION" });
+  });
+
+  it("distinguishes retirement during lookup from an active configuration with zero matches", async () => {
+    const retired = new PostgresResourceSearchRepository(fakePrisma({ activeConfig: config(), queryRows: [] }));
+    const empty = new PostgresResourceSearchRepository(fakePrisma({ activeConfig: config(), queryRows: [{ id: null }] }));
+    const query = { queryEmbedding: [1, 2, 3, 4], configurationId: config().id };
+    await expect(retired.vectorSearch(query)).rejects.toMatchObject({ code: "NO_ACTIVE_EMBEDDING_CONFIGURATION" });
+    await expect(empty.vectorSearch(query)).resolves.toEqual([]);
+  });
+
   it("rejects vector dimension mismatches", async () => {
     const repository = new PostgresResourceSearchRepository(
       fakePrisma({ activeConfig: config() })
@@ -125,14 +140,15 @@ describe("PostgresResourceSearchRepository", () => {
 });
 
 function fakePrisma(options: {
-  queryRows?: ReturnType<typeof row>[];
+  queryRows?: Array<ReturnType<typeof row> | { id: null }>;
   activeConfig?: ReturnType<typeof config> | null;
 } = {}) {
   const state = { queryCalls: 0 };
   const resourceEmbeddingConfiguration = {
     findFirstCalls: 0,
-    async findFirst() {
+    async findFirst({ where }: { where: { id?: string } }) {
       resourceEmbeddingConfiguration.findFirstCalls += 1;
+      if (where.id && where.id !== options.activeConfig?.id) return null;
       return options.activeConfig ?? null;
     },
   };

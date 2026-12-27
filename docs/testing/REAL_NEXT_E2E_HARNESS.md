@@ -1,6 +1,7 @@
 # Real Next.js end-to-end harness
 
-Last reviewed: 25 November 2026
+Initial review: 25 November 2026. Journey inventory checked against staging
+`e11807a` on 26 December 2026.
 
 ## Purpose
 
@@ -19,8 +20,10 @@ It currently proves:
   effect across tabs;
 - the dashboard and authenticated APIs read seeded data from PostgreSQL;
 - age-gated signup, one-time verification and legacy age checks work;
-- guardian approval without AI permission, denial, expiry and resend enforce
-  the expected learner and AI access;
+- guardian approval enables ordinary study only. Denial, expiry and resend
+  exercise restricted access. The [lifecycle suite](../../tests/e2e/account-lifecycle.spec.ts)
+  also checks withdrawal, notice retries, reauthorisation and deletion decisions
+  against the disposable database;
 - password reset limits send a warning and the explicit lock and recovery
   steps restore access through a fresh reset email; and
 - deactivation, reactivation, deletion email retry, confirmation, cancellation
@@ -60,12 +63,15 @@ The `Real Next.js E2E` job in `.github/workflows/ci.yml`:
    synthetic learner and question attempt;
 4. builds the production Next.js application;
 5. starts the local Auth and email fake and built application under Playwright;
-6. runs the account lifecycle, API authorization and student journeys; and
+6. runs account lifecycle, API authorization, student journeys, read-aloud,
+   email, payment and scheduled-job checks; and
 7. uploads JSON, JUnit, HTML, trace, screenshot and video evidence as
    applicable.
 
-The job is independent of the existing full CI job, so a failure in either
-layer blocks the pull request when both checks are required.
+The built-app job runs independently of Full CI and the
+[database migration job](./DATABASE_MIGRATIONS_ROLES_RLS.md). Review all
+three results and the separate [secret scan](../../.github/workflows/secret-scan.yml)
+on the candidate revision.
 
 The read-aloud spec uses the real queue and a synthetic WAV renderer in CI.
 It checks that playback begins while the next phrase is still being
@@ -221,6 +227,11 @@ Keep Turnstile and Cloudflare Access in their normal staging configuration.
 3. Request permanent deletion for a disposable account. Check the confirmation
    and pending-deletion emails, then cancel in the app. The isolated automated
    suite covers advancing the scheduled date and running the purge.
+4. On a candidate with guardian withdrawal, use authorised operators and
+   separate synthetic accounts to check [withdrawal and both follow-up
+   decisions](../compliance/PARENTAL_AUTHORIZATION_RECORD.md#withdrawal-and-disputes).
+   Confirm that cancelling guardian-requested deletion leaves study restricted
+   until fresh permission is granted.
 
 Record the deployed revision and pass/fail per step. Keep addresses, passwords,
 provider responses and full email URLs out of shared artifacts.
