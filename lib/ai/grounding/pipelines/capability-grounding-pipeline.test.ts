@@ -459,6 +459,12 @@ describe("formula scope and completeness", () => {
     ["State the formula for pressure.", "Pressure: P = A / F."],
     ["State the formula for pressure.", "Pressure: P = (A / F)."],
     ["State the formula for pressure.", "Pressure: P = F × A."],
+    ["State the formula for pressure.", "Pressure: P = F · A."],
+    ["State the formula for pressure.", "Pressure: P = F⋅A."],
+    ["State the formula for force.", "Force: F = a ·."],
+    ["State the formula for force.", "Force: F = · m."],
+    ["State the formula for force.", "Force: F = a · · m."],
+    ["State the formula for force.", "Force: F = a . m."],
     ["State Ohm's law.", "Ohm's law: V = I / R."],
   ])("does not let a local glossary validate an incompatible operation: %s %s", expectNoPartialAnswer);
 
@@ -476,6 +482,9 @@ describe("formula scope and completeness", () => {
   it.each([
     ["State the formula for force.", "Force: F = a × m.", "F = a × m"],
     ["State the formula for power.", "Power: P = VI.", "P = VI"],
+    ["State the formula for power.", "Power: P = V·I.", "P = V·I"],
+    ["State the formula for force.", "Force formula is a · m.", "a · m"],
+    ["What does a mean in F = m ⋅ a?", "Force: F = m × a. a means acceleration.", "a means acceleration"],
     ["State the formula for power.", "Power: P = E / t. P means power. E means energy. t means time.", "P = E / t"],
     ["What does P mean in P = V / I?", "P = V / I. P means price. V means value. I means item count.", "P means price"],
   ])("preserves alternate notation and unrelated local equations: %s %s", async (message, content, term) => {

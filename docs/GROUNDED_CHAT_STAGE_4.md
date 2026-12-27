@@ -191,7 +191,7 @@ some supported requests were declined or only partly answered. This is
 not release acceptance or a test through a deployed learner session.
 
 The [issue register](AI_BUG_AND_FIX_HISTORY.md#grounded-answers-and-model-quality)
-tracks the follow-up corrections (AI-061 through AI-070). The revised
+tracks the follow-up corrections (AI-061 through AI-071). The revised
 formula branch passed 10/10 saved-message checks on disposable PostgreSQL
 with fake providers, compared with 6/10 on the first submission and 8/10
 on staging. Named units require individual support. A formula can include
@@ -203,7 +203,10 @@ Independent review of `af4e31d8` confirmed the original ten cases but only
 (10/10 and 14/14) but found six failures across 28 additional checks.
 The engineer reproduced 22/28, then replayed all three unchanged groups on
 `ff30ee96` with disposable PostgreSQL and fake providers: 10/10, 14/14 and
-28/28. These are saved-message checks, not independent or live-model sign-off.
+28/28. PR #165 independently confirmed these 52 cases and passed 31 of
+32 additional cases. It merged to staging at `a9dd86e3` with grounding off.
+The remaining example concerned multiplication notation (AI-071), not a
+live model response. See the [continuation checkpoint](AI_CONTINUATION.md#latest-offline-candidate).
 
 ### Formula symbol identity
 
@@ -233,6 +236,13 @@ different input quantities can describe a different valid relation.
 In `P = F / A`, the quantity in "area in m²" is area. The measurement stays
 attached to that quantity and remains `m²` in the answer. Missing requested
 units and conflicting definitions still require refusal.
+
+For a product such as `F = a · m`, normalize the operator before checking
+the equation and constructing the formula contract. The middle dot and the
+mathematical dot operator represent multiplication between operands, not a
+decimal point. Preserve the source expression separately so the saved answer
+shows the lesson's notation. Test retrieval of that answer and its citation,
+not just the intermediate formula identity.
 
 Independent re-review and live validation are separate. A live result on
 the parent revision does not validate the fixes. Keep the legacy default

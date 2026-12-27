@@ -20,6 +20,7 @@ import type {
   StructuredGenerateResult,
 } from "@/lib/ai/chat/types";
 import { ChatProviderError } from "@/lib/ai/chat/errors";
+import { FakeChatModelProvider } from "@/lib/ai/chat/fake-provider";
 import { GroundedGenerationService } from "@/lib/ai/grounding/grounded-generation-service";
 import type {
   ResourceSearchRepository,
@@ -780,6 +781,36 @@ describe("development capability chat", () => {
     expect(provider.structuredInvocations).toBe(1);
     expect(provider.titleInputs).toHaveLength(0);
   });
+
+  it.each(["a · m", "a·m", "a ⋅ m", "a × m", "a * m", "a x m"])(
+    "saves and reloads the source equation F = %s with one citation", async product => {
+      const db = new InMemoryChatDb();
+      const subjectId = db.subjects[0].id;
+      const topicId = db.topics[0].id;
+      db.subjects[0].name = "Physics";
+      db.topics[0].title = "Mechanics";
+      db.seedChat({ id: "chat-1", userId: "user-a", subjectId, topicId });
+      const equation = "F = " + product;
+      const content = "Force: " + equation + ". F means force. m means mass. a means acceleration.";
+      const searchRepository = new FakeSearchRepository([
+        retrievedChunk({ subjectId, topicId, title: "Force", content, snippet: content }),
+      ]);
+      const provider = new FakeChatModelProvider();
+      const service = new ChatService(db as never, provider, {
+        groundedChatEnabled: true,
+        groundingService: new GroundedGenerationService({ pipeline: "capability", searchRepository }),
+      });
+      const result = await service.sendMessage("user-a", "chat-1", {
+        message: "State the formula for force.", clientRequestId: "force-1",
+      });
+      expect(result.assistantMessage.status).toBe("COMPLETED");
+      const { messages } = await service.listMessages("user-a", "chat-1");
+      expect(messages[1].content).toContain(equation);
+      expect(messages[1].content).toContain("[SOURCE_1]");
+      expect(messages[1].citations).toMatchObject([{ sourceLabel: "SOURCE_1", resourceChunkId: "chunk-1" }]);
+      expect(provider.invocationCount).toBe(1);
+    }
+  );
 
   it("does not search or send a title request for a chat without a subject", async () => {
     const { service, provider, searchRepository } = setup(false);

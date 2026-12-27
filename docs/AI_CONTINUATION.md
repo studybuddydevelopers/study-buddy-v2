@@ -110,11 +110,18 @@ at `ff30ee96` reject unsupported operations and keep area separate from its
 unit. The engineer replayed the unchanged saved-message checks on isolated
 PostgreSQL with fake providers: 10/10, 14/14 and 28/28.
 
-Next: obtain the latest restricted formula review bundle (all three groups)
-and exact revision from the workstream owner. Have the independent reviewer
-replay all 52 checks on the branch tip, vary operand roles and unit notation,
-and inspect replies, refusals and citations. Before release, verify the
-exact integration revision with the
+PR #165 merged at `a9dd86e3` after independent review confirmed all 52
+cases. Of 32 additional cases, 31 passed. One existing middle-dot formula
+failed locally before generation. The `fix/ai-formula-middle-dot` revision
+`42283be0` addresses AI-071. An isolated engineering replay passed 10/10,
+14/14, 28/28 and 32/32. Only the affected saved reply changed.
+
+Next: obtain the restricted PR #165 formula replay bundle from the workstream
+owner. Independently replay all four groups on the fix branch and inspect the
+reloaded formula, citation and incorrect-operator refusals. Renew Cloudflare
+Access through the normal sign-in flow for the protected staging browser
+check; the prior session expired. Before release, verify the exact
+integration revision with the
 [offline checks](GROUNDED_CHAT_STAGE_4.md#offline-integration-checks).
 Obtain separate approval for a fresh, bounded live-model check. The
 original results still stand and normal learner chat remains general.
