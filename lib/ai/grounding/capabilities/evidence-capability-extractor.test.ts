@@ -408,6 +408,18 @@ describe("Stage 4.1 evidence capability extraction", () => {
     expect(detectCapabilityConflicts(capabilities)).toEqual([]);
   });
 
+  it("does not treat different multiplication signs as conflicting lessons", () => {
+    const capabilities = extractEvidenceCapabilities({
+      chunks: ["a · m", "a × m", "a⋅m", "a * m"].map((rhs, index) =>
+        chunk("Force: F = " + rhs + ".", {
+          resourceChunkId: "force-" + index, sourceLabel: "SOURCE_" + (index + 1),
+        })
+      ),
+    });
+    expect(capabilities.map(c => c.formulas[0].normalizedExpression)).toEqual(Array(4).fill("f=a*m"));
+    expect(detectCapabilityConflicts(capabilities)).toEqual([]);
+  });
+
   it("represents genuine definition conflicts", () => {
     const capabilities = extractEvidenceCapabilities({
       chunks: [
@@ -629,6 +641,7 @@ describe("Stage 4.1 evidence capability mutation properties", () => {
     ["speed = distance ÷ time.", "speed=distance/time"],
     ["speed = distance * time.", "speed=distance*time"],
     ["speed = distance × time.", "speed=distance*time"],
+    ["speed = distance · time.", "speed=distance*time"],
     ["speed = distance x time.", "speed=distance*time"],
   ])("extracts formula operator variation: %s", (content, normalizedExpression) => {
     const capability = extract(content);
