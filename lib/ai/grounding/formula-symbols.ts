@@ -91,10 +91,15 @@ export function formulaTarget(expression?: string) {
   return expression && expressionSignature(expression)?.names[0];
 }
 
-export function expandSymbolProduct(left: string, right: string) {
+export function normalizeProductNotation(left: string, right: string) {
   // Do not split arbitrary identifiers or unit names into single letters.
-  if (!/^[A-Za-zλ]{2}$/.test(right) || !expressionSignature(left + "=" + right)) return right;
-  return right[0] + " x " + right[1];
+  if (/^[A-Za-zλ]{2}$/.test(right) && expressionSignature(left + "=" + right)) {
+    return right[0] + " x " + right[1];
+  }
+  // Dots must join operands. A bullet or decimal point is not multiplication.
+  const compact = right.replace(/\s+/g, "");
+  if (/(?:^|[^\p{L}\p{N})])[·⋅]|[·⋅](?:$|[^\p{L}\p{N}(])/u.test(compact)) return "";
+  return right.replace(/[·⋅]/g, "×");
 }
 
 export function requestedSymbolQuantity(display: string, name: string, expression?: string) {
