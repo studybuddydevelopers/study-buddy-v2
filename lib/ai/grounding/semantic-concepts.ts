@@ -91,7 +91,7 @@ const CONTROLLED_CONCEPTS: ConceptAliasEntry[] = [
   { id: "voltage", label: "Voltage", aliases: ["voltage", "potential difference"] },
   { id: "current", label: "Current", aliases: ["current", "electric current"] },
   { id: "resistance", label: "Resistance", aliases: ["resistance"] },
-  { id: "power", label: "Power", aliases: ["power", "electrical power"] },
+  { id: "power", label: "Power", aliases: ["power", "electrical power", "electric power"] },
   { id: "frequency", label: "Frequency", aliases: ["frequency"] },
   { id: "wavelength", label: "Wavelength", aliases: ["wavelength"] },
   { id: "evaporation", label: "Evaporation", aliases: ["evaporation"] },
@@ -391,7 +391,7 @@ export function componentKindMatches(
 export function unitMappingsForComponent(component: SemanticComponent) {
   if (component.kind !== "UNIT" || !component.text) return [];
   const [first, ...rest] = component.text.split(/\s*(?:,|;|\band\b|\bwhen\b)\s*/i);
-  const bound = component.boundQuantity;
+  const bound = component.boundQuantity?.replace(/^concept:/, "").replaceAll("-", " ");
   const fallback = bound ?? component.concept?.aliases?.[0];
   const mappings = [
     ...extractLeadingUnitMapping(first, fallback),
@@ -421,7 +421,7 @@ function extractLeadingUnitMapping(
 function extractUnitMappings(text: string) {
   const mappings: Array<{ quantity: string; unit: string }> = [];
   const unitPattern =
-    /(?:^|[,.]\s*|\band\s+|\bwhen\s+)([A-Za-z][A-Za-z\s-]{1,60}?)\s+(?:is\s+)?(?:measured\s+)?in\s+([A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9/%²³-]*(?:\s+per\s+[A-Za-z0-9²³-]+(?:\s+squared)?)?)(?=\s*(?:,|\.|\band\b|\bwhen\b|$))/gi;
+    /(?:^|[,.]\s*|\band\s+|\bwhen\s+)([A-Za-z][A-Za-z\s-]{1,60}?)\s+(?:is\s+)?(?:measured\s+)?in\s+((?:square\s+)?[A-Za-zΩΩµμ][A-Za-zΩΩµμ0-9/%^²³-]*(?:\s+per\s+[A-Za-z0-9²³-]+)?(?:\s+squared)?)(?=\s*(?:,|\.|\band\b|\bwhen\b|$))/gi;
   for (const match of text.matchAll(unitPattern)) {
     const quantity = cleanUnitQuantityPhrase(match[1] ?? "");
     const unit = normalizeUnitDisplay(match[2] ?? "");
@@ -654,6 +654,7 @@ function normalizeUnitText(value: string): string {
     .replace(/[×*]/g, " ")
     .replace(/\bcubic\s+(?:metres?|meters?|m)\b/g, "m^3")
     .replace(/\bsquare\s+(?:metres?|meters?|m)\b/g, "m^2")
+    .replace(/\b(?:metres?|meters?|m)\s+squared\b/g, "m^2")
     .replace(/\bseconds?\s+squared\b/g, "s^2")
     .replace(/\bmetres?\b|\bmeters?\b/g, "m")
     .replace(/\bkilograms?\b/g, "kg")
@@ -670,6 +671,17 @@ function normalizeUnitText(value: string): string {
     .replace(/\bs([23])\b/g, "s^$1")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+// Extracting a unit from a sentence can ignore prose. Removing that suffix
+// from a symbol definition requires every token to belong to the unit.
+export function isCompleteUnitExpression(value: string) {
+  return normalizeUnitText(value).split("/").every(side =>
+    side.trim().split(/\s+/).every(token => {
+      const match = token.match(/^([a-z%]+)(?:\^?-?\d+)?$/);
+      return !!match && isKnownUnit(match[1]);
+    })
+  );
 }
 
 function parseUnitFactors(text: string): UnitFactor[] {
