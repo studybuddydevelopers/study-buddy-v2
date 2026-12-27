@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import Heading1 from "@/components/Heading1";
 import Paragraph from "@/components/Paragraph";
 import Button from "@/components/Button";
+import { draftRetryMs } from "./draft-retry";
 import LowDataImage from "@/components/LowDataImage";
 
 interface QuestionStub {
@@ -492,6 +493,8 @@ export default function TopicPracticeClient({
   const latestAnswersRef = useRef<AnswersByQuestionId>({});
   const quizStartedAtRef = useRef(new Date().toISOString());
   const pendingCloudDraftsRef = useRef<Map<string, string>>(new Map());
+  const cloudFailures = useRef(0);
+  const draftGeneration = useRef(Symbol());
   const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cloudSaveInFlightRef = useRef(false);
   const queuedInitialCloudDraftsRef = useRef(false);
@@ -650,6 +653,19 @@ export default function TopicPracticeClient({
 
     cloudSaveInFlightRef.current = true;
 
+    const generation = draftGeneration.current;
+    let nextDelay: number | null = 500;
+    function failed(response?: Response) {
+      if (generation !== draftGeneration.current) return;
+      for (const draft of batch) {
+        if (!pendingCloudDraftsRef.current.has(draft.questionId)) {
+          pendingCloudDraftsRef.current.set(draft.questionId, draft.answerText);
+        }
+      }
+      nextDelay = draftRetryMs(++cloudFailures.current, response?.status, response?.headers.get("Retry-After"));
+      setDraftStatus("error");
+    }
+
     try {
       const res = await fetch("/api/v1/past-questions/drafts", {
         method: "PATCH",
@@ -661,33 +677,30 @@ export default function TopicPracticeClient({
         reason?: string;
       } | null;
 
+      if (generation !== draftGeneration.current) return;
       if (res.ok && data?.saved) {
+        cloudFailures.current = 0;
         setDraftStatus("cloud");
       } else if (res.ok && data?.reason === "cloud_sync_disabled") {
+        pendingCloudDraftsRef.current.clear();
         setDraftStatus("disabled");
       } else {
-        for (const draft of batch) {
-          if (!pendingCloudDraftsRef.current.has(draft.questionId)) {
-            pendingCloudDraftsRef.current.set(draft.questionId, draft.answerText);
-          }
-        }
-        setDraftStatus("error");
+        failed(res);
       }
     } catch {
-      for (const draft of batch) {
-        if (!pendingCloudDraftsRef.current.has(draft.questionId)) {
-          pendingCloudDraftsRef.current.set(draft.questionId, draft.answerText);
-        }
-      }
-      setDraftStatus("error");
+      failed();
     } finally {
       cloudSaveInFlightRef.current = false;
-
-      if (pendingCloudDraftsRef.current.size > 0) {
+      if (
+        generation === draftGeneration.current &&
+        pendingCloudDraftsRef.current.size > 0 &&
+        nextDelay !== null &&
+        !cloudSaveTimerRef.current
+      ) {
         cloudSaveTimerRef.current = setTimeout(() => {
           cloudSaveTimerRef.current = null;
           void flushCloudDraftsRef.current?.();
-        }, 500);
+        }, nextDelay);
       }
     }
   }
@@ -701,6 +714,7 @@ export default function TopicPracticeClient({
     answerText: string,
     delayMs = 900
   ) {
+    cloudFailures.current = 0;
     pendingCloudDraftsRef.current.set(questionId, answerText);
 
     if (cloudSaveTimerRef.current) {
@@ -844,6 +858,7 @@ export default function TopicPracticeClient({
 
   useEffect(() => {
     return () => {
+      draftGeneration.current = Symbol();
       if (cloudSaveTimerRef.current) {
         clearTimeout(cloudSaveTimerRef.current);
       }
@@ -963,6 +978,7 @@ export default function TopicPracticeClient({
         clearTimeout(cloudSaveTimerRef.current);
         cloudSaveTimerRef.current = null;
       }
+      draftGeneration.current = Symbol();
       pendingCloudDraftsRef.current.clear();
       clearLocalDrafts(topicId);
       latestAnswersRef.current = {};
