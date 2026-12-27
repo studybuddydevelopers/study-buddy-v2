@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { getAiAccessRestriction } from "@/lib/ai-access";
+import { frameWaitMs } from "./polling";
 import { prisma } from "@/lib/prisma";
 import {
   SPEECH_EVENT_STREAM_TYPE,
@@ -63,6 +64,7 @@ export function streamSpeech(input: SpeechStreamInput, requestSignal: AbortSigna
   const connection = new AbortController();
   const signal = connection.signal;
   let offset = 0;
+  let emptyReads = 0;
   let lastFrame = Date.now();
   const encoder = new TextEncoder();
 
@@ -119,7 +121,7 @@ export function streamSpeech(input: SpeechStreamInput, requestSignal: AbortSigna
             controller.enqueue(frame(SPEECH_STREAM_IDLE));
             return;
           }
-          await delay(offset ? 500 : 150, undefined, { signal });
+          await delay(frameWaitMs(offset > 0, ++emptyReads), undefined, { signal });
         }
       } catch {
         if (!signal.aborted) finish(SPEECH_STREAM_FAILED);

@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { progressPayload } from "./progress-payload";
 import Heading1 from "@/components/Heading1";
 import Paragraph from "@/components/Paragraph";
 import Button from "@/components/Button";
@@ -116,6 +117,7 @@ export default function ExamInstanceClient({
   );
   const saveIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const latestAnswersRef = useRef<Record<string, string>>(answers);
+  const savedAnswers = useRef<Record<string, string> | null>(answers);
   const savingRef = useRef(false);
   const submittedRef = useRef(submitted);
   const isWritten = data.template.format === "WRITTEN";
@@ -162,18 +164,17 @@ export default function ExamInstanceClient({
   }, []);
 
   const saveProgress = useCallback(
-    async () => {
+    async (manual = false) => {
       if (savingRef.current || submittedRef.current) return;
+      const snapshot = latestAnswersRef.current;
+      const payloadAnswers = progressPayload(data.answers, snapshot, manual ? null : savedAnswers.current);
+      if (!payloadAnswers.length) return;
+      // Until acknowledged, a failed or interrupted request may have committed.
+      savedAnswers.current = null;
       savingRef.current = true;
       setSaving(true);
       setError(null);
       try {
-        const snapshot = latestAnswersRef.current;
-        const payloadAnswers = data.answers.map((a) => ({
-          answerId: a.id,
-          userAnswer: snapshot[a.id]?.trim() ?? "",
-        }));
-
         const res = await fetch("/api/v1/mock-exams/save-progress", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -189,6 +190,7 @@ export default function ExamInstanceClient({
           return;
         }
 
+        savedAnswers.current = snapshot;
         setLastSaved(formatLocalTime(new Date()));
       } catch (err) {
         console.error(err);
@@ -722,7 +724,7 @@ export default function ExamInstanceClient({
           {!submitted ? (
             <Button
               variant="outline"
-              onClick={saveProgress}
+              onClick={() => void saveProgress(true)}
               loading={saving}
               disabled={saving}
             >

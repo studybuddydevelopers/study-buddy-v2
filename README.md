@@ -304,8 +304,17 @@ Learners can mark individual notifications read/unread or mark all existing
 notifications read. Opening a decision marks its notification read after the
 page mounts, not during prefetch. Bulk marking uses the inbox's server timestamp
 so newer notifications are not silently dismissed. The bell checks the unread
-count on entry, focus and every 60 seconds while the page is visible; there is
-no push, email delivery, or new external notification provider.
+count on entry, focus and every 60 seconds while visible. It combines overlapping
+checks, skips repeat focus checks within five seconds and uses the count returned
+by the inbox. Marking a notification still triggers an immediate refresh.
+
+Mock exams check for edits every 15 seconds and automatically save only changed
+answers. Save now and final submission send a complete snapshot. If a save fails,
+the next attempt sends the full snapshot to reconcile any uncertain writes.
+Topic practice keeps local drafts. When cloud sync is enabled, transient failures
+get up to five retries with increasing delays. A subsequent edit can retry sync.
+See [on-demand services](docs/DEPLOYMENT.md#on-demand-services) before testing
+file scanning or staging read-aloud.
 
 Deployment requirements:
 

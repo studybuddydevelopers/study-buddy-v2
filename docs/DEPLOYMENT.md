@@ -56,6 +56,27 @@ for infrastructure outside this repository. Preserve the original findings
 when affected files are absent or a vendor patch is pending. Keep deployment
 IDs, runtime inventories and review evidence in restricted storage.
 
+### On-demand services
+
+In Railway, confirm the project, environment and service before each change.
+The private scanner in both environments and the staging speech worker run
+only for a planned session. Production speech stays warm. A request does
+not start a stopped service.
+
+1. Leave the repository source, Dockerfile, private networking and volumes
+   attached. Keep automatic deploy triggers off for these manual services.
+2. Start a deployment from the reviewed commit running on the corresponding
+   web service. Record the revision and check the service-specific readiness
+   steps for [scanning](../ops/clamav/README.md) or
+   [speech](../scripts/speech/README.md#staging-sessions).
+3. Close intake and drain work before removing only the running deployment.
+   Keep the service and storage intact. Check web health, confirm there are
+   no active replicas and verify that the next push leaves it paused.
+4. To restore continuous operation, run the same startup checks and restore
+   the original branch trigger and watch paths from the private operations
+   record. Record who ran the checks, the outcome and the next action there.
+   Keep identifiers, service credentials and operational logs out of Git.
+
 ### Set up a Railway environment
 
 1. Start from the approved environment and provider mapping. Select the GitHub
