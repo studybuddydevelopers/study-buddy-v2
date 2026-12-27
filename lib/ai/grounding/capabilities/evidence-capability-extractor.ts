@@ -1,4 +1,4 @@
-import { bindEvidenceSymbols, expandSymbolProduct, normalizeFormulaOperators } from "../formula-symbols";
+import { bindEvidenceSymbols, normalizeProductNotation, normalizeFormulaOperators } from "../formula-symbols";
 import type {
   AuthorizedEvidenceChunk,
   CanonicalConcept,
@@ -598,10 +598,10 @@ function isInfinitiveMethodSentence(text: string): boolean {
 
 function parseFormulaSide(left: string, input = "") {
   const original = input.trim();
-  const expanded = expandSymbolProduct(left, original);
+  const product = normalizeProductNotation(left, original);
   return {
-    right: normalizeFormulaSide(expanded),
-    displayExpression: expanded === original ? undefined : left + " = " + original,
+    right: normalizeFormulaSide(product),
+    displayExpression: product === original ? undefined : left + " = " + original,
   };
 }
 
@@ -780,7 +780,8 @@ function extractNaturalLanguageFormulas(
 
   return candidates.flatMap((candidate) => {
     const concept = candidate.concept;
-    const right = normalizeFormulaOperators(cleanMeaning(candidate.right));
+    const original = normalizeFormulaOperators(cleanMeaning(candidate.right));
+    const right = normalizeProductNotation(concept, original);
     if (!concept || !right || !isFormulaRightSide(right)) return [];
     const expression = `${concept} = ${right}`;
     const symbols = extractFormulaSymbols(expression);
@@ -792,6 +793,7 @@ function extractNaturalLanguageFormulas(
         evidenceSpan: sliceSentenceSpan(sentence, candidate.start, candidate.raw.length),
         confidence: "HIGH" as const,
         canonicalConcept: canonicalizeConcept(concept, state.chunk),
+        displayExpression: right === original ? undefined : concept + " = " + original,
         expression,
         normalizedExpression: normalizeFormulaExpression(expression),
         outputQuantity: normalizeFormulaOutput(concept),
